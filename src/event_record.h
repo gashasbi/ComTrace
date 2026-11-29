@@ -31,4 +31,9 @@ void comtrace_event_record_destroy(
     COMTRACE_OWNED_EVENT_RECORD *record
 );
 
+#ifdef COMTRACE_EVENT_RECORD_TESTING
+void comtrace_event_record_test_fail_allocation_on_call(LONG call_index);
+LONG comtrace_event_record_test_outstanding_allocations(void);
+#endif
+
 #endif
