@@ -49,6 +49,9 @@ static int create_etl(const wchar_t *etl_path, ULONG *error_status)
             _TRUNCATE,
             L"ComTraceArchiveEtlTest_%lu",
             (unsigned long)GetCurrentProcessId()) < 0) {
+        if (error_status != NULL) {
+            *error_status = ERROR_INVALID_PARAMETER;
+        }
         return 0;
     }
 
@@ -60,6 +63,9 @@ static int create_etl(const wchar_t *etl_path, ULONG *error_status)
 
     properties = (EVENT_TRACE_PROPERTIES *)calloc(1U, properties_size);
     if (properties == NULL) {
+        if (error_status != NULL) {
+            *error_status = ERROR_NOT_ENOUGH_MEMORY;
+        }
         return 0;
     }
 
@@ -108,7 +114,7 @@ static int create_etl(const wchar_t *etl_path, ULONG *error_status)
     descriptor.Level = TRACE_LEVEL_INFORMATION;
     descriptor.Keyword = 1ULL;
     if (!EventEnabled(provider, &descriptor)) {
-        fwprintf(stderr, L"Test ETW provider is not enabled.\n");
+        status = ERROR_INVALID_STATE;
         goto stop_session;
     }
     EventDataDescCreate(&data, (PVOID)payload_one, (ULONG)(sizeof(payload_one) - 1U));
