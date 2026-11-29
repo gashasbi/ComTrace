@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document specifies the first version of a shared, exchange-oriented analysis model. It is a schema contract and migration target; existing subsystem structures remain authoritative until an adapter is implemented and tested. This work does not change CTRA v1/v2 or imply that every entity type is already populated.
+This document specifies the first version of a shared, exchange-oriented analysis model. The machine-readable JSON Schema is [comtrace.analysis.v1.schema.json](../schemas/comtrace.analysis.v1.schema.json). It is a schema contract and migration target; existing subsystem structures remain authoritative until an adapter is implemented and tested. This work does not change CTRA v1/v2 or imply that every entity type is already populated.
 
 The model is intended to represent observations and their provenance, not to replace raw ETL/CTRA evidence or make uncertain correlations appear certain.
 
