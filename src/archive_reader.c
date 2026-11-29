@@ -4,6 +4,30 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+
+#ifdef COMTRACE_ARCHIVE_READER_TESTING
+static LONG test_allocation_failure_call = -1;
+static LONG test_allocation_call_count;
+
+void comtrace_archive_reader_test_fail_allocation_on_call(LONG call_index)
+{
+    test_allocation_failure_call = call_index;
+    test_allocation_call_count = 0;
+}
+#endif
+
+static void *archive_reader_allocate(size_t size)
+{
+#ifdef COMTRACE_ARCHIVE_READER_TESTING
+    LONG call_index = InterlockedIncrement(&test_allocation_call_count) - 1;
+
+    if (call_index == test_allocation_failure_call) {
+        return NULL;
+    }
+#endif
+
+    return malloc(size);
+}
 #include <string.h>
 
 #define ARCHIVE_HEADER_SIZE 24ULL
@@ -662,7 +686,7 @@ COMTRACE_ARCHIVE_READER_STATUS comtrace_archive_reader_next(
     }
 
     allocation_size = descriptor_size + (size_t)payload_size;
-    allocation = malloc(allocation_size);
+    allocation = archive_reader_allocate(allocation_size);
     if (allocation == NULL) {
         return set_failure(
             reader,
