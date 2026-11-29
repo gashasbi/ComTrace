@@ -67,6 +67,9 @@ jobs:
           if (-not (Test-Path (Join-Path $configurationDir 'ComTraceComLifetimeFixture.exe'))) {
             throw "COM lifetime fixture was not built."
           }
+          if (-not (Test-Path (Join-Path $env:GITHUB_WORKSPACE 'schemas/comtrace.analysis.v1.schema.json'))) {
+            throw "Versioned analysis model schema is missing."
+          }
           if (-not (Test-Path (Join-Path $env:GITHUB_WORKSPACE 'include/comtrace_lifetime.h'))) {
             throw "COM lifetime instrumentation header is missing."
           }
