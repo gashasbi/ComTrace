@@ -531,6 +531,7 @@ if(BUILD_TESTING)
 
     target_include_directories(ComTraceArchiveReaderTests PRIVATE src)
     target_link_libraries(ComTraceArchiveReaderTests PRIVATE Advapi32)
+    target_compile_definitions(ComTraceArchiveReaderTests PRIVATE COMTRACE_ARCHIVE_READER_TESTING)
 
     if(MSVC)
         target_compile_options(ComTraceArchiveReaderTests PRIVATE /W4 /WX /wd5105 /utf-8)
