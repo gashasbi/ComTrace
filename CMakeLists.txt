@@ -775,6 +775,15 @@ if(BUILD_TESTING)
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/inspect_cli_case.cmake"
         )
     endforeach()
+    add_test(
+        NAME comtrace_search_cli_arguments
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/search-cli-tests"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_cli_case.cmake"
+    )
+    set_tests_properties(comtrace_search_cli_arguments PROPERTIES TIMEOUT 120)
+
     foreach(target
         ComTraceArchiveWriterTests
         ComTraceArchiveEtlTests
