@@ -2,25 +2,68 @@
 
 ## Purpose
 
-ComTrace is a native Windows analysis toolkit. Its current implementation captures and inspects ETW traces, extracts COM/OLE/RPC/DDE observations, builds timelines and a trace-local relationship graph, compares traces, and reads or writes the CTRA event archive.
+ComTrace is a native Windows analysis toolkit. It captures and inspects ETW traces, extracts COM/OLE/RPC/DDE observations, builds timelines and a trace-local relationship graph, compares traces, and reads or writes the CTRA event archive.
 
-This document records the current architecture and the intended direction for Priority 1. It is not a promise that planned modules already exist.
+Priority 1 stabilizes the existing C core and defines migration boundaries. It does not add speculative Ghidra/IDA integrations or replace the current evidence sources.
 
-## Current build structure
+## Current production build graph
 
-### Executables
+CMake now expresses the production code as focused static libraries. These are link-time module boundaries, not separate processes or independently versioned runtime services.
 
-- `ComTrace` is the primary CLI. Its target currently compiles ETW capture, ETL inspection and decoding, event/property handling, COM identity and lifetime analysis, process lifecycle, COM/OLE/RPC/DDE timelines, relationship/protocol graph code, trace comparison, and CTRA reader/checksum code into one executable.
-- `ComTraceArchive` is a separate CLI for ETL-to-CTRA conversion, strict archive inspection, and recovery scanning. It compiles the ETL archive adapter, CTRA writer/reader, and checksum implementation.
+```text
+ComTrace CLI
+  ├── ComTraceInspection
+  │     ├── ComTraceAnalysis
+  │     │     ├── ComTraceEtw
+  │     │     └── ComTraceArchiveIO
+  │     ├── ComTraceEtw
+  │     └── Ws2_32
+  └── ComTraceCapture
+        └── Advapi32
 
-### Libraries and fixtures
+ComTraceArchive CLI
+  ├── archive_main.c
+  ├── etl_archive.c
+  ├── archive_writer.c
+  └── ComTraceArchiveIO
+        ├── archive_reader.c
+        └── archive_checksum.c
 
-- `ComTraceLifetimeInstrumentation` is a static library with an installed public header under `include/`.
-- `ComTraceDdeInstrumentation` is a static library with an installed public header under `include/`.
-- COM lifetime, COM server/client, DDE instrumentation, and OLE activity fixtures exercise real Windows APIs and ETW behavior.
-- Most analysis and archive headers currently live under `src/` and are implementation-facing rather than installed SDK headers.
+ComTraceLifetimeInstrumentation
+  └── Advapi32, Ole32
 
-### Source responsibility map
+ComTraceDdeInstrumentation
+  └── Advapi32
+```
+
+### Production targets
+
+| Target | Sources/responsibility | Direct dependencies |
+|---|---|---|
+| `ComTraceEtw` | ETL event decoding and property formatting, owned event records, event catalog, COM/OLE/DDE event extraction, COM identity | `Tdh`, `Advapi32` |
+| `ComTraceArchiveIO` | CTRA reader and checksum implementation | `Advapi32` |
+| `ComTraceAnalysis` | COM lifetime analysis, process lifecycle, COM/OLE/RPC/DDE timelines, RPC endpoint model, relationship/protocol graphs, object identity comparison, trace comparison | `ComTraceEtw`, `ComTraceArchiveIO` |
+| `ComTraceInspection` | ETL inspection and property presentation | `ComTraceAnalysis`, `ComTraceEtw`, `Ws2_32` |
+| `ComTraceCapture` | ETW capture | `Advapi32` |
+| `ComTrace` | Primary CLI entry point and orchestration | `ComTraceInspection`, `ComTraceCapture` |
+| `ComTraceArchive` | ETL-to-CTRA conversion and archive CLI; owns the writer/ETL adapter sources | `ComTraceArchiveIO`, `Advapi32` |
+| `ComTraceLifetimeInstrumentation` | Optional application-side COM lifetime instrumentation | `Advapi32`, `Ole32` |
+| `ComTraceDdeInstrumentation` | Optional application-side DDE instrumentation | `Advapi32` |
+
+The main executable is intentionally thin at the target level. `etl_inspect.c` remains a large source file and is not yet internally decomposed; it should be split only after its responsibilities and shared state are isolated.
+
+### Test and fixture structure
+
+Unit-test executables generally compile the implementation source they exercise directly. This keeps the test boundary focused and allows test-only fault injection without exporting test hooks from production libraries. CLI tests invoke the built executables through CMake scripts. Windows integration fixtures exercise ETW, COM activation/lifetime, OLE, and DDE behavior.
+
+The archive test surface includes:
+- `ComTraceArchiveChecksumTests`: CRC-32 algorithm and standard vector.
+- `ComTraceArchiveWriterTests`: serialization, output handling, and deterministic allocation/write/flush failures.
+- `ComTraceArchiveReaderTests`: strict v1/v2 parsing, corruption, truncation, footer validation, recovery, and reader allocation failure cleanup.
+- `ComTraceArchiveEtlTests`: ETL → CTRA → reader integration using a real ETW session.
+- `ComTraceArchiveStressTests`: large archive behavior and memory/resource checks.
+
+## Source responsibility map
 
 | Area | Current source files | Responsibility |
 |---|---|---|
@@ -35,6 +78,14 @@ This document records the current architecture and the intended direction for Pr
 | CTRA | `etl_archive.c`, `archive_writer.c`, `archive_reader.c`, `archive_checksum.c` | Convert ETL events to CTRA and validate/read/recover archives |
 | Application instrumentation | `com_lifetime.c`, `dde_instrumentation.c` | Optional APIs applications can use to emit additional lifecycle observations |
 
+## Public and internal API boundaries
+
+The installed public headers currently expose only the application instrumentation APIs:
+- `include/comtrace_lifetime.h`
+- `include/comtrace_dde.h`
+
+The analysis, timeline, graph, ETL, and archive headers under `src/` are internal implementation interfaces. They must not be treated as a stable external SDK merely because multiple source files include them. A future SDK should be designed around explicit versioning, opaque handles where useful, ownership rules, and a deliberate C ABI.
+
 ## Existing architectural contracts
 
 ### CTRA
@@ -47,7 +98,7 @@ The current CTRA contract is documented in [CTRA_FORMAT.md](CTRA_FORMAT.md):
 - Version 2 adds a CRC-32 field to the footer; version 1 has no checksum.
 - Strict reading validates the complete archive. Recovery is a read-only scan and does not repair or rewrite a file.
 
-CTRA is currently an ETW event archive, not yet a general-purpose container for arbitrary static-analysis entities or analysis results. Any broader payload model must be introduced through an explicit versioned extension strategy without changing the existing v1/v2 interpretation.
+CTRA is currently an ETW event archive, not a general-purpose container for arbitrary static-analysis entities or analysis results. Any broader payload model must be introduced through an explicit versioned extension strategy without changing the existing v1/v2 interpretation.
 
 ### Analysis model
 
@@ -60,24 +111,15 @@ The current implementation has useful domain-specific structures:
 - Relationship graph nodes and edges.
 - Per-trace comparison summaries.
 
-The relationship graph intentionally avoids inventing causality: missing identifiers remain unlinked, and ambiguous candidates do not produce edges. See [RELATIONSHIP_GRAPH.md](RELATIONSHIP_GRAPH.md).
+These structures are not yet one shared, versioned analysis data model. [DATA_MODEL.md](DATA_MODEL.md) specifies the version 1 exchange model and incremental migration plan. Existing structures remain authoritative until tested adapters are introduced.
 
-These structures are not yet one shared, versioned analysis data model. They are separate subsystem models connected by orchestration code and graph-building functions.
+### Error and ownership model
 
-## Initial architecture findings
-
-1. The primary analysis executable is a large aggregate target. Most analysis subsystems are compiled directly into `ComTrace` rather than exposed as independently testable internal libraries.
-2. The CLI/orchestration layer and core analysis implementation are not yet cleanly separated at the build-target level.
-3. `etl_inspect.c` is substantially larger than the other source files (about 163 KB in the current tree), so its responsibilities should be mapped before any split.
-4. `CMakeLists.txt` is also large (about 35 KB) and contains production targets, test targets, fixtures, CLI tests, and installation rules in one file.
-5. Most internal analysis headers are under `src/`; the installed public header surface is currently limited to the lifetime and DDE instrumentation APIs.
-6. Subsystems define their own status enums and use explicit init/destroy or open/close functions. This is a workable C pattern, but ownership, reset behavior, failure-state guarantees, and native error preservation need to be documented consistently.
-7. The current analysis model stores domain-specific observations and correlation outcomes, but there is no single versioned entity/evidence model shared by all subsystems.
-8. The CI workflow currently runs on pushes to `dev` and manual dispatch; it does not declare a `pull_request` trigger.
+Subsystems retain their specific status enums and manual init/destroy APIs. [API_CONTRACTS.md](API_CONTRACTS.md) records the current status semantics, native error domains, ownership rules, borrowed getter lifetimes, and allocation/cleanup expectations. This is a documented cross-module convention, not a breaking replacement of existing enums or structure layouts.
 
 ## Intended dependency direction
 
-The incremental target architecture should follow this direction:
+The incremental target architecture follows this direction:
 
 1. **Platform and primitives:** Windows/ETW types, checked size arithmetic, error representation, allocation helpers where justified.
 2. **Event and archive I/O:** ETW event ownership, TDH decoding, CTRA serialization/deserialization. These layers must not depend on graph or presentation code.
@@ -85,19 +127,17 @@ The incremental target architecture should follow this direction:
 4. **Analysis model:** common entities, evidence/provenance, correlation results, relationship graph, and trace comparison.
 5. **Adapters and applications:** ETW/CTRA input adapters, CLI commands, instrumentation libraries, and future external-tool adapters.
 
-Dependencies must point inward toward stable lower-level contracts. The core analysis model must not depend on CLI formatting or a future disassembler integration.
+Dependencies must point inward toward stable lower-level contracts. The core analysis model must not depend on CLI formatting or a future disassembler integration. The current target graph is acyclic; future dependencies must preserve that property.
 
 ## Priority 1 completion gates
 
-- [ ] Document the actual source and target dependency graph, including cycles or layering violations.
-- [ ] Split production build targets along stable module boundaries without changing CLI behavior.
-- [ ] Define ownership and lifetime contracts for every public/internal aggregate type.
-- [ ] Define a consistent error-reporting convention that preserves useful Win32 and TDH error values.
-- [ ] Add deterministic allocation-failure and cleanup tests to critical modules.
-- [ ] Freeze and regression-test CTRA v1/v2 strict and recovery semantics.
-- [ ] Specify a versioned central data model for entities, relationships, evidence, provenance, timestamps, process generations, and ambiguity/confidence.
-- [ ] Migrate existing observations incrementally, preserving source evidence and existing CLI/archive compatibility.
-- [ ] Run Release and Debug CI on supported Windows x64 configurations.
+- [x] Document the actual source and target dependency graph and current public/internal header boundary.
+- [x] Split production build targets along stable module boundaries without changing CLI or CTRA format.
+- [x] Specify current ownership, lifetime, error-domain, and failure conventions.
+- [x] Specify a versioned central data model and map existing structures to it.
+- [ ] Complete adapter implementation and round-trip tests for the shared model.
+- [ ] Finish deterministic allocation-failure coverage for all critical aggregate modules.
+- [ ] Complete local Windows x64 Debug and Release build/test validation.
 
 ## Migration rules
 
