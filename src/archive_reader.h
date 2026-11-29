@@ -116,4 +116,9 @@ comtrace_archive_reader_get_recovery_info(
     const COMTRACE_ARCHIVE_READER *reader
 );
 
+
+#ifdef COMTRACE_ARCHIVE_READER_TESTING
+void comtrace_archive_reader_test_fail_allocation_on_call(LONG call_index);
+#endif
+
 #endif
