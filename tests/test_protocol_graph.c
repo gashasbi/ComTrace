@@ -674,6 +674,53 @@ static int test_protocol_and_com_nodes_share_indexes(void)
         return 0;
     }
 
+    comtrace_relationship_graph_destroy(&graph);
+    comtrace_relationship_graph_init(&graph);
+
+    identity.process_id = 300U;
+    identity.thread_id = 301U;
+    if (comtrace_relationship_graph_add_event(
+            &graph,
+            &identity,
+            NULL
+        ) != COMTRACE_GRAPH_SUCCESS) {
+        free(timeline.records);
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    timeline.records[0].process_id = 400U;
+    timeline.records[0].thread_id = 401U;
+    identity.process_id = 400U;
+    identity.thread_id = 401U;
+
+    if (comtrace_relationship_graph_add_rpc_timeline(
+            &graph,
+            &timeline,
+            NULL
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_add_event(
+            &graph,
+            &identity,
+            NULL
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_node_count(
+            &graph,
+            COMTRACE_GRAPH_NODE_PROCESS
+        ) != 2U ||
+        comtrace_relationship_graph_node_count(
+            &graph,
+            COMTRACE_GRAPH_NODE_THREAD
+        ) != 2U ||
+        comtrace_relationship_graph_edge_count(
+            &graph,
+            COMTRACE_GRAPH_EDGE_PROCESS_OWNS_THREAD
+        ) != 2U) {
+        free(timeline.records);
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
     free(timeline.records);
     comtrace_relationship_graph_destroy(&graph);
     return 1;
