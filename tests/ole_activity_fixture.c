@@ -2,6 +2,7 @@
 #include <objidl.h>
 #include <ole2.h>
 #include <shlobj_core.h>
+#include <shellapi.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -14,6 +15,25 @@ typedef struct {
     IDropTarget drop_target_iface;
     LONG references;
 } COMTRACE_TEST_DROP_TARGET;
+
+static BOOL drag_drop_completed = FALSE;
+static BOOL drag_drop_format_available = FALSE;
+static UINT drag_drop_file_count = 0;
+
+static LRESULT CALLBACK drag_drop_window_proc(
+    HWND window,
+    UINT message,
+    WPARAM wparam,
+    LPARAM lparam
+)
+{
+    if (message == WM_DESTROY) {
+        PostQuitMessage(0);
+        return 0;
+    }
+
+    return DefWindowProcW(window, message, wparam, lparam);
+}
 
 static const IID COMTRACE_IID_IUNKNOWN = {
     0x00000000, 0x0000, 0x0000,
@@ -219,14 +239,24 @@ static HRESULT STDMETHODCALLTYPE drop_target_drag_enter(
     DWORD *effect
 )
 {
+    FORMATETC format;
     UNREFERENCED_PARAMETER(drop_target_iface);
-    UNREFERENCED_PARAMETER(data_object);
     UNREFERENCED_PARAMETER(key_state);
     UNREFERENCED_PARAMETER(point);
-    if (effect == NULL) {
+    if (effect == NULL || data_object == NULL) {
         return E_POINTER;
     }
-    *effect = DROPEFFECT_COPY;
+    *effect = DROPEFFECT_NONE;
+    ZeroMemory(&format, sizeof(format));
+    format.cfFormat = CF_HDROP;
+    format.dwAspect = DVASPECT_CONTENT;
+    format.lindex = -1;
+    format.tymed = TYMED_HGLOBAL;
+    drag_drop_format_available =
+        SUCCEEDED(data_object->lpVtbl->QueryGetData(data_object, &format));
+    if (drag_drop_format_available) {
+        *effect = DROPEFFECT_COPY;
+    }
     return S_OK;
 }
 
@@ -243,13 +273,14 @@ static HRESULT STDMETHODCALLTYPE drop_target_drag_over(
     if (effect == NULL) {
         return E_POINTER;
     }
-    *effect = DROPEFFECT_COPY;
+    *effect = drag_drop_format_available ? DROPEFFECT_COPY : DROPEFFECT_NONE;
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE drop_target_drag_leave(IDropTarget *drop_target_iface)
 {
     UNREFERENCED_PARAMETER(drop_target_iface);
+    drag_drop_format_available = FALSE;
     return S_OK;
 }
 
@@ -261,13 +292,37 @@ static HRESULT STDMETHODCALLTYPE drop_target_drop(
     DWORD *effect
 )
 {
+    FORMATETC format;
+    STGMEDIUM medium;
+    HRESULT result;
+    UINT file_count;
     UNREFERENCED_PARAMETER(drop_target_iface);
-    UNREFERENCED_PARAMETER(data_object);
     UNREFERENCED_PARAMETER(key_state);
     UNREFERENCED_PARAMETER(point);
-    if (effect == NULL) {
+    if (effect == NULL || data_object == NULL) {
         return E_POINTER;
     }
+    *effect = DROPEFFECT_NONE;
+    ZeroMemory(&format, sizeof(format));
+    format.cfFormat = CF_HDROP;
+    format.dwAspect = DVASPECT_CONTENT;
+    format.lindex = -1;
+    format.tymed = TYMED_HGLOBAL;
+    ZeroMemory(&medium, sizeof(medium));
+    result = data_object->lpVtbl->GetData(data_object, &format, &medium);
+    if (FAILED(result)) {
+        drag_drop_format_available = FALSE;
+        return result;
+    }
+    file_count = DragQueryFileW((HDROP)medium.hGlobal, 0xFFFFFFFF, NULL, 0);
+    ReleaseStgMedium(&medium);
+    if (file_count == 0U) {
+        drag_drop_format_available = FALSE;
+        return DV_E_FORMATETC;
+    }
+    drag_drop_file_count = file_count;
+    drag_drop_completed = TRUE;
+    drag_drop_format_available = FALSE;
     *effect = DROPEFFECT_COPY;
     return S_OK;
 }
@@ -634,15 +689,21 @@ int main(int argc, char **argv)
     HWND drop_window = NULL;
     FORMATETC format;
     STGMEDIUM medium;
+    WNDCLASSW window_class;
+    MSG message;
     HRESULT result;
+    int message_result;
     BOOL drop_registered = FALSE;
     BOOL interactive_mode = FALSE;
+    BOOL drag_drop_mode = FALSE;
     int exit_code = 1;
 
     if (argc == 2 && strcmp(argv[1], "--interactive") == 0) {
         interactive_mode = TRUE;
+    } else if (argc == 2 && strcmp(argv[1], "--drag-drop") == 0) {
+        drag_drop_mode = TRUE;
     } else if (argc != 1) {
-        puts("Usage: ComTraceOleActivityFixture [--interactive]");
+        puts("Usage: ComTraceOleActivityFixture [--interactive|--drag-drop]");
         return 1;
     }
 
@@ -677,7 +738,6 @@ int main(int argc, char **argv)
     }
 
     ReleaseStgMedium(&medium);
-
     puts("OLE fixture: IDataObject read succeeded.");
     fflush(stdout);
 
@@ -696,20 +756,48 @@ int main(int argc, char **argv)
         goto cleanup;
     }
 
-    drop_window = CreateWindowExW(
-        0U,
-        L"STATIC",
-        L"ComTrace OLE validation",
-        WS_POPUP,
-        0,
-        0,
-        1,
-        1,
-        NULL,
-        NULL,
-        GetModuleHandleW(NULL),
-        NULL
-    );
+    if (drag_drop_mode) {
+        ZeroMemory(&window_class, sizeof(window_class));
+        window_class.lpfnWndProc = drag_drop_window_proc;
+        window_class.hInstance = GetModuleHandleW(NULL);
+        window_class.hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(32512));
+        window_class.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+        window_class.lpszClassName = L"ComTraceOleDragDropWindow";
+        if (RegisterClassW(&window_class) == 0) {
+            printf("RegisterClassW failed: %lu\n", (unsigned long)GetLastError());
+            goto cleanup;
+        }
+        drop_window = CreateWindowExW(
+            0U,
+            L"ComTraceOleDragDropWindow",
+            L"ComTrace OLE Drag and Drop - drop files here",
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            640,
+            360,
+            NULL,
+            NULL,
+            window_class.hInstance,
+            NULL
+        );
+    } else {
+        drop_window = CreateWindowExW(
+            0U,
+            L"STATIC",
+            L"ComTrace OLE validation",
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            NULL,
+            NULL,
+            GetModuleHandleW(NULL),
+            NULL
+        );
+    }
+
     if (drop_window == NULL) {
         printf("CreateWindowExW failed: %lu\n", (unsigned long)GetLastError());
         goto cleanup;
@@ -726,6 +814,27 @@ int main(int argc, char **argv)
     puts("OLE fixture: drop target registered.");
     fflush(stdout);
 
+    if (drag_drop_mode) {
+        puts("OLE fixture: waiting for files from File Explorer.");
+        puts("Drag one or more files onto the fixture window.");
+        fflush(stdout);
+        while (!drag_drop_completed) {
+            message_result = GetMessageW(&message, NULL, 0U, 0U);
+            if (message_result == -1) {
+                printf("GetMessageW failed: %lu\n", (unsigned long)GetLastError());
+                goto cleanup;
+            }
+            if (message_result == 0) {
+                puts("OLE fixture: drag and drop cancelled.");
+                goto cleanup;
+            }
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        printf("OLE file drag and drop succeeded. Files received: %u\n", drag_drop_file_count);
+        fflush(stdout);
+    }
+
     result = RevokeDragDrop(drop_window);
     if (FAILED(result)) {
         printf("RevokeDragDrop failed: 0x%08lx\n", (unsigned long)result);
@@ -734,7 +843,6 @@ int main(int argc, char **argv)
     drop_registered = FALSE;
     puts("OLE fixture: drop target revoked.");
     fflush(stdout);
-
     exit_code = 0;
 
 cleanup:
@@ -750,13 +858,11 @@ cleanup:
     if (data_object != NULL) {
         data_object->lpVtbl->Release(data_object);
     }
-
     OleUninitialize();
 
     if (exit_code == 0) {
         puts("OLE IDataObject activity succeeded.");
         puts("OLE drop target registration succeeded.");
     }
-
     return exit_code;
 }
