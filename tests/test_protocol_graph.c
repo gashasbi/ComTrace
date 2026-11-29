@@ -849,8 +849,83 @@ static int test_protocol_timeline_storage_validation(void)
     return 1;
 }
 
+static int test_graph_indexes_rebuild_after_growth(void)
+{
+    COMTRACE_RELATIONSHIP_GRAPH graph;
+    size_t process_index;
+    size_t thread_index;
+    size_t duplicate_index;
+    size_t index;
+
+    comtrace_relationship_graph_init(&graph);
+
+    if (comtrace_relationship_graph_add_protocol_node(
+            &graph, COMTRACE_GRAPH_NODE_PROCESS, 1000U, 0U,
+            NULL, 0ULL, 0ULL, FALSE, &process_index
+        ) != COMTRACE_GRAPH_SUCCESS) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    for (index = 1U; index <= 20U; ++index) {
+        if (comtrace_relationship_graph_add_protocol_node(
+                &graph, COMTRACE_GRAPH_NODE_THREAD, 1000U,
+                (DWORD)index, NULL, 0ULL, 0ULL, FALSE, &thread_index
+            ) != COMTRACE_GRAPH_SUCCESS ||
+            comtrace_relationship_graph_add_protocol_edge(
+                &graph, COMTRACE_GRAPH_EDGE_PROCESS_OWNS_THREAD,
+                process_index, thread_index
+            ) != COMTRACE_GRAPH_SUCCESS) {
+            comtrace_relationship_graph_destroy(&graph);
+            return 0;
+        }
+    }
+
+    for (index = 1U; index <= 20U; ++index) {
+        if (comtrace_relationship_graph_add_protocol_node(
+                &graph, COMTRACE_GRAPH_NODE_DDE_CONVERSATION,
+                2000U, 0U, NULL, (ULONGLONG)index,
+                0ULL, FALSE, &thread_index
+            ) != COMTRACE_GRAPH_SUCCESS) {
+            comtrace_relationship_graph_destroy(&graph);
+            return 0;
+        }
+    }
+
+    if (comtrace_relationship_graph_add_protocol_node(
+            &graph, COMTRACE_GRAPH_NODE_THREAD, 1000U, 1U,
+            NULL, 0ULL, 0ULL, FALSE, &duplicate_index
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        duplicate_index == process_index ||
+        comtrace_relationship_graph_add_protocol_edge(
+            &graph, COMTRACE_GRAPH_EDGE_PROCESS_OWNS_THREAD,
+            process_index, duplicate_index
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        graph.node_index_capacity < 64U ||
+        graph.edge_index_capacity < 64U ||
+        comtrace_relationship_graph_node_count(
+            &graph, COMTRACE_GRAPH_NODE_THREAD
+        ) != 20U ||
+        comtrace_relationship_graph_node_count(
+            &graph, COMTRACE_GRAPH_NODE_DDE_CONVERSATION
+        ) != 20U ||
+        comtrace_relationship_graph_edge_count(
+            &graph, COMTRACE_GRAPH_EDGE_PROCESS_OWNS_THREAD
+        ) != 20U) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    comtrace_relationship_graph_destroy(&graph);
+    return 1;
+}
+
 int main(void)
 {
+    if (!test_graph_indexes_rebuild_after_growth()) {
+        fwprintf(stderr, L"Relationship graph index growth test failed.\n");
+        return 1;
+    }
     if (!test_protocol_node_identity_and_validation()) {
         fwprintf(stderr, L"Protocol graph node identity test failed.\n");
         return 1;
