@@ -4,6 +4,16 @@ cmake_policy(SET CMP0091 NEW)
 
 project(ComTrace VERSION 0.3.0 LANGUAGES C RC)
 
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/schemas/comtrace.analysis.v1.schema.json" COMTRACE_ANALYSIS_SCHEMA_JSON)
+string(JSON COMTRACE_ANALYSIS_SCHEMA_ID ERROR_VARIABLE COMTRACE_ANALYSIS_SCHEMA_ERROR GET "${COMTRACE_ANALYSIS_SCHEMA_JSON}" properties schema_id const)
+if(COMTRACE_ANALYSIS_SCHEMA_ERROR OR NOT COMTRACE_ANALYSIS_SCHEMA_ID STREQUAL "comtrace.analysis")
+    message(FATAL_ERROR "The ComTrace analysis model schema is missing or invalid.")
+endif()
+string(JSON COMTRACE_ANALYSIS_SCHEMA_VERSION ERROR_VARIABLE COMTRACE_ANALYSIS_SCHEMA_VERSION_ERROR GET "${COMTRACE_ANALYSIS_SCHEMA_JSON}" properties schema_version const)
+if(COMTRACE_ANALYSIS_SCHEMA_VERSION_ERROR OR NOT COMTRACE_ANALYSIS_SCHEMA_VERSION STREQUAL "1")
+    message(FATAL_ERROR "The ComTrace analysis model schema version is invalid.")
+endif()
+
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 set(CMAKE_C_STANDARD 17)
@@ -813,6 +823,7 @@ install(FILES
 )
 install(FILES README.md LICENSE DESTINATION .)
 install(DIRECTORY docs DESTINATION .)
+install(DIRECTORY schemas DESTINATION .)
 install(DIRECTORY scripts DESTINATION .)
 
 add_executable(ComTraceOleActivityFixture tests/ole_activity_fixture.c)
