@@ -449,6 +449,7 @@ if(BUILD_TESTING)
     )
 
     target_include_directories(ComTraceEventRecordTests PRIVATE src)
+    target_compile_definitions(ComTraceEventRecordTests PRIVATE COMTRACE_EVENT_RECORD_TESTING)
 
     if(MSVC)
         target_compile_options(ComTraceEventRecordTests PRIVATE /W4 /WX /wd5105 /utf-8)
