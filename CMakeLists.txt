@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 
 cmake_policy(SET CMP0091 NEW)
 
-project(ComTrace VERSION 0.2.0 LANGUAGES C RC)
+project(ComTrace VERSION 0.3.0 LANGUAGES C RC)
 
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
