@@ -239,6 +239,9 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_rpc_timeline(
     if (graph == NULL || timeline == NULL) {
         return COMTRACE_GRAPH_INVALID_ARGUMENT;
     }
+    if (timeline->record_count != 0U && timeline->records == NULL) {
+        return COMTRACE_GRAPH_INVALID_ARGUMENT;
+    }
     if (timeline->record_count == 0U) {
         return COMTRACE_GRAPH_SUCCESS;
     }
@@ -296,7 +299,10 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_dde_timeline(
     size_t index;
     size_t *transaction_nodes;
 
-    if (graph == NULL || timeline == NULL) {
+    if (graph == NULL || timeline == NULL ||
+        (timeline->record_count != 0U && timeline->records == NULL) ||
+        (timeline->exchange_count != 0U && timeline->exchanges == NULL) ||
+        (timeline->record_count == 0U && timeline->exchange_count != 0U)) {
         return COMTRACE_GRAPH_INVALID_ARGUMENT;
     }
     if (timeline->record_count == 0U) {
@@ -462,6 +468,10 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_dde_timeline(
             status = add_protocol_edge(graph,
                 COMTRACE_GRAPH_EDGE_PROCESS_OWNS_DDE_CALLBACK,
                 process_index, callback_index);
+            if (status != COMTRACE_GRAPH_SUCCESS) {
+                free(transaction_nodes);
+                return status;
+            }
             if (record->transaction_correlation_id != 0ULL) {
                 status = add_protocol_node(graph,
                     COMTRACE_GRAPH_NODE_DDE_TRANSACTION_CORRELATION,
@@ -478,10 +488,6 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_dde_timeline(
                     free(transaction_nodes);
                     return status;
                 }
-            }
-            if (status != COMTRACE_GRAPH_SUCCESS) {
-                free(transaction_nodes);
-                return status;
             }
             if (record->thread_id != 0U) {
                 size_t thread_index;
@@ -543,7 +549,8 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_ole_timeline(
 {
     size_t index;
 
-    if (graph == NULL || timeline == NULL) {
+    if (graph == NULL || timeline == NULL ||
+        (timeline->record_count != 0U && timeline->records == NULL)) {
         return COMTRACE_GRAPH_INVALID_ARGUMENT;
     }
     for (index = 0U; index < timeline->record_count; ++index) {
@@ -715,8 +722,16 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_link_ole_data_objects(
 {
     size_t operation_index;
 
-    if (graph == NULL) {
+    if (graph == NULL ||
+        (graph->node_count != 0U && graph->nodes == NULL) ||
+        (graph->edge_count != 0U && graph->edges == NULL)) {
         return COMTRACE_GRAPH_INVALID_ARGUMENT;
+    }
+    for (operation_index = 0U; operation_index < graph->edge_count; ++operation_index) {
+        if (graph->edges[operation_index].source_index >= graph->node_count ||
+            graph->edges[operation_index].target_index >= graph->node_count) {
+            return COMTRACE_GRAPH_INVALID_ARGUMENT;
+        }
     }
     for (operation_index = 0U; operation_index < graph->node_count; ++operation_index) {
         const COMTRACE_GRAPH_NODE *operation = &graph->nodes[operation_index];
@@ -798,7 +813,7 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_link_rpc_com_calls(
 {
     size_t rpc_index;
 
-    if (graph == NULL) {
+    if (graph == NULL || (graph->node_count != 0U && graph->nodes == NULL)) {
         return COMTRACE_GRAPH_INVALID_ARGUMENT;
     }
     for (rpc_index = 0U; rpc_index < graph->node_count; ++rpc_index) {
