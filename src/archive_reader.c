@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #ifdef COMTRACE_ARCHIVE_READER_TESTING
 static LONG test_allocation_failure_call = -1;
@@ -28,8 +29,6 @@ static void *archive_reader_allocate(size_t size)
 
     return malloc(size);
 }
-#include <string.h>
-
 #define ARCHIVE_HEADER_SIZE 24ULL
 #define ARCHIVE_RECORD_HEADER_SIZE 24ULL
 #define ARCHIVE_EVENT_HEADER_SIZE 80ULL
