@@ -283,6 +283,54 @@ static int test_invalid_sources(void)
     return failures;
 }
 
+static int test_allocation_failure_cleanup(void)
+{
+    EVENT_RECORD source;
+    EVENT_HEADER_EXTENDED_DATA_ITEM extended;
+    BYTE user_data[] = {0x11U, 0x22U};
+    BYTE extended_payload[] = {0x33U, 0x44U};
+    COMTRACE_OWNED_EVENT_RECORD *owned;
+    COMTRACE_EVENT_RECORD_STATUS status;
+    LONG failure_index;
+    int failures = 0;
+
+    memset(&source, 0, sizeof(source));
+    memset(&extended, 0, sizeof(extended));
+
+    extended.DataSize = (USHORT)sizeof(extended_payload);
+    extended.DataPtr = (ULONGLONG)(ULONG_PTR)extended_payload;
+    source.UserData = user_data;
+    source.UserDataLength = (USHORT)sizeof(user_data);
+    source.ExtendedData = &extended;
+    source.ExtendedDataCount = 1U;
+
+    for (failure_index = 0; failure_index < 4; ++failure_index) {
+        owned = NULL;
+        comtrace_event_record_test_fail_allocation_on_call(failure_index);
+        status = comtrace_event_record_copy(&source, &owned);
+        comtrace_event_record_test_fail_allocation_on_call(-1);
+
+        check_condition(
+            status == COMTRACE_EVENT_RECORD_ALLOCATION_FAILED,
+            "Allocation failure is reported",
+            &failures
+        );
+        check_condition(
+            owned == NULL,
+            "Failed copy does not publish a partial record",
+            &failures
+        );
+        check_condition(
+            comtrace_event_record_test_outstanding_allocations() == 0,
+            "Failed copy releases all earlier allocations",
+            &failures
+        );
+        comtrace_event_record_destroy(owned);
+    }
+
+    return failures;
+}
+
 int main(void)
 {
     int failures = 0;
@@ -290,6 +338,7 @@ int main(void)
     failures += test_deep_copy();
     failures += test_empty_record();
     failures += test_invalid_sources();
+    failures += test_allocation_failure_cleanup();
 
     if (failures != 0) {
         fprintf(stderr, "%d event record test(s) failed\n", failures);
