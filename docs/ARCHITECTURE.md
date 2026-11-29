@@ -134,10 +134,12 @@ Dependencies must point inward toward stable lower-level contracts. The core ana
 - [x] Document the actual source and target dependency graph and current public/internal header boundary.
 - [x] Split production build targets along stable module boundaries without changing CLI or CTRA format.
 - [x] Specify current ownership, lifetime, error-domain, and failure conventions.
-- [x] Specify a versioned central data model and map existing structures to it.
-- [ ] Complete adapter implementation and round-trip tests for the shared model.
-- [ ] Finish deterministic allocation-failure coverage for all critical aggregate modules.
-- [ ] Complete local Windows x64 Debug and Release build/test validation.
+- [x] Add deterministic allocation-failure regression coverage for event-record ownership, archive reader allocation, and archive writer allocation/write/flush paths.
+- [x] Freeze and regression-document CTRA v1/v2 strict and recovery semantics, with reader/writer/checksum and ETL round-trip test coverage.
+- [x] Specify a versioned central data model, machine-readable JSON Schema, referential-integrity rules, and an incremental migration plan.
+- [ ] Complete Windows x64 Debug and Release builds/tests and an elevated ETL → CTRA → reader run for this branch.
+
+The model adapters and broader analysis migration are intentionally subsequent work after the schema contract is validated; existing COM/RPC/DDE/OLE structures remain unchanged in this infrastructure step.
 
 ## Migration rules
 
