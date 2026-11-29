@@ -1,4 +1,5 @@
 #include "archive_reader.h"
+#include "archive_checksum.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -9,7 +10,8 @@
 #define ARCHIVE_RECORD_HEADER_SIZE 24ULL
 #define ARCHIVE_EVENT_HEADER_SIZE 80ULL
 #define ARCHIVE_EVENT_METADATA_SIZE 88ULL
-#define ARCHIVE_FOOTER_SIZE 124ULL
+#define ARCHIVE_FOOTER_V1_SIZE 124ULL
+#define ARCHIVE_FOOTER_V2_SIZE 128ULL
 #define ARCHIVE_RECORD_TYPE_EVENT 1U
 
 static const BYTE archive_magic[8] = {
@@ -87,6 +89,14 @@ static BOOL read_exact(
             reader->status = COMTRACE_ARCHIVE_READER_TRUNCATED;
             reader->win32_error = ERROR_HANDLE_EOF;
             return FALSE;
+        }
+
+        if (reader->checksum_enabled) {
+            reader->checksum_state = comtrace_archive_checksum_update(
+                reader->checksum_state,
+                buffer + total,
+                (size_t)received
+            );
         }
 
         total += (size_t)received;
@@ -174,12 +184,18 @@ static COMTRACE_ARCHIVE_READER_STATUS read_footer(
     const BYTE *prefix
 )
 {
-    BYTE footer_data[ARCHIVE_FOOTER_SIZE];
+    BYTE footer_data[ARCHIVE_FOOTER_V2_SIZE];
     ULONGLONG remaining;
     ULONGLONG footer_offset = reader->offset - 8ULL;
+    ULONG footer_size = reader->format_version == 2U
+        ? (ULONG)ARCHIVE_FOOTER_V2_SIZE
+        : (ULONG)ARCHIVE_FOOTER_V1_SIZE;
+    ULONG footer_data_size = reader->format_version == 2U
+        ? footer_size - 4U
+        : footer_size;
 
     memcpy(footer_data, prefix, 8U);
-    if (reader->file_size - reader->offset < ARCHIVE_FOOTER_SIZE - 8ULL) {
+    if (reader->file_size - reader->offset < (ULONGLONG)footer_size - 8ULL) {
         if (reader->recovery_mode) {
             return finish_recovery(
                 reader,
@@ -200,12 +216,12 @@ static COMTRACE_ARCHIVE_READER_STATUS read_footer(
     if (!read_exact(
             reader,
             footer_data + 8U,
-            (size_t)ARCHIVE_FOOTER_SIZE - 8U)) {
+            (size_t)footer_data_size - 8U)) {
         return reader->status;
     }
 
-    if (decode_u32(footer_data + 8U) != 1U ||
-        decode_u32(footer_data + 12U) != ARCHIVE_FOOTER_SIZE) {
+    if (decode_u32(footer_data + 8U) != reader->format_version ||
+        decode_u32(footer_data + 12U) != footer_size) {
         if (reader->recovery_mode) {
             return finish_recovery(
                 reader,
@@ -243,6 +259,39 @@ static COMTRACE_ARCHIVE_READER_STATUS read_footer(
             COMTRACE_ARCHIVE_READER_INVALID_FORMAT,
             ERROR_INVALID_DATA
         );
+    }
+
+    if (reader->format_version == 2U) {
+        ULONG calculated_checksum =
+            comtrace_archive_checksum_finish(reader->checksum_state);
+
+        reader->checksum_enabled = FALSE;
+        if (!read_exact(reader, footer_data + 124U, 4U)) {
+            return reader->status;
+        }
+
+        reader->footer.checksum_present = TRUE;
+        reader->footer.checksum = decode_u32(footer_data + 124U);
+        reader->footer.checksum_valid =
+            reader->footer.checksum == calculated_checksum;
+
+        if (!reader->footer.checksum_valid) {
+            if (reader->recovery_mode) {
+                return finish_recovery(
+                    reader,
+                    COMTRACE_ARCHIVE_RECOVERY_STOP_CHECKSUM_INVALID,
+                    footer_offset,
+                    FALSE,
+                    FALSE
+                );
+            }
+
+            return set_failure(
+                reader,
+                COMTRACE_ARCHIVE_READER_CHECKSUM_MISMATCH,
+                ERROR_CRC
+            );
+        }
     }
 
     remaining = reader->file_size - reader->offset;
@@ -299,6 +348,8 @@ static COMTRACE_ARCHIVE_READER_STATUS archive_reader_open_internal(
     reader->file = INVALID_HANDLE_VALUE;
     reader->status = COMTRACE_ARCHIVE_READER_SUCCESS;
     reader->recovery_mode = recovery_mode;
+    reader->checksum_state = comtrace_archive_checksum_begin();
+    reader->checksum_enabled = TRUE;
 
     if (path == NULL || path[0] == L'\0') {
         return set_failure(
@@ -349,7 +400,7 @@ static COMTRACE_ARCHIVE_READER_STATUS archive_reader_open_internal(
 
     if (reader->file_size < ARCHIVE_HEADER_SIZE ||
         (!recovery_mode &&
-         reader->file_size < ARCHIVE_HEADER_SIZE + ARCHIVE_FOOTER_SIZE)) {
+         reader->file_size < ARCHIVE_HEADER_SIZE + ARCHIVE_FOOTER_V1_SIZE)) {
         status = set_failure(
             reader,
             COMTRACE_ARCHIVE_READER_TRUNCATED,
@@ -363,8 +414,10 @@ static COMTRACE_ARCHIVE_READER_STATUS archive_reader_open_internal(
         goto failure;
     }
 
+    reader->format_version = decode_u32(header + 8U);
+
     if (memcmp(header, archive_magic, sizeof(archive_magic)) != 0 ||
-        decode_u32(header + 8U) != 1U ||
+        (reader->format_version != 1U && reader->format_version != 2U) ||
         decode_u32(header + 12U) != ARCHIVE_HEADER_SIZE ||
         decode_u32(header + 16U) != 1U ||
         decode_u32(header + 20U) != 0U) {
@@ -374,6 +427,10 @@ static COMTRACE_ARCHIVE_READER_STATUS archive_reader_open_internal(
             ERROR_INVALID_DATA
         );
         goto failure;
+    }
+
+    if (reader->format_version == 1U) {
+        reader->checksum_enabled = FALSE;
     }
 
     return COMTRACE_ARCHIVE_READER_SUCCESS;
@@ -418,7 +475,11 @@ COMTRACE_ARCHIVE_READER_STATUS comtrace_archive_reader_next(
 )
 {
     BYTE frame[ARCHIVE_RECORD_HEADER_SIZE];
+    BYTE metadata[ARCHIVE_EVENT_METADATA_SIZE];
     BYTE *payload = NULL;
+    void *allocation = NULL;
+    size_t descriptor_size;
+    size_t allocation_size;
     ULONGLONG record_offset;
     ULONGLONG sequence;
     ULONGLONG payload_size;
@@ -495,6 +556,7 @@ COMTRACE_ARCHIVE_READER_STATUS comtrace_archive_reader_next(
     }
 
     if (memcmp(frame, footer_magic, sizeof(footer_magic)) == 0) {
+        reader->checksum_enabled = reader->format_version == 2U;
         return read_footer(reader, frame);
     }
 
@@ -510,7 +572,10 @@ COMTRACE_ARCHIVE_READER_STATUS comtrace_archive_reader_next(
                 FALSE
             );
         }
-    } else if (remaining < ARCHIVE_RECORD_HEADER_SIZE + ARCHIVE_FOOTER_SIZE - 8ULL) {
+    } else if (remaining < ARCHIVE_RECORD_HEADER_SIZE +
+                   (reader->format_version == 2U
+                        ? ARCHIVE_FOOTER_V2_SIZE
+                        : ARCHIVE_FOOTER_V1_SIZE) - 8ULL) {
         return set_failure(
             reader,
             COMTRACE_ARCHIVE_READER_TRUNCATED,
@@ -565,8 +630,13 @@ COMTRACE_ARCHIVE_READER_STATUS comtrace_archive_reader_next(
                 FALSE
             );
         }
-    } else if (remaining < ARCHIVE_FOOTER_SIZE ||
-               payload_size > remaining - ARCHIVE_FOOTER_SIZE) {
+    } else if (remaining < (reader->format_version == 2U
+                                  ? ARCHIVE_FOOTER_V2_SIZE
+                                  : ARCHIVE_FOOTER_V1_SIZE) ||
+               payload_size > remaining -
+                   (reader->format_version == 2U
+                        ? ARCHIVE_FOOTER_V2_SIZE
+                        : ARCHIVE_FOOTER_V1_SIZE)) {
         return set_failure(
             reader,
             COMTRACE_ARCHIVE_READER_TRUNCATED,
@@ -574,8 +644,26 @@ COMTRACE_ARCHIVE_READER_STATUS comtrace_archive_reader_next(
         );
     }
 
-    payload = (BYTE *)malloc((size_t)payload_size);
-    if (payload == NULL) {
+    if (!read_exact(reader, metadata, sizeof(metadata))) {
+        return reader->status;
+    }
+
+    extended_count = decode_u16(metadata + 84U);
+    user_data_length = decode_u16(metadata + 86U);
+    descriptor_size = (size_t)extended_count *
+        sizeof(EVENT_HEADER_EXTENDED_DATA_ITEM);
+
+    if ((size_t)payload_size > SIZE_MAX - descriptor_size) {
+        return set_failure(
+            reader,
+            COMTRACE_ARCHIVE_READER_INVALID_FORMAT,
+            ERROR_ARITHMETIC_OVERFLOW
+        );
+    }
+
+    allocation_size = descriptor_size + (size_t)payload_size;
+    allocation = malloc(allocation_size);
+    if (allocation == NULL) {
         return set_failure(
             reader,
             COMTRACE_ARCHIVE_READER_ALLOCATION_FAILED,
@@ -583,8 +671,20 @@ COMTRACE_ARCHIVE_READER_STATUS comtrace_archive_reader_next(
         );
     }
 
-    if (!read_exact(reader, payload, (size_t)payload_size)) {
-        free(payload);
+    event->allocation = allocation;
+    event->extended_data = extended_count == 0U
+        ? NULL
+        : (EVENT_HEADER_EXTENDED_DATA_ITEM *)allocation;
+    payload = (BYTE *)allocation + descriptor_size;
+    event->payload = payload;
+    memcpy(payload, metadata, sizeof(metadata));
+
+    if (payload_size > sizeof(metadata) &&
+        !read_exact(
+            reader,
+            payload + sizeof(metadata),
+            (size_t)payload_size - sizeof(metadata))) {
+        comtrace_archive_event_destroy(event);
         return reader->status;
     }
 
@@ -592,16 +692,13 @@ COMTRACE_ARCHIVE_READER_STATUS comtrace_archive_reader_next(
     event->record.BufferContext.ProcessorNumber = payload[80U];
     event->record.BufferContext.Alignment = payload[81U];
     event->record.BufferContext.LoggerId = decode_u16(payload + 82U);
-    extended_count = decode_u16(payload + 84U);
-    user_data_length = decode_u16(payload + 86U);
 
     cursor = (size_t)ARCHIVE_EVENT_METADATA_SIZE;
     if ((size_t)extended_count >
         ((size_t)payload_size - cursor) / 8U) {
-        free(payload);
+        comtrace_archive_event_destroy(event);
 
         if (reader->recovery_mode) {
-            ZeroMemory(event, sizeof(*event));
             return finish_recovery(
                 reader,
                 COMTRACE_ARCHIVE_RECOVERY_STOP_RECORD_INVALID,
@@ -618,22 +715,6 @@ COMTRACE_ARCHIVE_READER_STATUS comtrace_archive_reader_next(
         );
     }
 
-    if (extended_count != 0U) {
-        event->extended_data = (EVENT_HEADER_EXTENDED_DATA_ITEM *)calloc(
-            (size_t)extended_count,
-            sizeof(*event->extended_data)
-        );
-
-        if (event->extended_data == NULL) {
-            free(payload);
-            return set_failure(
-                reader,
-                COMTRACE_ARCHIVE_READER_ALLOCATION_FAILED,
-                ERROR_NOT_ENOUGH_MEMORY
-            );
-        }
-    }
-
     for (index = 0U; index < extended_count; ++index) {
         EVENT_HEADER_EXTENDED_DATA_ITEM *item = &event->extended_data[index];
         USHORT data_size;
@@ -645,9 +726,7 @@ COMTRACE_ARCHIVE_READER_STATUS comtrace_archive_reader_next(
         cursor += 8U;
 
         if ((size_t)data_size > (size_t)payload_size - cursor) {
-            free(event->extended_data);
-            free(payload);
-            ZeroMemory(event, sizeof(*event));
+            comtrace_archive_event_destroy(event);
 
             if (reader->recovery_mode) {
                 return finish_recovery(
@@ -674,9 +753,7 @@ COMTRACE_ARCHIVE_READER_STATUS comtrace_archive_reader_next(
     }
 
     if ((size_t)user_data_length != (size_t)payload_size - cursor) {
-        free(event->extended_data);
-        free(payload);
-        ZeroMemory(event, sizeof(*event));
+        comtrace_archive_event_destroy(event);
 
         if (reader->recovery_mode) {
             return finish_recovery(
@@ -719,8 +796,7 @@ void comtrace_archive_event_destroy(COMTRACE_ARCHIVE_EVENT *event)
         return;
     }
 
-    free(event->extended_data);
-    free(event->payload);
+    free(event->allocation != NULL ? event->allocation : event->payload);
     ZeroMemory(event, sizeof(*event));
 }
 

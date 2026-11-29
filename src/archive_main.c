@@ -43,12 +43,16 @@ static int inspect_archive(const wchar_t *path)
         }
 
         if (status != COMTRACE_ARCHIVE_READER_SUCCESS) {
-            fwprintf(
-                stderr,
-                L"Archive read failed. Status: %u Win32 error: %lu.\n",
-                (unsigned int)status,
-                (unsigned long)reader.win32_error
-            );
+            if (status == COMTRACE_ARCHIVE_READER_CHECKSUM_MISMATCH) {
+                fwprintf(stderr, L"Archive CRC32 validation failed.\n");
+            } else {
+                fwprintf(
+                    stderr,
+                    L"Archive read failed. Status: %u Win32 error: %lu.\n",
+                    (unsigned int)status,
+                    (unsigned long)reader.win32_error
+                );
+            }
             comtrace_archive_event_destroy(&event);
             comtrace_archive_reader_close(&reader);
             return EXIT_FAILURE;
@@ -65,7 +69,7 @@ static int inspect_archive(const wchar_t *path)
         comtrace_archive_event_destroy(&event);
     }
 
-    wprintf(L"ComTraceArchive 0.2.0\n");
+    wprintf(L"ComTraceArchive 0.3.0\n");
     wprintf(L"Archive: %ls\n\n", path);
     wprintf(L"Archive validation: PASS\n");
     wprintf(L"Events read: %llu\n", (unsigned long long)events_read);
@@ -75,6 +79,15 @@ static int inspect_archive(const wchar_t *path)
     wprintf(L"Buffers lost: %lu\n", (unsigned long)reader.footer.buffers_lost);
     wprintf(L"Trace clock type: %lu\n", (unsigned long)reader.footer.trace_clock_type);
     wprintf(L"Pointer size: %lu\n", (unsigned long)reader.footer.pointer_size);
+    if (reader.footer.checksum_present) {
+        wprintf(
+            L"Checksum: CRC32 %ls (0x%08lx)\n",
+            reader.footer.checksum_valid ? L"valid" : L"invalid",
+            (unsigned long)reader.footer.checksum
+        );
+    } else {
+        wprintf(L"Checksum: not present (CTRA version 1)\n");
+    }
 
     comtrace_archive_reader_close(&reader);
     return EXIT_SUCCESS;
@@ -102,6 +115,8 @@ static const wchar_t *recovery_stop_reason_name(
         return L"record invalid";
     case COMTRACE_ARCHIVE_RECOVERY_STOP_TRAILING_DATA:
         return L"trailing data";
+    case COMTRACE_ARCHIVE_RECOVERY_STOP_CHECKSUM_INVALID:
+        return L"checksum invalid";
     default:
         return L"unknown";
     }
@@ -157,7 +172,7 @@ static int recover_archive(const wchar_t *path)
         return EXIT_FAILURE;
     }
 
-    wprintf(L"ComTraceArchive 0.2.0\n");
+    wprintf(L"ComTraceArchive 0.3.0\n");
     wprintf(L"Archive: %ls\n\n", path);
     wprintf(
         L"Records recovered: %llu\n",
@@ -183,7 +198,7 @@ int wmain(int argc, wchar_t **argv)
     }
 
     if (argc == 2 && wcscmp(argv[1], L"--version") == 0) {
-        wprintf(L"ComTraceArchive 0.2.0\n");
+        wprintf(L"ComTraceArchive 0.3.0\n");
         return EXIT_SUCCESS;
     }
 

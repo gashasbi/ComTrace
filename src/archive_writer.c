@@ -1,4 +1,5 @@
 #include "archive_writer.h"
+#include "archive_checksum.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -10,7 +11,7 @@
 #define ARCHIVE_RECORD_HEADER_SIZE 24U
 #define ARCHIVE_EVENT_HEADER_SIZE 80U
 #define ARCHIVE_EVENT_METADATA_SIZE 88U
-#define ARCHIVE_FOOTER_SIZE 124U
+#define ARCHIVE_FOOTER_SIZE 128U
 #define ARCHIVE_RECORD_TYPE_EVENT 1U
 #ifdef COMTRACE_ARCHIVE_WRITER_TESTING
 static LONG test_allocation_failure_call = -1;
@@ -109,26 +110,19 @@ static int writer_has_open_file(const COMTRACE_ARCHIVE_WRITER *writer)
         writer->file != NULL &&
         writer->file != INVALID_HANDLE_VALUE;
 }
-static COMTRACE_ARCHIVE_STATUS write_bytes(
-    COMTRACE_ARCHIVE_WRITER *writer,
-    const BYTE *data,
-    size_t size
+static COMTRACE_ARCHIVE_STATUS flush_write_buffer(
+    COMTRACE_ARCHIVE_WRITER *writer
 )
 {
-    if (!writer_has_open_file(writer) ||
-        (size != 0U && data == NULL)) {
-        return COMTRACE_ARCHIVE_INVALID_ARGUMENT;
-    }
+    ULONG offset = 0U;
 
-    while (size != 0U) {
-        DWORD requested = size > (size_t)MAXDWORD
-            ? MAXDWORD
-            : (DWORD)size;
+    while (offset < writer->write_buffer_size) {
+        DWORD requested = writer->write_buffer_size - offset;
         DWORD written = 0U;
 
         if (!archive_write_file(
                 writer->file,
-                data,
+                writer->write_buffer + offset,
                 requested,
                 &written,
                 NULL)) {
@@ -147,8 +141,55 @@ static COMTRACE_ARCHIVE_STATUS write_bytes(
             );
         }
 
-        data += written;
-        size -= (size_t)written;
+        offset += written;
+    }
+
+    writer->write_buffer_size = 0U;
+    return COMTRACE_ARCHIVE_SUCCESS;
+}
+
+static COMTRACE_ARCHIVE_STATUS write_bytes(
+    COMTRACE_ARCHIVE_WRITER *writer,
+    const BYTE *data,
+    size_t size
+)
+{
+    if (!writer_has_open_file(writer) ||
+        (size != 0U && data == NULL)) {
+        return COMTRACE_ARCHIVE_INVALID_ARGUMENT;
+    }
+
+    while (size != 0U) {
+        ULONG available;
+        size_t count;
+
+        if (writer->write_buffer_size == sizeof(writer->write_buffer)) {
+            COMTRACE_ARCHIVE_STATUS status = flush_write_buffer(writer);
+            if (status != COMTRACE_ARCHIVE_SUCCESS) {
+                return status;
+            }
+        }
+
+        available = (ULONG)sizeof(writer->write_buffer) -
+            writer->write_buffer_size;
+        count = size < (size_t)available ? size : (size_t)available;
+
+        if (writer->checksum_enabled) {
+            writer->checksum_state = comtrace_archive_checksum_update(
+                writer->checksum_state,
+                data,
+                count
+            );
+        }
+
+        memcpy(
+            writer->write_buffer + writer->write_buffer_size,
+            data,
+            count
+        );
+        writer->write_buffer_size += (ULONG)count;
+        data += count;
+        size -= count;
     }
 
     return COMTRACE_ARCHIVE_SUCCESS;
@@ -216,7 +257,7 @@ static COMTRACE_ARCHIVE_STATUS write_file_header(
         return status;
     }
 
-    status = write_u32(writer, 1U);
+    status = write_u32(writer, 2U);
     if (status != COMTRACE_ARCHIVE_SUCCESS) {
         return status;
     }
@@ -326,6 +367,8 @@ COMTRACE_ARCHIVE_STATUS comtrace_archive_writer_open(
     ZeroMemory(writer, sizeof(*writer));
     writer->file = INVALID_HANDLE_VALUE;
     writer->status = COMTRACE_ARCHIVE_SUCCESS;
+    writer->checksum_state = comtrace_archive_checksum_begin();
+    writer->checksum_enabled = TRUE;
 
     if (output_path == NULL || output_path[0] == L'\0') {
         return set_failure(
@@ -588,6 +631,7 @@ COMTRACE_ARCHIVE_STATUS comtrace_archive_writer_finalize(
 {
     COMTRACE_ARCHIVE_STATUS status;
     BOOL close_result;
+    ULONG checksum;
 
     if (!writer_has_open_file(writer) ||
         summary == NULL) {
@@ -609,7 +653,7 @@ COMTRACE_ARCHIVE_STATUS comtrace_archive_writer_finalize(
     status = write_bytes(writer, footer_magic, sizeof(footer_magic));
     if (status != COMTRACE_ARCHIVE_SUCCESS) return status;
 
-    status = write_u32(writer, 1U);
+    status = write_u32(writer, 2U);
     if (status != COMTRACE_ARCHIVE_SUCCESS) return status;
 
     status = write_u32(writer, ARCHIVE_FOOTER_SIZE);
@@ -680,6 +724,16 @@ COMTRACE_ARCHIVE_STATUS comtrace_archive_writer_finalize(
 
     status = write_u64(writer, summary->perf_frequency);
     if (status != COMTRACE_ARCHIVE_SUCCESS) return status;
+
+    checksum = comtrace_archive_checksum_finish(writer->checksum_state);
+    writer->checksum_enabled = FALSE;
+
+    status = write_u32(writer, checksum);
+    if (status != COMTRACE_ARCHIVE_SUCCESS) return status;
+
+    status = flush_write_buffer(writer);
+    if (status != COMTRACE_ARCHIVE_SUCCESS) return status;
+
     if (!archive_flush_file_buffers(writer->file)) {
         return set_failure(
             writer,

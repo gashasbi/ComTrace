@@ -1,10 +1,18 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <evntrace.h>
+#include <evntprov.h>
+#include <TraceLoggingProvider.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "struct_fixture.h"
+
+TRACELOGGING_DEFINE_PROVIDER(
+    g_hNestedProvider,
+    "ComTraceNestedFixture",
+    (0x5a7b9c1d, 0x2e3f, 0x4a50, 0x8b, 0x6c, 0x7d, 0x8e, 0x9f, 0xa0, 0xb1, 0xc2)
+);
 
 static const GUID session_id = {
     0x2c8e7b41, 0x5d3f, 0x4a72,
@@ -22,8 +30,24 @@ int wmain(int argc, wchar_t **argv)
     ULONG path_offset;
     ULONG status;
     ULONG stop_status;
-    BYTE details[6] = { 0x44, 0x33, 0x22, 0x11, 0x66, 0x55 };
-    int registered = 0;
+    REGHANDLE registration_handle = 0;
+    GUID nested_provider_id;
+    int tracelogging_registered = 0;
+    EVENT_DATA_DESCRIPTOR descriptors[13];
+    USHORT values_count = 2U;
+    ULONG first_code = 0x11223344UL;
+    USHORT first_status = 0x5566U;
+    ULONG second_code = 0x55667788UL;
+    USHORT second_status = 0x99AAU;
+    ULONG fixed_first_code = 0xA1B2C3D4UL;
+    USHORT fixed_first_status = 7U;
+    ULONG fixed_second_code = 0x10203040UL;
+    USHORT fixed_second_status = 0x5678U;
+    USHORT outer_numbers_count = 2U;
+    ULONG outer_first_number = 31UL;
+    ULONG outer_second_number = 47UL;
+    ULONG single_value = 73UL;
+    BYTE custom_value[4] = { 0xAAU, 0xBBU, 0xCCU, 0xDDU };
     int result = 1;
 
     if (argc != 2) {
@@ -70,13 +94,20 @@ int wmain(int argc, wchar_t **argv)
         goto cleanup;
     }
 
-    status = EventRegisterComTraceStructFixture();
+    status = EventRegister(&COMTRACE_STRUCT_PROVIDER, NULL, NULL, &registration_handle);
     if (status != ERROR_SUCCESS) {
         fwprintf(stderr, L"EventRegister failed: %lu\n", (unsigned long)status);
         goto cleanup;
     }
-    registered = 1;
 
+    status = TraceLoggingRegister(g_hNestedProvider);
+    if (status != ERROR_SUCCESS) {
+        fwprintf(stderr, L"TraceLoggingRegister failed: %lu\n", (unsigned long)status);
+        goto cleanup;
+    }
+    tracelogging_registered = 1;
+
+    nested_provider_id = TraceLoggingProviderId(g_hNestedProvider);
     status = EnableTraceEx2(
         session,
         &COMTRACE_STRUCT_PROVIDER,
@@ -91,17 +122,81 @@ int wmain(int argc, wchar_t **argv)
         goto cleanup;
     }
 
-    status = EventWriteStructEvent(sizeof(details), details);
+    status = EnableTraceEx2(
+        session,
+        &nested_provider_id,
+        EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+        TRACE_LEVEL_VERBOSE,
+        0ULL,
+        0U,
+        5000U,
+        NULL);
+    if (status != ERROR_SUCCESS) {
+        fwprintf(stderr, L"TraceLogging EnableTraceEx2 failed: %lu\n", (unsigned long)status);
+        goto cleanup;
+    }
+
+    Sleep(100);
+
+    EventDataDescCreate(&descriptors[0], &values_count, sizeof(values_count));
+    EventDataDescCreate(&descriptors[1], &first_code, sizeof(first_code));
+    EventDataDescCreate(&descriptors[2], &first_status, sizeof(first_status));
+    EventDataDescCreate(&descriptors[3], &second_code, sizeof(second_code));
+    EventDataDescCreate(&descriptors[4], &second_status, sizeof(second_status));
+    EventDataDescCreate(&descriptors[5], &fixed_first_code, sizeof(fixed_first_code));
+    EventDataDescCreate(&descriptors[6], &fixed_first_status, sizeof(fixed_first_status));
+    EventDataDescCreate(&descriptors[7], &fixed_second_code, sizeof(fixed_second_code));
+    EventDataDescCreate(&descriptors[8], &fixed_second_status, sizeof(fixed_second_status));
+    EventDataDescCreate(&descriptors[9], &outer_numbers_count, sizeof(outer_numbers_count));
+    EventDataDescCreate(&descriptors[10], &outer_first_number, sizeof(outer_first_number));
+    EventDataDescCreate(&descriptors[11], &outer_second_number, sizeof(outer_second_number));
+    EventDataDescCreate(&descriptors[12], &single_value, sizeof(single_value));
+    status = EventWrite(registration_handle, &StructEvent, 13U, descriptors);
     if (status != ERROR_SUCCESS) {
         fwprintf(stderr, L"EventWriteStructEvent failed: %lu\n", (unsigned long)status);
         goto cleanup;
     }
 
+    TraceLoggingWrite(
+        g_hNestedProvider,
+        "NestedEvent",
+        TraceLoggingLevel(TRACE_LEVEL_VERBOSE),
+        TraceLoggingStruct(2, "Outer"),
+        TraceLoggingUInt32(0x11223344UL, "Code"),
+        TraceLoggingStruct(2, "Inner"),
+        TraceLoggingUInt32(0x55667788UL, "NestedCode"),
+        TraceLoggingUInt16(0x99AAU, "NestedStatus"),
+        TraceLoggingUInt32(
+            0xCAFEBABEUL,
+            "TaggedValue",
+            "",
+            0x123U
+        )
+    );
+
+    TraceLoggingWrite(
+        g_hNestedProvider,
+        "CustomSchemaEvent",
+        TraceLoggingLevel(TRACE_LEVEL_VERBOSE),
+        TraceLoggingCustom(
+            custom_value,
+            sizeof(custom_value),
+            0x15U,
+            (0x11U, 0x22U, 0x33U),
+            3U,
+            "CustomField"
+        )
+    );
+
     result = 0;
 
 cleanup:
-    if (registered) {
-        EventUnregisterComTraceStructFixture();
+    if (tracelogging_registered) {
+        TraceLoggingUnregister(g_hNestedProvider);
+    }
+
+    if (registration_handle != 0) {
+        EventUnregister(registration_handle);
     }
 
     if (session != 0) {

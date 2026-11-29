@@ -32,6 +32,55 @@ static const GUID ole_perf_provider_guid = {
     {0xb3, 0x3d, 0x07, 0xfa, 0xbb, 0x87, 0x96, 0x26}
 };
 
+static const GUID com_rundown_provider_guid = {
+    0x2957313d,
+    0xfcaa,
+    0x5d4a,
+    {0x2f, 0x69, 0x32, 0xce, 0x5f, 0x0a, 0xc4, 0x4e}
+};
+
+static const GUID com_runtime_provider_guid = {
+    0xbf406804,
+    0x6afa,
+    0x46e7,
+    {0x8a, 0x48, 0x6c, 0x35, 0x7e, 0x1d, 0x6d, 0x61}
+};
+
+static const GUID rpc_provider_guid = {
+    0x6ad52b32,
+    0xd609,
+    0x4be9,
+    {0xae, 0x07, 0xce, 0x8d, 0xae, 0x93, 0x7e, 0x39}
+};
+
+static const GUID rpcss_provider_guid = {
+    0xd8975f88,
+    0x7ddb,
+    0x4ed0,
+    {0x91, 0xbf, 0x3a, 0xdf, 0x48, 0xc4, 0x8e, 0x0c}
+};
+
+static const GUID com_lifetime_provider_guid = {
+    0x6f3b5e21,
+    0x7c14,
+    0x4a90,
+    {0x9d, 0x42, 0x81, 0x31, 0x6c, 0xe2, 0xa7, 0x50}
+};
+
+static const GUID dde_provider_guid = {
+    0x7b6d4a21,
+    0x9e35,
+    0x4c80,
+    {0xa1, 0x72, 0x53, 0x94, 0xb6, 0xd8, 0x0f, 0x21}
+};
+
+static const ULONGLONG ole_perf_keyword = 0x8000000000000000ULL;
+static const ULONGLONG com_rundown_keyword = 0x1ULL;
+static const ULONGLONG com_runtime_keyword = 0x8ULL;
+static const ULONGLONG rpcss_keyword = 0x600ULL;
+static const ULONGLONG com_lifetime_keyword = 0x1ULL;
+static const ULONGLONG dde_keyword = 0x1ULL;
+
 static HANDLE g_stop_event = NULL;
 
 static BOOL WINAPI comtrace_console_handler(DWORD control_type)
@@ -83,7 +132,13 @@ static ULONG stop_trace_session(
     TRACEHANDLE trace_handle,
     PEVENT_TRACE_PROPERTIES properties,
     BOOL com_provider_enabled,
-    BOOL ole_provider_enabled
+    BOOL ole_provider_enabled,
+    BOOL rundown_provider_enabled,
+    BOOL com_runtime_provider_enabled,
+    BOOL rpc_provider_enabled,
+    BOOL rpcss_provider_enabled,
+    BOOL com_lifetime_provider_enabled,
+    BOOL dde_provider_enabled
 )
 {
     ULONG status;
@@ -130,6 +185,118 @@ static ULONG stop_trace_session(
         }
     }
 
+    if (rundown_provider_enabled) {
+        status = EnableTraceEx2(
+            trace_handle,
+            &com_rundown_provider_guid,
+            EVENT_CONTROL_CODE_DISABLE_PROVIDER,
+            TRACE_LEVEL_NONE,
+            0U,
+            0U,
+            0U,
+            NULL
+        );
+
+        if (status != ERROR_SUCCESS) {
+            fwprintf(
+                stderr,
+                L"Warning: COM-RundownInstrumentation provider disable returned status %lu.\n",
+                (unsigned long)status
+            );
+        }
+    }
+
+
+    if (com_runtime_provider_enabled) {
+        status = EnableTraceEx2(
+            trace_handle,
+            &com_runtime_provider_guid,
+            EVENT_CONTROL_CODE_DISABLE_PROVIDER,
+            TRACE_LEVEL_NONE,
+            0U,
+            0U,
+            0U,
+            NULL
+        );
+
+        if (status != ERROR_SUCCESS) {
+            fwprintf(stderr, L"Warning: COMRuntime provider disable returned status %lu.\n",
+                (unsigned long)status);
+        }
+    }
+
+    if (rpc_provider_enabled) {
+        status = EnableTraceEx2(
+            trace_handle,
+            &rpc_provider_guid,
+            EVENT_CONTROL_CODE_DISABLE_PROVIDER,
+            TRACE_LEVEL_NONE,
+            0U,
+            0U,
+            0U,
+            NULL
+        );
+
+        if (status != ERROR_SUCCESS) {
+            fwprintf(stderr, L"Warning: RPC provider disable returned status %lu.\n",
+                (unsigned long)status);
+        }
+    }
+
+    if (rpcss_provider_enabled) {
+        status = EnableTraceEx2(
+            trace_handle,
+            &rpcss_provider_guid,
+            EVENT_CONTROL_CODE_DISABLE_PROVIDER,
+            TRACE_LEVEL_NONE,
+            0U,
+            0U,
+            0U,
+            NULL
+        );
+
+        if (status != ERROR_SUCCESS) {
+            fwprintf(stderr, L"Warning: RPCSS provider disable returned status %lu.\n",
+                (unsigned long)status);
+        }
+    }
+
+
+    if (com_lifetime_provider_enabled) {
+        status = EnableTraceEx2(
+            trace_handle,
+            &com_lifetime_provider_guid,
+            EVENT_CONTROL_CODE_DISABLE_PROVIDER,
+            TRACE_LEVEL_NONE,
+            0U,
+            0U,
+            0U,
+            NULL
+        );
+
+        if (status != ERROR_SUCCESS) {
+            fwprintf(stderr, L"Warning: ComTrace lifetime provider disable returned status %lu.\n",
+                (unsigned long)status);
+        }
+    }
+
+    if (dde_provider_enabled) {
+        status = EnableTraceEx2(
+            trace_handle,
+            &dde_provider_guid,
+            EVENT_CONTROL_CODE_DISABLE_PROVIDER,
+            TRACE_LEVEL_NONE,
+            0U,
+            0U,
+            0U,
+            NULL
+        );
+        if (status != ERROR_SUCCESS) {
+            fwprintf(stderr, L"Warning: DDE provider disable returned status %lu.\n",
+                (unsigned long)status);
+        }
+    }
+
     return ControlTraceW(
         trace_handle,
         trace_session_name,
@@ -155,6 +322,13 @@ int comtrace_capture_com_perf(
     BOOL session_started = FALSE;
     BOOL com_provider_enabled = FALSE;
     BOOL ole_provider_enabled = FALSE;
+    BOOL rundown_provider_enabled = FALSE;
+    BOOL com_runtime_provider_enabled = FALSE;
+    BOOL rpc_provider_enabled = FALSE;
+    BOOL rpcss_provider_enabled = FALSE;
+    BOOL com_lifetime_provider_enabled = FALSE;
+    BOOL dde_provider_enabled = FALSE;
+    BOOL process_lifecycle_enabled = FALSE;
     BOOL handler_registered = FALSE;
     HANDLE stop_event = NULL;
     WCHAR *absolute_path = NULL;
@@ -270,8 +444,10 @@ int comtrace_capture_com_perf(
     properties->BufferSize = 64U;
     properties->MinimumBuffers = 4U;
     properties->MaximumBuffers = 16U;
-    properties->MaximumFileSize = 64U;
-    properties->LogFileMode = EVENT_TRACE_FILE_MODE_SEQUENTIAL;
+    properties->MaximumFileSize = 0U;
+    properties->LogFileMode =
+        EVENT_TRACE_FILE_MODE_SEQUENTIAL | EVENT_TRACE_SYSTEM_LOGGER_MODE;
+    properties->EnableFlags = EVENT_TRACE_FLAG_PROCESS;
     properties->FlushTimer = 1U;
     properties->LoggerNameOffset = (ULONG)sizeof(EVENT_TRACE_PROPERTIES);
     properties->LogFileNameOffset = (ULONG)(
@@ -290,21 +466,41 @@ int comtrace_capture_com_perf(
         properties
     );
 
-    if (status != ERROR_SUCCESS) {
-        fwprintf(
-            stderr,
-            L"StartTraceW failed with status %lu.\n",
-            (unsigned long)status
+    if (status == ERROR_SUCCESS) {
+        process_lifecycle_enabled = TRUE;
+    } else {
+        ULONG system_logger_status = status;
+
+        properties->LogFileMode = EVENT_TRACE_FILE_MODE_SEQUENTIAL;
+        properties->EnableFlags = 0U;
+        status = StartTraceW(
+            &trace_handle,
+            trace_session_name,
+            properties
         );
 
-        if (status == ERROR_ACCESS_DENIED) {
+        if (status == ERROR_SUCCESS) {
             fwprintf(
                 stderr,
-                L"Retry from an elevated Developer PowerShell if appropriate.\n"
+                L"Warning: Process start/stop events are unavailable. System logger start returned status %lu.\n",
+                (unsigned long)system_logger_status
             );
-        }
+        } else {
+            fwprintf(
+                stderr,
+                L"StartTraceW failed with status %lu.\n",
+                (unsigned long)status
+            );
 
-        goto cleanup;
+            if (status == ERROR_ACCESS_DENIED) {
+                fwprintf(
+                    stderr,
+                    L"Retry from an elevated Developer PowerShell if appropriate.\n"
+                );
+            }
+
+            goto cleanup;
+        }
     }
 
     session_started = TRUE;
@@ -344,7 +540,7 @@ int comtrace_capture_com_perf(
         &ole_perf_provider_guid,
         EVENT_CONTROL_CODE_ENABLE_PROVIDER,
         TRACE_LEVEL_VERBOSE,
-        0U,
+        ole_perf_keyword,
         0U,
         0U,
         NULL
@@ -368,6 +564,119 @@ int comtrace_capture_com_perf(
     }
 
     ole_provider_enabled = TRUE;
+
+    status = EnableTraceEx2(
+        trace_handle,
+        &com_rundown_provider_guid,
+        EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+        TRACE_LEVEL_VERBOSE,
+        com_rundown_keyword,
+        0U,
+        0U,
+        NULL
+    );
+
+    if (status == ERROR_SUCCESS) {
+        rundown_provider_enabled = TRUE;
+    } else {
+        fwprintf(
+            stderr,
+            L"Warning: COM-RundownInstrumentation provider enable returned status %lu.\n",
+            (unsigned long)status
+        );
+    }
+
+
+    status = EnableTraceEx2(
+        trace_handle,
+        &com_runtime_provider_guid,
+        EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+        TRACE_LEVEL_INFORMATION,
+        com_runtime_keyword,
+        0U,
+        0U,
+        NULL
+    );
+
+    if (status == ERROR_SUCCESS) {
+        com_runtime_provider_enabled = TRUE;
+    } else {
+        fwprintf(stderr, L"Warning: COMRuntime provider enable returned status %lu.\n",
+            (unsigned long)status);
+    }
+
+    status = EnableTraceEx2(
+        trace_handle,
+        &rpc_provider_guid,
+        EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+        TRACE_LEVEL_INFORMATION,
+        0U,
+        0U,
+        0U,
+        NULL
+    );
+
+    if (status == ERROR_SUCCESS) {
+        rpc_provider_enabled = TRUE;
+    } else {
+        fwprintf(stderr, L"Warning: RPC provider enable returned status %lu.\n",
+            (unsigned long)status);
+    }
+
+    status = EnableTraceEx2(
+        trace_handle,
+        &rpcss_provider_guid,
+        EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+        TRACE_LEVEL_INFORMATION,
+        rpcss_keyword,
+        0U,
+        0U,
+        NULL
+    );
+
+    if (status == ERROR_SUCCESS) {
+        rpcss_provider_enabled = TRUE;
+    } else {
+        fwprintf(stderr, L"Warning: RPCSS provider enable returned status %lu.\n",
+            (unsigned long)status);
+    }
+
+
+    status = EnableTraceEx2(
+        trace_handle,
+        &com_lifetime_provider_guid,
+        EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+        TRACE_LEVEL_INFORMATION,
+        com_lifetime_keyword,
+        0U,
+        0U,
+        NULL
+    );
+
+    if (status == ERROR_SUCCESS) {
+        com_lifetime_provider_enabled = TRUE;
+    } else {
+        fwprintf(stderr, L"Warning: ComTrace lifetime provider enable returned status %lu.\n",
+            (unsigned long)status);
+    }
+
+    status = EnableTraceEx2(
+        trace_handle,
+        &dde_provider_guid,
+        EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+        TRACE_LEVEL_INFORMATION,
+        dde_keyword,
+        0U,
+        0U,
+        NULL
+    );
+
+    if (status == ERROR_SUCCESS) {
+        dde_provider_enabled = TRUE;
+    } else {
+        fwprintf(stderr, L"Warning: ComTrace DDE provider enable returned status %lu.\n",
+            (unsigned long)status);
+    }
 
     stop_event = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (stop_event == NULL) {
@@ -397,6 +706,27 @@ int comtrace_capture_com_perf(
     wprintf(L"ETW capture started.\n");
     wprintf(L"Provider: Microsoft-Windows-COM-Perf\n");
     wprintf(L"Provider: Microsoft-Windows-OLE-Perf\n");
+    if (rundown_provider_enabled) {
+        wprintf(L"Provider: Microsoft-Windows-COM-RundownInstrumentation\n");
+    }
+    if (com_runtime_provider_enabled) {
+        wprintf(L"Provider: Microsoft-Windows-COMRuntime (PrematureStubRundown)\n");
+    }
+    if (rpc_provider_enabled) {
+        wprintf(L"Provider: Microsoft-Windows-RPC\n");
+    }
+    if (rpcss_provider_enabled) {
+        wprintf(L"Provider: Microsoft-Windows-RPCSS (interface registration)\n");
+    }
+    if (com_lifetime_provider_enabled) {
+        wprintf(L"Provider: ComTrace.COMLifetime (application instrumentation)\n");
+    }
+    if (dde_provider_enabled) {
+        wprintf(L"Provider: ComTrace.DDE (optional DDEML instrumentation)\n");
+    }
+    if (process_lifecycle_enabled) {
+        wprintf(L"Provider: Kernel Process start/stop events\n");
+    }
     wprintf(L"Output: %ls\n", absolute_path);
     wprintf(L"Duration: %lu seconds\n", (unsigned long)duration_seconds);
     wprintf(L"Reproduce the behavior now. Press Ctrl+C to stop early.\n");
@@ -438,7 +768,13 @@ cleanup:
             trace_handle,
             properties,
             com_provider_enabled,
-            ole_provider_enabled
+            ole_provider_enabled,
+            rundown_provider_enabled,
+            com_runtime_provider_enabled,
+            rpc_provider_enabled,
+            rpcss_provider_enabled,
+            com_lifetime_provider_enabled,
+            dde_provider_enabled
         );
 
         if (status != ERROR_SUCCESS) {

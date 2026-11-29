@@ -2,12 +2,14 @@
 #include <windows.h>
 #include <tdh.h>
 #include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <wchar.h>
 #include "etw_capture.h"
 #include "etl_inspect.h"
+#include "trace_compare.h"
 
-#define COMTRACE_VERSION "0.2.0"
+#define COMTRACE_VERSION "0.3.0"
 #define ARRAY_COUNT(values) (sizeof(values) / sizeof((values)[0]))
 
 typedef struct {
@@ -31,13 +33,33 @@ static const COMTRACE_PROVIDER known_providers[] = {
         L"Microsoft-Windows-COM-RundownInstrumentation",
         L"Microsoft-Windows-COM-RundownInstrumentation",
         L"{2957313D-FCAA-5D4A-2F69-32CE5F0AC44E}"
+    },
+    {
+        L"Microsoft-Windows-RPC",
+        L"Microsoft-Windows-RPC",
+        L"{6AD52B32-D609-4BE9-AE07-CE8DAE937E39}"
+    },
+    {
+        L"Microsoft-Windows-RPCSS",
+        L"Microsoft-Windows-RPCSS",
+        L"{D8975F88-7DDB-4ED0-91BF-3ADF48C48E0C}"
+    },
+    {
+        L"ComTrace.COMLifetime",
+        L"ComTrace COM Lifetime Instrumentation",
+        L"{6F3B5E21-7C14-4A90-9D42-81316CE2A750}"
+    },
+    {
+        L"ComTrace.DDE",
+        L"ComTrace DDE Instrumentation",
+        L"{7B6D4A21-9E35-4C80-A172-5394B6D80F21}"
     }
 };
 
 static void print_usage(const wchar_t *program_name)
 {
     wprintf(
-        L"Usage: %ls [--help | --version | --self-test | --providers | --capture <seconds> <output.etl> | --inspect <file.etl> [max-events]]\n",
+        L"Usage: %ls [--help | --version | --self-test | --providers | --capture <seconds> <output.etl> | --inspect <file.etl> [max-events] | --compare <left.etl|ctra> <right.etl|ctra> [--json] | --search <file.etl> [--provider <guid>] [--event-id <id>] [--pid <id>] [--tid <id>] [--clsid <guid>] [--iid <guid>] [--oid <value>] [--lifetime-id <value>] [--activity-id <guid>] [--property <name[index]> (--equals <value> | --contains <text> | --greater-than <number> | --greater-or-equal <number> | --less-than <number> | --less-or-equal <number>)] [--com | --ole] [--max-events <n>]]\n",
         program_name
     );
 }
@@ -47,7 +69,7 @@ static int run_self_test(void)
     size_t count = ARRAY_COUNT(known_providers);
     size_t index;
 
-    if (count != (size_t)3) {
+    if (count != (size_t)7) {
         fwprintf(stderr, L"Provider catalog size check failed.\n");
         return EXIT_FAILURE;
     }
@@ -146,7 +168,7 @@ static int list_providers(void)
     }
 
     wprintf(L"ComTrace %hs\n", COMTRACE_VERSION);
-    wprintf(L"COM/OLE ETW provider inventory\n");
+    wprintf(L"COM/RPC ETW provider inventory\n");
     wprintf(L"Source: Windows Trace Data Helper\n\n");
 
     for (catalog_index = 0U;
@@ -210,7 +232,7 @@ static int list_providers(void)
     }
 
     wprintf(
-        L"\nFound %zu of %zu known COM ETW providers.\n",
+        L"\nFound %zu of %zu known COM/RPC/DDE ETW providers.\n",
         found_count,
         ARRAY_COUNT(known_providers)
     );
@@ -222,6 +244,473 @@ static int list_providers(void)
     return EXIT_SUCCESS;
 }
 
+static int parse_decimal_value(
+    const wchar_t *text,
+    ULONG maximum,
+    ULONG *value
+)
+{
+    const wchar_t *cursor;
+    wchar_t *end = NULL;
+    unsigned long parsed;
+
+    if (text == NULL || text[0] == L'\0' || value == NULL) {
+        return 0;
+    }
+
+    for (cursor = text; *cursor != L'\0'; ++cursor) {
+        if (*cursor < L'0' || *cursor > L'9') {
+            return 0;
+        }
+    }
+
+    errno = 0;
+    parsed = wcstoul(text, &end, 10);
+    if (errno == ERANGE || end == text || end == NULL ||
+        *end != L'\0' || parsed > maximum) {
+        return 0;
+    }
+
+    *value = (ULONG)parsed;
+    return 1;
+}
+
+static int parse_uint64_filter(const wchar_t *text, ULONGLONG *value)
+{
+    wchar_t *end = NULL;
+    const wchar_t *digits;
+    unsigned long long parsed;
+    int base = 10;
+
+    if (text == NULL || value == NULL || text[0] == L'\0' ||
+        text[0] == L'-' || text[0] == L'+') {
+        return 0;
+    }
+
+    digits = text;
+    if (text[0] == L'0' && (text[1] == L'x' || text[1] == L'X')) {
+        digits += 2;
+        base = 16;
+        if (digits[0] == L'\0') {
+            return 0;
+        }
+    }
+
+    errno = 0;
+    parsed = wcstoull(digits, &end, base);
+    if (errno == ERANGE || end == digits || end == NULL || *end != L'\0') {
+        return 0;
+    }
+
+    *value = (ULONGLONG)parsed;
+    return 1;
+}
+
+static int parse_hex_digit(wchar_t character)
+{
+    if (character >= L'0' && character <= L'9') {
+        return (int)(character - L'0');
+    }
+    if (character >= L'a' && character <= L'f') {
+        return (int)(character - L'a') + 10;
+    }
+    if (character >= L'A' && character <= L'F') {
+        return (int)(character - L'A') + 10;
+    }
+    return -1;
+}
+
+static int parse_hex_part(
+    const wchar_t *text,
+    size_t length,
+    ULONGLONG *value
+)
+{
+    size_t index;
+    ULONGLONG parsed = 0ULL;
+
+    if (text == NULL || value == NULL || length == 0U || length > 16U) {
+        return 0;
+    }
+
+    for (index = 0U; index < length; ++index) {
+        int digit = parse_hex_digit(text[index]);
+        if (digit < 0) {
+            return 0;
+        }
+        parsed = (parsed << 4U) | (ULONGLONG)digit;
+    }
+
+    *value = parsed;
+    return 1;
+}
+
+static int parse_guid_filter(const wchar_t *text, GUID *guid)
+{
+    size_t length;
+    size_t start = 0U;
+    ULONGLONG value;
+    size_t index;
+
+    if (text == NULL || guid == NULL) {
+        return 0;
+    }
+
+    length = wcslen(text);
+    if (length == 38U && text[0] == L'{' && text[37] == L'}') {
+        start = 1U;
+    } else if (length != 36U) {
+        return 0;
+    }
+
+    if (text[start + 8U] != L'-' ||
+        text[start + 13U] != L'-' ||
+        text[start + 18U] != L'-' ||
+        text[start + 23U] != L'-') {
+        return 0;
+    }
+
+    if (!parse_hex_part(text + start, 8U, &value)) {
+        return 0;
+    }
+    guid->Data1 = (ULONG)value;
+
+    if (!parse_hex_part(text + start + 9U, 4U, &value)) {
+        return 0;
+    }
+    guid->Data2 = (USHORT)value;
+
+    if (!parse_hex_part(text + start + 14U, 4U, &value)) {
+        return 0;
+    }
+    guid->Data3 = (USHORT)value;
+
+    if (!parse_hex_part(text + start + 19U, 2U, &value)) {
+        return 0;
+    }
+    guid->Data4[0] = (BYTE)value;
+
+    if (!parse_hex_part(text + start + 21U, 2U, &value)) {
+        return 0;
+    }
+    guid->Data4[1] = (BYTE)value;
+
+    for (index = 0U; index < 6U; ++index) {
+        if (!parse_hex_part(text + start + 24U + (index * 2U), 2U, &value)) {
+            return 0;
+        }
+        guid->Data4[index + 2U] = (BYTE)value;
+    }
+
+    return 1;
+}
+
+static int run_etl_search(int argc, wchar_t **argv)
+{
+    COMTRACE_ETL_FILTERS filters;
+    int index;
+
+    ZeroMemory(&filters, sizeof(filters));
+    filters.sample_limit = 100U;
+
+    for (index = 3; index < argc; ++index) {
+        const wchar_t *option = argv[index];
+        ULONG value;
+
+        if (wcscmp(option, L"--com") == 0) {
+            filters.com_only = TRUE;
+        } else if (wcscmp(option, L"--ole") == 0) {
+            filters.ole_only = TRUE;
+        } else if (wcscmp(option, L"--provider") == 0 ||
+                   wcscmp(option, L"--event-id") == 0 ||
+                   wcscmp(option, L"--pid") == 0 ||
+                   wcscmp(option, L"--tid") == 0 ||
+                   wcscmp(option, L"--clsid") == 0 ||
+                   wcscmp(option, L"--iid") == 0 ||
+                   wcscmp(option, L"--activity-id") == 0 ||
+                   wcscmp(option, L"--oid") == 0 ||
+                   wcscmp(option, L"--lifetime-id") == 0 ||
+                   wcscmp(option, L"--property") == 0 ||
+                   wcscmp(option, L"--equals") == 0 ||
+                   wcscmp(option, L"--contains") == 0 ||
+                   wcscmp(option, L"--greater-than") == 0 ||
+                   wcscmp(option, L"--greater-or-equal") == 0 ||
+                   wcscmp(option, L"--less-than") == 0 ||
+                   wcscmp(option, L"--less-or-equal") == 0 ||
+                   wcscmp(option, L"--max-events") == 0) {
+            const wchar_t *argument;
+
+            if (index + 1 >= argc) {
+                fwprintf(stderr, L"Missing value for %ls.\n", option);
+                return EXIT_FAILURE;
+            }
+
+            argument = argv[++index];
+
+            if (wcscmp(option, L"--provider") == 0) {
+                if (!parse_guid_filter(argument, &filters.provider_id)) {
+                    fwprintf(stderr, L"Invalid provider GUID.\n");
+                    return EXIT_FAILURE;
+                }
+                filters.has_provider_id = TRUE;
+            } else if (wcscmp(option, L"--event-id") == 0) {
+                if (!parse_decimal_value(argument, 65535UL, &value)) {
+                    fwprintf(stderr, L"Invalid event ID.\n");
+                    return EXIT_FAILURE;
+                }
+                filters.event_id = (USHORT)value;
+                filters.has_event_id = TRUE;
+            } else if (wcscmp(option, L"--pid") == 0) {
+                if (!parse_decimal_value(argument, 0xFFFFFFFFUL, &filters.process_id)) {
+                    fwprintf(stderr, L"Invalid process ID.\n");
+                    return EXIT_FAILURE;
+                }
+                filters.has_process_id = TRUE;
+            } else if (wcscmp(option, L"--tid") == 0) {
+                if (!parse_decimal_value(argument, 0xFFFFFFFFUL, &filters.thread_id)) {
+                    fwprintf(stderr, L"Invalid thread ID.\n");
+                    return EXIT_FAILURE;
+                }
+                filters.has_thread_id = TRUE;
+            } else if (wcscmp(option, L"--clsid") == 0) {
+                if (!parse_guid_filter(argument, &filters.class_id)) {
+                    fwprintf(stderr, L"Invalid CLSID.\n");
+                    return EXIT_FAILURE;
+                }
+                filters.has_class_id = TRUE;
+            } else if (wcscmp(option, L"--iid") == 0) {
+                if (!parse_guid_filter(argument, &filters.interface_id)) {
+                    fwprintf(stderr, L"Invalid IID.\n");
+                    return EXIT_FAILURE;
+                }
+                filters.has_interface_id = TRUE;
+            } else if (wcscmp(option, L"--activity-id") == 0) {
+                if (!parse_guid_filter(argument, &filters.activity_id)) {
+                    fwprintf(stderr, L"Invalid Activity ID.\n");
+                    return EXIT_FAILURE;
+                }
+                filters.has_activity_id = TRUE;
+            } else if (wcscmp(option, L"--oid") == 0) {
+                if (!parse_uint64_filter(argument, &filters.object_id) ||
+                    filters.object_id == 0ULL) {
+                    fwprintf(stderr, L"Invalid OID. Use decimal or 0x-prefixed hexadecimal.\n");
+                    return EXIT_FAILURE;
+                }
+                filters.has_object_id = TRUE;
+            } else if (wcscmp(option, L"--lifetime-id") == 0) {
+                if (!parse_uint64_filter(argument, &filters.lifetime_object_id) ||
+                    filters.lifetime_object_id == 0ULL) {
+                    fwprintf(stderr, L"Invalid lifetime object ID.\n");
+                    return EXIT_FAILURE;
+                }
+                filters.has_lifetime_object_id = TRUE;
+            } else if (wcscmp(option, L"--property") == 0) {
+                const wchar_t *open_bracket;
+                const wchar_t *close_bracket;
+
+                if (filters.has_property_name || argument[0] == L'\0') {
+                    fwprintf(stderr, L"Invalid or repeated property name.\n");
+                    return EXIT_FAILURE;
+                }
+
+                open_bracket = wcschr(argument, L'[');
+                if (open_bracket != NULL) {
+                    wchar_t index_text[16];
+                    const wchar_t *suffix;
+                    size_t name_length = (size_t)(open_bracket - argument);
+                    size_t index_length;
+                    size_t suffix_length = 0U;
+
+                    close_bracket = wcschr(open_bracket + 1, L']');
+                    suffix = close_bracket == NULL ? NULL : close_bracket + 1;
+                    if (name_length == 0U ||
+                        open_bracket[-1] == L'.' ||
+                        close_bracket == NULL ||
+                        wcschr(close_bracket + 1, L'[') != NULL ||
+                        (suffix[0] != L'\0' && suffix[0] != L'.') ||
+                        (suffix[0] == L'.' && suffix[1] == L'\0')) {
+                        fwprintf(stderr, L"Invalid property array selector.\n");
+                        return EXIT_FAILURE;
+                    }
+
+                    if (suffix[0] == L'.') {
+                        const wchar_t *component;
+
+                        suffix_length = wcslen(suffix);
+                        filters.property_index_on_struct = TRUE;
+                        for (component = argument;
+                             component < open_bracket;
+                             ++component) {
+                            if (*component == L'.') {
+                                ++filters.property_index_component;
+                            }
+                        }
+                    }
+
+                    if (name_length + suffix_length >= _countof(filters.property_name)) {
+                        fwprintf(stderr, L"Invalid property name.\n");
+                        return EXIT_FAILURE;
+                    }
+
+                    index_length = (size_t)(close_bracket - open_bracket - 1);
+                    if (index_length == 0U ||
+                        index_length >= _countof(index_text)) {
+                        fwprintf(stderr, L"Invalid property array index.\n");
+                        return EXIT_FAILURE;
+                    }
+
+                    CopyMemory(index_text, open_bracket + 1,
+                        index_length * sizeof(wchar_t));
+                    index_text[index_length] = L'\0';
+
+                    CopyMemory(
+                        filters.property_name,
+                        argument,
+                        name_length * sizeof(wchar_t)
+                    );
+                    if (suffix_length != 0U) {
+                        CopyMemory(
+                            filters.property_name + name_length,
+                            suffix,
+                            (suffix_length + 1U) * sizeof(wchar_t)
+                        );
+                    } else {
+                        filters.property_name[name_length] = L'\0';
+                    }
+
+                    if (!parse_decimal_value(index_text, 4095UL,
+                            &filters.property_index)) {
+                        fwprintf(stderr, L"Invalid property array index. Use 0 to 4095.\n");
+                        return EXIT_FAILURE;
+                    }
+                    filters.has_property_index = TRUE;
+                } else if (wcslen(argument) >= _countof(filters.property_name) ||
+                    wcscpy_s(
+                        filters.property_name,
+                        _countof(filters.property_name),
+                        argument
+                    ) != 0) {
+                    fwprintf(stderr, L"Invalid property name.\n");
+                    return EXIT_FAILURE;
+                }
+
+                filters.has_property_name = TRUE;
+            } else if (wcscmp(option, L"--equals") == 0 ||
+                       wcscmp(option, L"--contains") == 0 ||
+                       wcscmp(option, L"--greater-than") == 0 ||
+                       wcscmp(option, L"--greater-or-equal") == 0 ||
+                       wcscmp(option, L"--less-than") == 0 ||
+                       wcscmp(option, L"--less-or-equal") == 0) {
+                if (filters.has_property_value ||
+                    argument[0] == L'\0' ||
+                    wcslen(argument) >= _countof(filters.property_value) ||
+                    wcscpy_s(filters.property_value, _countof(filters.property_value), argument) != 0) {
+                    fwprintf(stderr, L"Invalid or repeated property comparison value.\n");
+                    return EXIT_FAILURE;
+                }
+                filters.has_property_value = TRUE;
+                if (wcscmp(option, L"--contains") == 0) {
+                    filters.property_match_mode = COMTRACE_PROPERTY_MATCH_CONTAINS;
+                } else if (wcscmp(option, L"--greater-than") == 0) {
+                    filters.property_match_mode = COMTRACE_PROPERTY_MATCH_GREATER_THAN;
+                } else if (wcscmp(option, L"--greater-or-equal") == 0) {
+                    filters.property_match_mode = COMTRACE_PROPERTY_MATCH_GREATER_OR_EQUAL;
+                } else if (wcscmp(option, L"--less-than") == 0) {
+                    filters.property_match_mode = COMTRACE_PROPERTY_MATCH_LESS_THAN;
+                } else if (wcscmp(option, L"--less-or-equal") == 0) {
+                    filters.property_match_mode = COMTRACE_PROPERTY_MATCH_LESS_OR_EQUAL;
+                } else {
+                    filters.property_match_mode = COMTRACE_PROPERTY_MATCH_EQUALS;
+                }
+            } else {
+                if (!parse_decimal_value(argument, 10000UL, &filters.sample_limit) ||
+                    filters.sample_limit == 0U) {
+                    fwprintf(stderr, L"Invalid max-events value. Use 1 to 10000.\n");
+                    return EXIT_FAILURE;
+                }
+            }
+        } else {
+            fwprintf(stderr, L"Unknown search option: %ls\n", option);
+            return EXIT_FAILURE;
+        }
+    }
+
+    if (filters.has_property_name != filters.has_property_value) {
+        fwprintf(stderr, L"Use --property with exactly one comparison operator.\n");
+        return EXIT_FAILURE;
+    }
+
+    if (filters.com_only && filters.ole_only) {
+        fwprintf(stderr, L"Use either --com or --ole, not both.\n");
+        return EXIT_FAILURE;
+    }
+
+    return comtrace_search_etl(argv[2], &filters);
+}
+
+static const wchar_t *trace_compare_status_name(
+    COMTRACE_TRACE_COMPARE_STATUS status
+)
+{
+    switch (status) {
+    case COMTRACE_TRACE_COMPARE_SUCCESS:
+        return L"success";
+    case COMTRACE_TRACE_COMPARE_INVALID_ARGUMENT:
+        return L"invalid argument";
+    case COMTRACE_TRACE_COMPARE_UNSUPPORTED_FORMAT:
+        return L"unsupported file format";
+    case COMTRACE_TRACE_COMPARE_ETL_OPEN_FAILED:
+        return L"ETL open failed";
+    case COMTRACE_TRACE_COMPARE_ETL_PROCESS_FAILED:
+        return L"ETL processing failed";
+    case COMTRACE_TRACE_COMPARE_ARCHIVE_FAILED:
+        return L"CTRA read failed";
+    case COMTRACE_TRACE_COMPARE_CATALOG_FAILED:
+        return L"event catalog update failed";
+    case COMTRACE_TRACE_COMPARE_ALLOCATION_FAILED:
+        return L"memory allocation failed";
+    case COMTRACE_TRACE_COMPARE_COUNT_OVERFLOW:
+        return L"counter overflow";
+    default:
+        return L"unknown comparison error";
+    }
+}
+
+static int run_trace_comparison(
+    const wchar_t *left_path,
+    const wchar_t *right_path,
+    int json_output
+)
+{
+    COMTRACE_TRACE_COMPARISON comparison;
+    COMTRACE_TRACE_COMPARE_STATUS status;
+
+    ZeroMemory(&comparison, sizeof(comparison));
+
+    status = comtrace_trace_compare(left_path, right_path, &comparison);
+    if (status != COMTRACE_TRACE_COMPARE_SUCCESS) {
+        fwprintf(
+            stderr,
+            L"Trace comparison failed: %ls.\n",
+            trace_compare_status_name(status)
+        );
+        return EXIT_FAILURE;
+    }
+
+    if (json_output) {
+        comtrace_trace_comparison_write_json(
+            &comparison,
+            left_path,
+            right_path
+        );
+    } else {
+        comtrace_trace_comparison_write_text(&comparison);
+    }
+
+    comtrace_trace_comparison_destroy(&comparison);
+    return EXIT_SUCCESS;
+}
+
 int wmain(int argc, wchar_t **argv)
 {
     if (argc == 1) {
@@ -230,6 +719,21 @@ int wmain(int argc, wchar_t **argv)
         wprintf(L"Use --providers to inspect known COM ETW provider registrations.\n");
         wprintf(L"Use --capture <seconds> <output.etl> to record a trace.\n");
         return EXIT_SUCCESS;
+    }
+
+    if (argc >= 3 && wcscmp(argv[1], L"--search") == 0) {
+        return run_etl_search(argc, argv);
+    }
+
+    if ((argc == 4 || argc == 5) && wcscmp(argv[1], L"--compare") == 0) {
+        int json_output = argc == 5 && wcscmp(argv[4], L"--json") == 0;
+
+        if (argc == 5 && !json_output) {
+            print_usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+
+        return run_trace_comparison(argv[2], argv[3], json_output);
     }
 
     if ((argc == 3 || argc == 4) && wcscmp(argv[1], L"--inspect") == 0) {

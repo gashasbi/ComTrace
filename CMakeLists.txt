@@ -1,8 +1,8 @@
-﻿cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.21)
 
 cmake_policy(SET CMP0091 NEW)
 
-project(ComTrace VERSION 0.2.0 LANGUAGES C RC)
+project(ComTrace VERSION 0.3.0 LANGUAGES C RC)
 
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
@@ -14,14 +14,33 @@ add_executable(ComTrace
     src/main.c
     src/etw_capture.c
     src/etl_inspect.c
+    src/etl_decoder.c
+    src/etl_property_format.c
+    src/etl_property_print.c
     src/etl_value.c
     src/com_event.c
+    src/com_lifetime_analysis.c
     src/ole_event.c
     src/event_record.c
     src/event_catalog.c
+    src/com_identity.c
+    src/process_lifecycle.c
+    src/com_timeline.c
+    src/relationship_graph.c
+    src/protocol_graph.c
+    src/ole_timeline.c
+    src/rpc_timeline.c
+    src/rpc_endpoint.c
+    src/dde_event.c
+    src/dde_timeline.c
+    src/object_identity_compare.c
+    src/trace_compare.c
+    src/archive_reader.c
+    src/archive_checksum.c
 )
 
-target_link_libraries(ComTrace PRIVATE Tdh Advapi32)
+
+target_link_libraries(ComTrace PRIVATE Tdh Advapi32 Ws2_32)
 
 if(MINGW)
     target_link_options(ComTrace PRIVATE -municode)
@@ -33,11 +52,65 @@ else()
     target_compile_options(ComTrace PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 
+add_library(ComTraceLifetimeInstrumentation STATIC
+    src/com_lifetime.c
+)
+target_include_directories(ComTraceLifetimeInstrumentation PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>
+)
+target_link_libraries(ComTraceLifetimeInstrumentation PUBLIC Advapi32 Ole32)
+
+if(MSVC)
+    target_compile_options(ComTraceLifetimeInstrumentation PRIVATE /W4 /WX /wd5105 /utf-8)
+else()
+    target_compile_options(ComTraceLifetimeInstrumentation PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_library(ComTraceDdeInstrumentation STATIC
+    src/dde_instrumentation.c
+)
+target_include_directories(ComTraceDdeInstrumentation PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>
+)
+target_link_libraries(ComTraceDdeInstrumentation PUBLIC Advapi32)
+
+if(MSVC)
+    target_compile_options(ComTraceDdeInstrumentation PRIVATE /W4 /WX /wd5105 /utf-8)
+else()
+    target_compile_options(ComTraceDdeInstrumentation PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_executable(ComTraceComLifetimeFixture tests/com_lifetime_fixture.c)
+target_link_libraries(ComTraceComLifetimeFixture PRIVATE ComTraceLifetimeInstrumentation)
+
+if(MSVC)
+    target_compile_options(ComTraceComLifetimeFixture PRIVATE /W4 /WX /wd5105 /utf-8)
+else()
+    target_compile_options(ComTraceComLifetimeFixture PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_library(ComTraceComServerFixture SHARED tests/com_server_fixture_dll.c tests/com_server_fixture.def)
+target_include_directories(ComTraceComServerFixture PRIVATE include tests)
+target_link_libraries(ComTraceComServerFixture PRIVATE ComTraceLifetimeInstrumentation Ole32)
+add_executable(ComTraceComServerClient tests/com_server_fixture_client.c)
+target_include_directories(ComTraceComServerClient PRIVATE tests)
+target_link_libraries(ComTraceComServerClient PRIVATE Ole32 Advapi32)
+if(MSVC)
+    target_compile_options(ComTraceComServerFixture PRIVATE /W4 /WX /wd5105 /utf-8)
+    target_compile_options(ComTraceComServerClient PRIVATE /W4 /WX /wd5105 /utf-8)
+else()
+    target_compile_options(ComTraceComServerFixture PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_compile_options(ComTraceComServerClient PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
 add_executable(ComTraceArchive
     src/archive_main.c
     src/etl_archive.c
     src/archive_writer.c
     src/archive_reader.c
+    src/archive_checksum.c
 )
 
 target_include_directories(ComTraceArchive PRIVATE src)
@@ -77,6 +150,249 @@ if(BUILD_TESTING)
 
     add_test(NAME comtrace_com_event COMMAND ComTraceComEventTests)
 
+    add_executable(ComTraceComLifetimeAnalysisTests
+        tests/test_com_lifetime_analysis.c
+        src/com_lifetime_analysis.c
+    )
+    target_include_directories(ComTraceComLifetimeAnalysisTests PRIVATE src)
+
+    if(MSVC)
+        target_compile_options(ComTraceComLifetimeAnalysisTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceComLifetimeAnalysisTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+
+    add_test(NAME comtrace_com_lifetime_analysis COMMAND ComTraceComLifetimeAnalysisTests)
+
+
+    add_test(
+        NAME comtrace_com_lifetime_capture
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            "-DFIXTURE_EXE=$<TARGET_FILE:ComTraceComLifetimeFixture>"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/com-lifetime-tests"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/com_lifetime_case.cmake"
+    )
+    set_tests_properties(comtrace_com_lifetime_capture PROPERTIES RUN_SERIAL TRUE)
+
+    add_test(
+        NAME comtrace_com_server_activation
+        COMMAND cmake
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            "-DCLIENT_EXE=$<TARGET_FILE:ComTraceComServerClient>"
+            "-DSERVER_DLL=$<TARGET_FILE:ComTraceComServerFixture>"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/com-server-activation-tests"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/com_server_activation_case.cmake"
+    )
+    set_tests_properties(comtrace_com_server_activation PROPERTIES RUN_SERIAL TRUE)
+
+    add_test(
+        NAME comtrace_lifetime_compare
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            "-DFIXTURE_EXE=$<TARGET_FILE:ComTraceComLifetimeFixture>"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/com-lifetime-compare-tests"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/com_lifetime_compare_case.cmake"
+    )
+    set_tests_properties(comtrace_lifetime_compare PROPERTIES RUN_SERIAL TRUE)
+
+    add_executable(ComTraceTimelineTests
+        tests/test_com_timeline.c
+        src/com_timeline.c
+    )
+    target_include_directories(ComTraceTimelineTests PRIVATE src)
+
+    if(MSVC)
+        target_compile_options(ComTraceTimelineTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceTimelineTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+
+    add_test(NAME comtrace_timeline COMMAND ComTraceTimelineTests)
+
+    add_executable(ComTraceRelationshipGraphTests
+        tests/test_relationship_graph.c
+        src/relationship_graph.c
+        src/process_lifecycle.c
+        src/com_identity.c
+        src/etl_decoder.c
+        src/etl_property_format.c
+        src/etl_value.c
+    )
+    target_include_directories(ComTraceRelationshipGraphTests PRIVATE src)
+    target_link_libraries(ComTraceRelationshipGraphTests PRIVATE Tdh Advapi32)
+
+    if(MSVC)
+        target_compile_options(ComTraceRelationshipGraphTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceRelationshipGraphTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+
+    add_test(NAME comtrace_relationship_graph COMMAND ComTraceRelationshipGraphTests)
+
+    add_executable(ComTraceProtocolGraphTests
+        tests/test_protocol_graph.c
+        src/protocol_graph.c
+        src/relationship_graph.c
+        src/rpc_timeline.c
+        src/dde_timeline.c
+        src/process_lifecycle.c
+        src/com_identity.c
+        src/etl_decoder.c
+        src/etl_property_format.c
+        src/etl_value.c
+    )
+    target_include_directories(ComTraceProtocolGraphTests PRIVATE src)
+    target_link_libraries(ComTraceProtocolGraphTests PRIVATE Tdh Advapi32)
+    if(MSVC)
+        target_compile_options(ComTraceProtocolGraphTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceProtocolGraphTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME comtrace_protocol_graph COMMAND ComTraceProtocolGraphTests)
+
+
+    add_executable(ComTraceObjectIdentityCompareTests
+        tests/test_object_identity_compare.c
+        src/object_identity_compare.c
+        src/relationship_graph.c
+        src/process_lifecycle.c
+        src/com_identity.c
+        src/etl_decoder.c
+        src/etl_property_format.c
+        src/etl_value.c
+    )
+    target_include_directories(ComTraceObjectIdentityCompareTests PRIVATE src)
+    target_link_libraries(ComTraceObjectIdentityCompareTests PRIVATE Tdh Advapi32)
+
+    if(MSVC)
+        target_compile_options(ComTraceObjectIdentityCompareTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceObjectIdentityCompareTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+
+    add_test(NAME comtrace_object_identity_compare COMMAND ComTraceObjectIdentityCompareTests)
+
+    add_executable(ComTraceOleTimelineTests
+        tests/test_ole_timeline.c
+        src/ole_timeline.c
+    )
+    target_include_directories(ComTraceOleTimelineTests PRIVATE src)
+
+    if(MSVC)
+        target_compile_options(ComTraceOleTimelineTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceOleTimelineTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+
+    add_test(NAME comtrace_ole_timeline COMMAND ComTraceOleTimelineTests)
+
+    add_executable(ComTraceRpcTimelineTests
+        tests/test_rpc_timeline.c
+        src/rpc_timeline.c
+        src/com_timeline.c
+    )
+    target_include_directories(ComTraceRpcTimelineTests PRIVATE src)
+
+    if(MSVC)
+        target_compile_options(ComTraceRpcTimelineTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceRpcTimelineTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+
+    add_test(NAME comtrace_rpc_timeline COMMAND ComTraceRpcTimelineTests)
+
+    add_executable(ComTraceRpcEndpointTests
+        tests/test_rpc_endpoint.c
+        src/rpc_endpoint.c
+    )
+    target_include_directories(ComTraceRpcEndpointTests PRIVATE src)
+    if(MSVC)
+        target_compile_options(ComTraceRpcEndpointTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceRpcEndpointTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME comtrace_rpc_endpoint COMMAND ComTraceRpcEndpointTests)
+
+    add_executable(ComTraceDdeTimelineTests
+        tests/test_dde_timeline.c
+        src/dde_timeline.c
+    )
+    target_include_directories(ComTraceDdeTimelineTests PRIVATE src)
+    if(MSVC)
+        target_compile_options(ComTraceDdeTimelineTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceDdeTimelineTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME comtrace_dde_timeline COMMAND ComTraceDdeTimelineTests)
+
+    add_executable(ComTraceDdeEventTests
+        tests/test_dde_event.c
+        src/dde_event.c
+    )
+    target_include_directories(ComTraceDdeEventTests PRIVATE src)
+    if(MSVC)
+        target_compile_options(ComTraceDdeEventTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceDdeEventTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME comtrace_dde_event COMMAND ComTraceDdeEventTests)
+
+    add_executable(ComTraceDdeInstrumentationFixture
+        tests/dde_instrumentation_fixture.c
+    )
+    target_link_libraries(ComTraceDdeInstrumentationFixture PRIVATE ComTraceDdeInstrumentation)
+    if(MSVC)
+        target_compile_options(ComTraceDdeInstrumentationFixture PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceDdeInstrumentationFixture PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+
+    add_test(
+        NAME comtrace_dde_instrumentation
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            "-DFIXTURE_EXE=$<TARGET_FILE:ComTraceDdeInstrumentationFixture>"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/dde-instrumentation-tests"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/dde_instrumentation_case.cmake"
+    )
+    set_tests_properties(comtrace_dde_instrumentation PROPERTIES RUN_SERIAL TRUE)
+
+    add_executable(ComTraceProcessLifecycleTests
+        tests/test_process_lifecycle.c
+        src/process_lifecycle.c
+        src/com_identity.c
+        src/etl_decoder.c
+        src/etl_property_format.c
+        src/etl_value.c
+    )
+    target_include_directories(ComTraceProcessLifecycleTests PRIVATE src)
+    target_link_libraries(ComTraceProcessLifecycleTests PRIVATE Tdh Advapi32)
+
+    if(MSVC)
+        target_compile_options(ComTraceProcessLifecycleTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceProcessLifecycleTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+
+    add_test(NAME comtrace_process_lifecycle COMMAND ComTraceProcessLifecycleTests)
+
+    add_executable(ComTraceComIdentityTests
+        tests/test_com_identity.c
+        src/com_identity.c
+        src/etl_decoder.c
+        src/etl_property_format.c
+        src/etl_value.c
+    )
+    target_include_directories(ComTraceComIdentityTests PRIVATE src)
+    target_link_libraries(ComTraceComIdentityTests PRIVATE Tdh Advapi32)
+
+    if(MSVC)
+        target_compile_options(ComTraceComIdentityTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceComIdentityTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+
     add_executable(ComTraceOleEventTests
         tests/test_ole_event.c
         src/ole_event.c
@@ -106,6 +422,22 @@ if(BUILD_TESTING)
     endif()
 
     add_test(NAME comtrace_etl_value COMMAND ComTraceEtlValueTests)
+
+    add_executable(ComTraceEtlPropertyFormatTests
+        tests/test_etl_property_format.c
+        src/etl_property_format.c
+        src/etl_value.c
+    )
+    target_include_directories(ComTraceEtlPropertyFormatTests PRIVATE src)
+    target_link_libraries(ComTraceEtlPropertyFormatTests PRIVATE Tdh Advapi32)
+
+    if(MSVC)
+        target_compile_options(ComTraceEtlPropertyFormatTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceEtlPropertyFormatTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+
+    add_test(NAME comtrace_etl_property_format COMMAND ComTraceEtlPropertyFormatTests)
 
     add_executable(ComTraceEventRecordTests
         tests/test_event_record.c
@@ -137,6 +469,20 @@ if(BUILD_TESTING)
 
     add_test(NAME comtrace_event_catalog COMMAND ComTraceEventCatalogTests)
 
+    add_executable(ComTraceArchiveChecksumTests
+        tests/test_archive_checksum.c
+        src/archive_checksum.c
+    )
+    target_include_directories(ComTraceArchiveChecksumTests PRIVATE src)
+
+    if(MSVC)
+        target_compile_options(ComTraceArchiveChecksumTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceArchiveChecksumTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+
+    add_test(NAME comtrace_archive_checksum COMMAND ComTraceArchiveChecksumTests)
+
     add_executable(ComTraceArchiveWriterTests
         tests/test_archive_writer.c
         src/archive_writer.c
@@ -166,7 +512,12 @@ if(BUILD_TESTING)
     else()
         target_compile_options(ComTraceArchiveEtlTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
-    add_test(NAME comtrace_archive_etl COMMAND ComTraceArchiveEtlTests)
+    add_test(
+        NAME comtrace_archive_etl
+        COMMAND "${CMAKE_COMMAND}"
+            "-DTEST_EXE=$<TARGET_FILE:ComTraceArchiveEtlTests>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/archive_etl_case.cmake"
+    )
 
     add_executable(ComTraceArchiveReaderTests
         tests/test_archive_reader.c
@@ -185,6 +536,22 @@ if(BUILD_TESTING)
 
     add_test(NAME comtrace_archive_reader COMMAND ComTraceArchiveReaderTests)
 
+    add_executable(ComTraceArchiveStressTests
+        tests/test_archive_stress.c
+        src/archive_writer.c
+        src/archive_reader.c
+        src/archive_checksum.c
+    )
+    target_include_directories(ComTraceArchiveStressTests PRIVATE src)
+    target_link_libraries(ComTraceArchiveStressTests PRIVATE Psapi)
+    if(MSVC)
+        target_compile_options(ComTraceArchiveStressTests PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceArchiveStressTests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME comtrace_archive_stress COMMAND ComTraceArchiveStressTests)
+    set_tests_properties(comtrace_archive_stress PROPERTIES TIMEOUT 180)
+
     add_executable(ComTraceArchiveTestFixture tests/archive_cli_fixture.c src/archive_writer.c)
     target_include_directories(ComTraceArchiveTestFixture PRIVATE src)
     target_link_libraries(ComTraceArchiveTestFixture PRIVATE Advapi32)
@@ -195,7 +562,7 @@ if(BUILD_TESTING)
         target_compile_options(ComTraceArchiveTestFixture PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
 
-    foreach(case_name help version no_arguments invalid_arguments missing_input recover_valid)
+    foreach(case_name help version no_arguments invalid_arguments missing_input inspect_valid recover_valid)
         add_test(
             NAME comtrace_archive_cli_${case_name}
             COMMAND "${CMAKE_COMMAND}"
@@ -206,6 +573,14 @@ if(BUILD_TESTING)
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/archive_cli_case.cmake"
         )
     endforeach()
+    add_test(
+        NAME comtrace_compare_json
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            "-DFIXTURE_EXE=$<TARGET_FILE:ComTraceArchiveTestFixture>"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/compare-json-tests"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/compare_json_case.cmake"
+    )
     add_executable(ComTraceArrayFixture tests/array_fixture.c)
     target_link_libraries(ComTraceArrayFixture PRIVATE Advapi32)
     set(COMTRACE_ARRAY_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/array-fixture/$<CONFIG>")
@@ -278,6 +653,44 @@ if(BUILD_TESTING)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/struct_cli_case.cmake"
     )
     set_tests_properties(comtrace_inspect_struct PROPERTIES RUN_SERIAL TRUE)
+    add_executable(ComTraceIdentityFixture tests/identity_fixture.c)
+    target_link_libraries(ComTraceIdentityFixture PRIVATE Advapi32)
+    set(COMTRACE_IDENTITY_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/identity-fixture/$<CONFIG>")
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/tests/identity_fixture.man" COMTRACE_IDENTITY_MANIFEST_CONTENT)
+    string(REPLACE "COMTRACE_IDENTITY_FIXTURE_PATH" "$<TARGET_FILE:ComTraceIdentityFixture>" COMTRACE_IDENTITY_MANIFEST_CONTENT "${COMTRACE_IDENTITY_MANIFEST_CONTENT}")
+    file(GENERATE OUTPUT "${COMTRACE_IDENTITY_FIXTURE_DIR}/identity_fixture.man" CONTENT "${COMTRACE_IDENTITY_MANIFEST_CONTENT}")
+    set(COMTRACE_IDENTITY_GENERATED_FILES
+        "${COMTRACE_IDENTITY_FIXTURE_DIR}/identity_fixture.h"
+        "${COMTRACE_IDENTITY_FIXTURE_DIR}/identity_fixture.rc"
+        "${COMTRACE_IDENTITY_FIXTURE_DIR}/identity_fixtureTEMP.BIN"
+        "${COMTRACE_IDENTITY_FIXTURE_DIR}/MSG00001.bin"
+    )
+    add_custom_command(
+        OUTPUT ${COMTRACE_IDENTITY_GENERATED_FILES}
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${COMTRACE_IDENTITY_FIXTURE_DIR}"
+        COMMAND "${COMTRACE_MC_EXECUTABLE}" -um -h "${COMTRACE_IDENTITY_FIXTURE_DIR}" -r "${COMTRACE_IDENTITY_FIXTURE_DIR}" "${COMTRACE_IDENTITY_FIXTURE_DIR}/identity_fixture.man"
+        DEPENDS "${COMTRACE_IDENTITY_FIXTURE_DIR}/identity_fixture.man" "${CMAKE_CURRENT_SOURCE_DIR}/tests/identity_fixture.man"
+        VERBATIM
+    )
+    target_sources(ComTraceIdentityFixture PRIVATE "${COMTRACE_IDENTITY_FIXTURE_DIR}/identity_fixture.rc" "${COMTRACE_IDENTITY_FIXTURE_DIR}/identity_fixture.h")
+    target_include_directories(ComTraceIdentityFixture PRIVATE "${COMTRACE_IDENTITY_FIXTURE_DIR}")
+    if(MSVC)
+        target_compile_options(ComTraceIdentityFixture PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(ComTraceIdentityFixture PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(
+        NAME comtrace_com_identity
+        COMMAND "${CMAKE_COMMAND}"
+            "-DFIXTURE_EXE=$<TARGET_FILE:ComTraceIdentityFixture>"
+            "-DTEST_EXE=$<TARGET_FILE:ComTraceComIdentityTests>"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            "-DCOMTRACE_ARCHIVE_EXE=$<TARGET_FILE:ComTraceArchive>"
+            "-DMANIFEST_FILE=${COMTRACE_IDENTITY_FIXTURE_DIR}/identity_fixture.man"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/identity-cli-tests"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/com_identity_case.cmake"
+    )
+    set_tests_properties(comtrace_com_identity PROPERTIES RUN_SERIAL TRUE)
     add_executable(ComTraceDynamicFixture tests/dynamic_fixture.c)
     target_link_libraries(ComTraceDynamicFixture PRIVATE Advapi32)
     set(COMTRACE_DYNAMIC_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/dynamic-fixture/$<CONFIG>")
@@ -314,6 +727,19 @@ if(BUILD_TESTING)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/dynamic_cli_case.cmake"
     )
     set_tests_properties(comtrace_inspect_dynamic_properties PROPERTIES RUN_SERIAL TRUE)
+    set_tests_properties(
+        comtrace_com_lifetime_capture
+        comtrace_com_server_activation
+        comtrace_lifetime_compare
+        comtrace_dde_instrumentation
+        comtrace_archive_etl
+        comtrace_inspect_fixed_array
+        comtrace_inspect_struct
+        comtrace_com_identity
+        comtrace_inspect_dynamic_properties
+        PROPERTIES
+        SKIP_REGULAR_EXPRESSION "SKIP: elevated privileges required"
+    )
     add_test(NAME comtrace_smoke COMMAND ComTrace --self-test)
     add_test(NAME comtrace_version COMMAND ComTrace --version)
     add_test(NAME comtrace_provider_inventory COMMAND ComTrace --providers)
@@ -349,12 +775,54 @@ if(BUILD_TESTING)
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/inspect_cli_case.cmake"
         )
     endforeach()
+    add_test(
+        NAME comtrace_search_cli_arguments
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/search-cli-tests"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_cli_case.cmake"
+    )
+    set_tests_properties(comtrace_search_cli_arguments PROPERTIES TIMEOUT 120)
+
+    foreach(target
+        ComTraceArchiveWriterTests
+        ComTraceArchiveEtlTests
+        ComTraceArchiveReaderTests
+        ComTraceArchiveTestFixture
+    )
+        target_sources(${target} PRIVATE src/archive_checksum.c)
+    endforeach()
 endif()
 
 install(TARGETS ComTrace ComTraceArchive
     RUNTIME DESTINATION .
- )
+)
+install(TARGETS ComTraceLifetimeInstrumentation ComTraceDdeInstrumentation
+    ARCHIVE DESTINATION lib
+)
+install(FILES
+    include/comtrace_lifetime.h
+    include/comtrace_dde.h
+    DESTINATION include
+)
 install(FILES README.md LICENSE DESTINATION .)
+install(DIRECTORY docs DESTINATION .)
+install(DIRECTORY scripts DESTINATION .)
+
+add_executable(ComTraceOleActivityFixture tests/ole_activity_fixture.c)
+target_link_libraries(ComTraceOleActivityFixture PRIVATE Ole32 Shell32)
+install(TARGETS ComTraceOleActivityFixture RUNTIME DESTINATION .)
+
+if(MSVC)
+    target_compile_options(ComTraceOleActivityFixture PRIVATE /W4 /WX /wd5105 /utf-8)
+else()
+    target_compile_options(ComTraceOleActivityFixture PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+if(BUILD_TESTING)
+    add_test(NAME comtrace_ole_activity_fixture COMMAND ComTraceOleActivityFixture)
+    set_tests_properties(comtrace_ole_activity_fixture PROPERTIES TIMEOUT 30)
+endif()
 
 set(CPACK_PACKAGE_NAME "ComTrace")
 set(CPACK_PACKAGE_VENDOR "ComTrace")
