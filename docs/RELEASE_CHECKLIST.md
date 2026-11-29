@@ -1,6 +1,6 @@
 # ComTrace Release Checklist
 
-Current project version: **0.2.0** (from `project(ComTrace VERSION 0.2.0)` in `CMakeLists.txt`).
+Current project version: **0.3.0** (from `project(ComTrace VERSION 0.3.0)` in `CMakeLists.txt`).
 
 This checklist is a release gate, not evidence that an unchecked item has passed. Keep the release on `dev` until every required validation item has evidence.
 
@@ -35,7 +35,7 @@ The supported release target is x64. x86 and ARM64 are not release targets until
 - [ ] Write release notes describing supported features, compatibility, known limitations, and validation evidence.
 - [ ] Review the ZIP contents and standalone executables from the release package.
 - [ ] Verify SHA-256 checksums after downloading the package.
-- [ ] Obtain explicit approval before creating a `v0.2.0` tag or publishing a GitHub Release.
+- [ ] Obtain explicit approval before creating a `v0.3.0` tag or publishing a GitHub Release.
 
 The release workflow in `.github/workflows/release.yml` builds and tests the tagged source, packages the executables and supporting files, and publishes the generated ZIP and checksums. Do not create a tag merely to test the workflow; the CI workflow already checks package creation and contents without publishing a release.
 
