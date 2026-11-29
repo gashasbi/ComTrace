@@ -93,6 +93,23 @@ target_include_directories(ComTraceDdeInstrumentation PUBLIC
 target_link_libraries(ComTraceDdeInstrumentation PUBLIC Advapi32)
 comtrace_apply_warnings(ComTraceDdeInstrumentation)
 
+add_executable(ComTraceComLifetimeFixture tests/com_lifetime_fixture.c)
+target_link_libraries(ComTraceComLifetimeFixture PRIVATE ComTraceLifetimeInstrumentation)
+comtrace_apply_warnings(ComTraceComLifetimeFixture)
+
+add_library(ComTraceComServerFixture SHARED
+    tests/com_server_fixture_dll.c
+    tests/com_server_fixture.def
+)
+target_include_directories(ComTraceComServerFixture PRIVATE include tests)
+target_link_libraries(ComTraceComServerFixture PRIVATE ComTraceLifetimeInstrumentation Ole32)
+comtrace_apply_warnings(ComTraceComServerFixture)
+
+add_executable(ComTraceComServerClient tests/com_server_fixture_client.c)
+target_include_directories(ComTraceComServerClient PRIVATE tests)
+target_link_libraries(ComTraceComServerClient PRIVATE Ole32 Advapi32)
+comtrace_apply_warnings(ComTraceComServerClient)
+
 add_executable(ComTrace src/main.c)
 target_include_directories(ComTrace PRIVATE src)
 target_link_libraries(ComTrace PRIVATE ComTraceInspection ComTraceCapture)
