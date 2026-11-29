@@ -1,0 +1,59 @@
+# ComTrace Test Strategy
+
+## Test layers
+
+| Layer | Representative tests | What it protects |
+|---|---|---|
+| Value and decoding | ETL value/property format, event record, event catalog, COM/OLE/DDE event tests | Input validation, typed value handling, event ownership, classification |
+| Domain analysis | COM lifetime analysis, process lifecycle, COM/RPC/OLE/DDE timelines | Lifecycle boundaries, unmatched observations, ambiguous correlations, timestamp ordering |
+| Graph and comparison | Relationship graph, protocol graph, object identity comparison, trace comparison | Identity keys, index consistency, evidence-backed relationships, growth and invalid-input handling |
+| CTRA primitives | Archive checksum, writer, reader | CRC-32, serialization limits, v1/v2 compatibility, strict validation, recovery, failure cleanup |
+| End-to-end | ETL archive integration, CLI capture/inspect/archive tests, real COM/OLE validation | Windows API integration and cross-module behavior |
+| Stress | Archive stress tests | Large-file behavior, resource use, and repeated read/write paths |
+
+## Archive regression requirements
+
+- Keep v1 fixtures readable and v2 writer output readable.
+- Reject invalid magic, version, header/record/footer sizes, flags, reserved values, sequence numbers, payload lengths, record counts, completion markers, and trailing bytes in strict mode.
+- Validate v2 CRC-32 and keep v1 checksum-free.
+- Recovery must retain only complete valid records, report the precise stop reason/offset, and never modify the source archive.
+- Exercise writer allocation/write/flush failures and reader allocation failure. A failed operation must not expose a partial event or completed archive.
+- Keep the ETL → CTRA → reader integration test in the suite; it must verify provider identity, event descriptors, payload bytes, record count, and completion metadata.
+
+## Windows ETW integration tests
+
+The ETL archive test starts a real ETW session and therefore requires permission to create a trace session. When Windows returns `ERROR_ACCESS_DENIED`, the test reports `SKIP: elevated privileges required`; CTest marks it skipped through the configured skip expression. Run the test from an elevated terminal when validating the real ETL path.
+
+A skipped privileged test is not a passing end-to-end validation. Record the skip separately and run it elevated before declaring the integration gate complete.
+
+## Local build and test commands
+
+Configure the supported Windows x64 preset:
+
+```powershell
+cmake --preset windows-vs2022-x64
+```
+
+Build and test both configurations:
+
+```powershell
+cmake --build --preset windows-vs2022-x64-debug --parallel
+ctest --preset windows-vs2022-x64-debug
+cmake --build --preset windows-vs2022-x64-release --parallel
+ctest --preset windows-vs2022-x64-release
+```
+
+For a previously configured build directory:
+
+```powershell
+cmake --build build --config Debug --parallel
+ctest --test-dir build -C Debug --output-on-failure
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+```
+
+## CI requirements
+
+The GitHub Actions workflow runs Release and Debug builds/tests on Windows x64 for pushes to `dev`, pull requests targeting `dev`, and manual dispatch. It also runs the large archive stress validation, package-content checks, script syntax checks, and the real COM/OLE ETL validation workflow.
+
+Do not mark Priority 1 validation complete until the pull-request CI is green and the local elevated ETW integration path has either passed or been explicitly recorded as unavailable.
