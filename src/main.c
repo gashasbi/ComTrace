@@ -9,7 +9,7 @@
 #include "etl_inspect.h"
 #include "trace_compare.h"
 
-#define COMTRACE_VERSION "0.2.0"
+#define COMTRACE_VERSION "0.3.0"
 #define ARRAY_COUNT(values) (sizeof(values) / sizeof((values)[0]))
 
 typedef struct {
