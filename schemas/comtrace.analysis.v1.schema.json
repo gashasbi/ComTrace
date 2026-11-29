@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://comtrace.dev/schema/analysis/v1",
+  "title": "ComTrace Analysis Document v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_id", "schema_version", "document_id", "sources", "entities", "relationships", "evidence"],
+  "properties": {
+    "schema_id": { "const": "comtrace.analysis" },
+    "schema_version": { "const": 1 },
+    "document_id": { "$ref": "#/$defs/id" },
+    "created_at": { "$ref": "#/$defs/timestamp" },
+    "sources": { "type": "array", "items": { "$ref": "#/$defs/source" } },
+    "entities": { "type": "array", "items": { "$ref": "#/$defs/entity" } },
+    "relationships": { "type": "array", "items": { "$ref": "#/$defs/relationship" } },
+    "evidence": { "type": "array", "items": { "$ref": "#/$defs/evidence" } },
+    "extensions": { "type": "object", "additionalProperties": true }
+  },
+  "$defs": {
+    "id": { "type": "string", "minLength": 1 },
+    "guid": { "type": "string", "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" },
+    "timestamp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "clock_domain"],
+      "properties": {
+        "value": { "type": "integer" },
+        "clock_domain": { "enum": ["etw_qpc", "system_time", "file_time", "unknown"] },
+        "frequency": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_id", "kind"],
+      "properties": {
+        "source_id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["etl", "ctra", "pe", "registry", "runtime_instrumentation", "other"] },
+        "locator": { "type": "string" },
+        "content_hash": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["algorithm", "value"],
+          "properties": {
+            "algorithm": { "type": "string", "minLength": 1 },
+            "value": { "type": "string", "minLength": 1 }
+          }
+        },
+        "architecture": { "enum": ["x86", "x64", "arm64", "unknown"] },
+        "metadata": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "source_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_id"],
+      "properties": {
+        "source_id": { "$ref": "#/$defs/id" },
+        "record_index": { "type": "integer", "minimum": 0 },
+        "byte_offset": { "type": "integer", "minimum": 0 },
+        "byte_length": { "type": "integer", "minimum": 0 },
+        "provider_id": { "$ref": "#/$defs/guid" },
+        "event_id": { "type": "integer", "minimum": 0 },
+        "event_version": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "field_path": { "type": "string" },
+        "timestamp": { "$ref": "#/$defs/timestamp" },
+        "raw_value": {}
+      }
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity_id", "type"],
+      "properties": {
+        "entity_id": { "$ref": "#/$defs/id" },
+        "type": {
+          "enum": ["process", "thread", "activity", "com_object", "clsid", "iid", "ipid", "rpc_call", "rpc_interface", "dde_conversation", "dde_transaction", "dde_callback", "ole_operation", "binary_module", "registry_activation"]
+        },
+        "identity": { "type": "object", "additionalProperties": true },
+        "attributes": { "type": "object", "additionalProperties": true },
+        "evidence_ids": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } }
+      }
+    },
+    "relationship": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relationship_id", "source_entity_id", "target_entity_id", "type", "state", "confidence", "evidence_ids"],
+      "properties": {
+        "relationship_id": { "$ref": "#/$defs/id" },
+        "source_entity_id": { "$ref": "#/$defs/id" },
+        "target_entity_id": { "$ref": "#/$defs/id" },
+        "type": {
+          "enum": ["process_owns_thread", "process_owns_object", "object_has_clsid", "object_exposes_iid", "ipid_supports_iid", "call_uses_object", "thread_initiates_call", "process_calls_process", "activity_related_to", "rpc_call_correlates_with_rpc_call", "rpc_call_correlates_with_com_call", "dde_transaction_in_conversation", "dde_exchange", "ole_operation_uses_data_object", "process_observes_operation", "other"]
+        },
+        "state": { "enum": ["observed", "inferred", "candidate", "ambiguous"] },
+        "confidence": { "enum": ["high", "medium", "low", "unknown"] },
+        "evidence_ids": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+        "attributes": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "kind", "source_references"],
+      "properties": {
+        "evidence_id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["raw_observation", "decoded_field", "instrumentation_observation", "static_metadata", "correlation_result"] },
+        "source_references": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/source_reference" } },
+        "observed_value": {},
+        "decoder": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "version"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "version": { "type": "string", "minLength": 1 }
+          }
+        },
+        "notes": { "type": "string" }
+      }
+    }
+  }
+}
