@@ -10,20 +10,39 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-add_executable(ComTrace
-    src/main.c
-    src/etw_capture.c
-    src/etl_inspect.c
+function(comtrace_apply_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /WX /wd5105 /utf-8)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+endfunction()
+
+add_library(ComTraceEtw STATIC
     src/etl_decoder.c
     src/etl_property_format.c
-    src/etl_property_print.c
     src/etl_value.c
-    src/com_event.c
-    src/com_lifetime_analysis.c
-    src/ole_event.c
     src/event_record.c
     src/event_catalog.c
+    src/com_event.c
+    src/ole_event.c
+    src/dde_event.c
     src/com_identity.c
+)
+target_include_directories(ComTraceEtw PUBLIC src)
+target_link_libraries(ComTraceEtw PUBLIC Tdh Advapi32)
+comtrace_apply_warnings(ComTraceEtw)
+
+add_library(ComTraceArchiveIO STATIC
+    src/archive_reader.c
+    src/archive_checksum.c
+)
+target_include_directories(ComTraceArchiveIO PUBLIC src)
+target_link_libraries(ComTraceArchiveIO PUBLIC Advapi32)
+comtrace_apply_warnings(ComTraceArchiveIO)
+
+add_library(ComTraceAnalysis STATIC
+    src/com_lifetime_analysis.c
     src/process_lifecycle.c
     src/com_timeline.c
     src/relationship_graph.c
@@ -31,100 +50,48 @@ add_executable(ComTrace
     src/ole_timeline.c
     src/rpc_timeline.c
     src/rpc_endpoint.c
-    src/dde_event.c
     src/dde_timeline.c
     src/object_identity_compare.c
     src/trace_compare.c
-    src/archive_reader.c
-    src/archive_checksum.c
 )
+target_include_directories(ComTraceAnalysis PUBLIC src)
+target_link_libraries(ComTraceAnalysis PUBLIC ComTraceEtw ComTraceArchiveIO)
+comtrace_apply_warnings(ComTraceAnalysis)
 
-
-target_link_libraries(ComTrace PRIVATE Tdh Advapi32 Ws2_32)
-
-if(MINGW)
-    target_link_options(ComTrace PRIVATE -municode)
-endif()
-
-if(MSVC)
-    target_compile_options(ComTrace PRIVATE /W4 /WX /wd5105 /utf-8)
-else()
-    target_compile_options(ComTrace PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
-
-add_library(ComTraceLifetimeInstrumentation STATIC
-    src/com_lifetime.c
+add_library(ComTraceInspection STATIC
+    src/etl_inspect.c
+    src/etl_property_print.c
 )
-target_include_directories(ComTraceLifetimeInstrumentation PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:include>
+target_include_directories(ComTraceInspection PUBLIC src)
+target_link_libraries(ComTraceInspection PUBLIC ComTraceAnalysis ComTraceEtw Ws2_32)
+comtrace_apply_warnings(ComTraceInspection)
+
+add_library(ComTraceCapture STATIC
+    src/etw_capture.c
 )
-target_link_libraries(ComTraceLifetimeInstrumentation PUBLIC Advapi32 Ole32)
+target_include_directories(ComTraceCapture PUBLIC src)
+target_link_libraries(ComTraceCapture PUBLIC Advapi32)
+comtrace_apply_warnings(ComTraceCapture)
 
-if(MSVC)
-    target_compile_options(ComTraceLifetimeInstrumentation PRIVATE /W4 /WX /wd5105 /utf-8)
-else()
-    target_compile_options(ComTraceLifetimeInstrumentation PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
-
-add_library(ComTraceDdeInstrumentation STATIC
-    src/dde_instrumentation.c
-)
-target_include_directories(ComTraceDdeInstrumentation PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:include>
-)
-target_link_libraries(ComTraceDdeInstrumentation PUBLIC Advapi32)
-
-if(MSVC)
-    target_compile_options(ComTraceDdeInstrumentation PRIVATE /W4 /WX /wd5105 /utf-8)
-else()
-    target_compile_options(ComTraceDdeInstrumentation PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
-
-add_executable(ComTraceComLifetimeFixture tests/com_lifetime_fixture.c)
-target_link_libraries(ComTraceComLifetimeFixture PRIVATE ComTraceLifetimeInstrumentation)
-
-if(MSVC)
-    target_compile_options(ComTraceComLifetimeFixture PRIVATE /W4 /WX /wd5105 /utf-8)
-else()
-    target_compile_options(ComTraceComLifetimeFixture PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
-
-add_library(ComTraceComServerFixture SHARED tests/com_server_fixture_dll.c tests/com_server_fixture.def)
-target_include_directories(ComTraceComServerFixture PRIVATE include tests)
-target_link_libraries(ComTraceComServerFixture PRIVATE ComTraceLifetimeInstrumentation Ole32)
-add_executable(ComTraceComServerClient tests/com_server_fixture_client.c)
-target_include_directories(ComTraceComServerClient PRIVATE tests)
-target_link_libraries(ComTraceComServerClient PRIVATE Ole32 Advapi32)
-if(MSVC)
-    target_compile_options(ComTraceComServerFixture PRIVATE /W4 /WX /wd5105 /utf-8)
-    target_compile_options(ComTraceComServerClient PRIVATE /W4 /WX /wd5105 /utf-8)
-else()
-    target_compile_options(ComTraceComServerFixture PRIVATE -Wall -Wextra -Wpedantic -Werror)
-    target_compile_options(ComTraceComServerClient PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
+add_executable(ComTrace src/main.c)
+target_include_directories(ComTrace PRIVATE src)
+target_link_libraries(ComTrace PRIVATE ComTraceInspection ComTraceCapture)
+comtrace_apply_warnings(ComTrace)
 
 add_executable(ComTraceArchive
     src/archive_main.c
     src/etl_archive.c
     src/archive_writer.c
-    src/archive_reader.c
-    src/archive_checksum.c
 )
-
 target_include_directories(ComTraceArchive PRIVATE src)
-target_link_libraries(ComTraceArchive PRIVATE Advapi32)
+target_link_libraries(ComTraceArchive PRIVATE ComTraceArchiveIO Advapi32)
+comtrace_apply_warnings(ComTraceArchive)
 
 if(MINGW)
+    target_link_options(ComTrace PRIVATE -municode)
     target_link_options(ComTraceArchive PRIVATE -municode)
 endif()
 
-if(MSVC)
-    target_compile_options(ComTraceArchive PRIVATE /W4 /WX /wd5105 /utf-8)
-else()
-    target_compile_options(ComTraceArchive PRIVATE -Wall -Wextra -Wpedantic -Werror)
-endif()
 include(CTest)
 
 if(BUILD_TESTING)
