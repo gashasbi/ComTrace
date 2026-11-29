@@ -1,0 +1,58 @@
+# Core API, Error, and Ownership Contracts
+
+This document defines the current cross-module conventions for the native C API. It does not replace subsystem-specific status enums or change existing function signatures.
+
+## Status values
+
+- Each subsystem keeps its own `COMTRACE_*_STATUS` enum. A status value is meaningful only with the function that returned it; values from different enums must not be compared or cast to one another.
+- Where a status enum defines a success value, success is zero.
+- `COMTRACE_ARCHIVE_READER_END` is a normal end-of-stream result, not a failure. Callers must handle it separately from reader errors.
+- Boolean and integer-returning helpers retain their existing contracts. Do not infer a detailed failure reason from a generic false/zero result.
+
+## Native error preservation
+
+- Archive writer and reader objects expose `win32_error`. When an operation fails because of a Win32 file or memory operation, the implementation records the corresponding Win32 error there. Callers should inspect it before destroying or reusing the object.
+- The archive footer's `process_trace_status` is the native ProcessTrace result and is distinct from the archive reader/writer status.
+- ETW/TDH, HRESULT, RPC, and Win32 values belong to different error domains. Preserve the original domain and numeric value when translating them into a higher-level result. Do not reinterpret an HRESULT or TDH status as a Win32 error.
+- A subsystem status communicates the operation-level outcome; a native error value, when available, supplies the platform-specific cause.
+
+## Initialization and destruction
+
+- Aggregate objects with an `*_init` function must be initialized before any other operation. Initialization establishes the empty state; it is not a reset operation for an object that already owns memory.
+- Pair every successful initialization/use lifecycle with its matching `*_destroy`, `*_close`, or `*_abort` function. Destruction functions accept null where their implementation currently does so.
+- Do not copy an initialized aggregate by value. Its pointers refer to owned allocations and a shallow copy can cause double-free or use-after-free.
+- After destruction, initialize the object again before reuse unless the specific API documents a post-destroy state.
+- For archive writers, call `comtrace_archive_writer_finalize` to complete the archive. Use `abort` for an incomplete write and `destroy` to release writer-owned resources. A partial archive is not a completed archive.
+- For archive readers, close the reader independently of destroying each event returned by `comtrace_archive_reader_next`.
+
+## Ownership by current API
+
+| API/object | Ownership rule |
+|---|---|
+| `COMTRACE_OWNED_EVENT_RECORD` | `comtrace_event_record_copy` deep-copies event user data and extended-data payloads. The returned object owns those copies and must be released with `comtrace_event_record_destroy`. |
+| `COMTRACE_ARCHIVE_EVENT` | A successful reader result owns one allocation containing the extended-data descriptors and serialized payload. `record.ExtendedData`, `record.UserData`, and `payload` are views into that allocation. Release it with `comtrace_archive_event_destroy`; do not free the views separately. |
+| `COMTRACE_ARCHIVE_READER` | Owns its file handle and reader state until `comtrace_archive_reader_close`. Event allocations are independent of the reader and must still be destroyed separately. |
+| `COMTRACE_ARCHIVE_WRITER` | Owns its file handle and path allocations. `comtrace_archive_writer_partial_path` returns a borrowed pointer valid only while the writer retains that path. |
+| `COMTRACE_TIMELINE`, RPC/OLE/DDE timelines | Own their dynamic record and pending-index arrays. Input event structures are borrowed for the duration of the add call; records store their own fixed-size values. Getter pointers are borrowed and may be invalidated by later mutation or destruction. |
+| `COMTRACE_PROCESS_LIFECYCLE_CATALOG` | Owns its lifetime array. Input process events are borrowed for the add call. |
+| `COMTRACE_COM_LIFETIME_ANALYSIS` | Owns its records and each record's interface, native-identity, and activity arrays. Getter pointers and nested arrays are borrowed until mutation or destruction. |
+| `COMTRACE_RELATIONSHIP_GRAPH` | Owns nodes, edges, and index arrays. Node/edge getter pointers are borrowed and may be invalidated by graph mutation or destruction. |
+
+Unless a function explicitly documents otherwise, input pointers are borrowed and are not retained after the call.
+
+## Allocation and size safety
+
+- Validate caller-provided pointers, counts, and enum values before dereferencing or indexing.
+- Before allocation or serialization, check every addition and multiplication against `SIZE_MAX` or the destination format's integer limit.
+- Do not truncate a size when converting between `size_t`, Windows integer types, and on-disk fixed-width fields.
+- On allocation failure, return the subsystem's allocation-failure status, preserve the relevant native error when the object exposes one, and leave caller-owned input untouched.
+- A failed operation must not publish a partially initialized output object. Output pointers and result structures should be initialized to an empty state before work where the API contract permits it.
+- Cleanup paths must be safe after partial initialization and must release each allocation/handle exactly once.
+
+## Mutation and concurrency
+
+The current aggregate APIs are mutable, in-memory C structures. They do not promise internal synchronization. Callers must serialize mutation and destruction. A borrowed getter pointer must not be used concurrently with mutation or destruction.
+
+## Compatibility policy
+
+These conventions are additive. Existing subsystem-specific enums, structures, and function signatures remain source-compatible. Any future common error object or allocator abstraction must be introduced through new APIs or a versioned public surface, not by silently changing existing layouts.
