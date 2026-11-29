@@ -107,6 +107,17 @@ Evidence is immutable once published in an analysis document. Derived relationsh
 
 Confidence describes support for a conclusion; it is not a substitute for evidence. `unknown` is valid and preferable to fabricated precision.
 
+## Referential integrity
+
+A conforming document must also satisfy these cross-record rules, which JSON Schema cannot express by itself:
+
+- `source_id`, `entity_id`, `relationship_id`, and `evidence_id` values are unique within their respective collections.
+- Every evidence source reference resolves to exactly one source.
+- Every entity evidence reference resolves to an evidence record.
+- Every relationship endpoint resolves to an entity, and every relationship evidence reference resolves to an evidence record.
+- A consumer must preserve unknown optional attributes and extension values when round-tripping a document.
+- Duplicate observations may refer to the same source location; they must not be silently collapsed if doing so would discard distinct decoder or correlation provenance.
+
 ## Versioning and compatibility
 
 - The initial schema version is major version 1.
