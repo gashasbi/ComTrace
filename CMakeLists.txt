@@ -73,6 +73,26 @@ target_include_directories(ComTraceCapture PUBLIC src)
 target_link_libraries(ComTraceCapture PUBLIC Advapi32)
 comtrace_apply_warnings(ComTraceCapture)
 
+add_library(ComTraceLifetimeInstrumentation STATIC
+    src/com_lifetime.c
+)
+target_include_directories(ComTraceLifetimeInstrumentation PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>
+)
+target_link_libraries(ComTraceLifetimeInstrumentation PUBLIC Advapi32 Ole32)
+comtrace_apply_warnings(ComTraceLifetimeInstrumentation)
+
+add_library(ComTraceDdeInstrumentation STATIC
+    src/dde_instrumentation.c
+)
+target_include_directories(ComTraceDdeInstrumentation PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>
+)
+target_link_libraries(ComTraceDdeInstrumentation PUBLIC Advapi32)
+comtrace_apply_warnings(ComTraceDdeInstrumentation)
+
 add_executable(ComTrace src/main.c)
 target_include_directories(ComTrace PRIVATE src)
 target_link_libraries(ComTrace PRIVATE ComTraceInspection ComTraceCapture)
