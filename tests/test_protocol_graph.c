@@ -583,6 +583,102 @@ static int test_rpc_request_response_chain(void)
     return 1;
 }
 
+static int test_protocol_and_com_nodes_share_indexes(void)
+{
+    COMTRACE_RELATIONSHIP_GRAPH graph;
+    COMTRACE_RPC_TIMELINE timeline;
+    COMTRACE_COM_OBJECT_IDENTITY identity;
+
+    comtrace_relationship_graph_init(&graph);
+    ZeroMemory(&timeline, sizeof(timeline));
+    ZeroMemory(&identity, sizeof(identity));
+
+    timeline.records = (COMTRACE_RPC_TIMELINE_RECORD *)calloc(
+        1U,
+        sizeof(*timeline.records)
+    );
+    if (timeline.records == NULL) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    timeline.record_count = 1U;
+    timeline.records[0].process_id = 100U;
+    timeline.records[0].thread_id = 101U;
+    timeline.records[0].has_start = TRUE;
+
+    identity.process_id = 100U;
+    identity.thread_id = 101U;
+    identity.has_process_id = TRUE;
+    identity.has_thread_id = TRUE;
+
+    if (comtrace_relationship_graph_add_rpc_timeline(
+            &graph,
+            &timeline,
+            NULL
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_add_event(
+            &graph,
+            &identity,
+            NULL
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_node_count(
+            &graph,
+            COMTRACE_GRAPH_NODE_PROCESS
+        ) != 1U ||
+        comtrace_relationship_graph_node_count(
+            &graph,
+            COMTRACE_GRAPH_NODE_THREAD
+        ) != 1U ||
+        comtrace_relationship_graph_edge_count(
+            &graph,
+            COMTRACE_GRAPH_EDGE_PROCESS_OWNS_THREAD
+        ) != 1U) {
+        free(timeline.records);
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    comtrace_relationship_graph_destroy(&graph);
+    comtrace_relationship_graph_init(&graph);
+
+    timeline.records[0].process_id = 200U;
+    timeline.records[0].thread_id = 201U;
+    identity.process_id = 200U;
+    identity.thread_id = 201U;
+
+    if (comtrace_relationship_graph_add_event(
+            &graph,
+            &identity,
+            NULL
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_add_rpc_timeline(
+            &graph,
+            &timeline,
+            NULL
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_node_count(
+            &graph,
+            COMTRACE_GRAPH_NODE_PROCESS
+        ) != 1U ||
+        comtrace_relationship_graph_node_count(
+            &graph,
+            COMTRACE_GRAPH_NODE_THREAD
+        ) != 1U ||
+        comtrace_relationship_graph_edge_count(
+            &graph,
+            COMTRACE_GRAPH_EDGE_PROCESS_OWNS_THREAD
+        ) != 1U) {
+        free(timeline.records);
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    free(timeline.records);
+    comtrace_relationship_graph_destroy(&graph);
+    return 1;
+}
+
 int main(void)
 {
     if (!test_rpc_pair()) {
@@ -619,6 +715,10 @@ int main(void)
     }
     if (!test_rpc_request_response_chain()) {
         fwprintf(stderr, L"RPC request/response graph chain test failed.\n");
+        return 1;
+    }
+    if (!test_protocol_and_com_nodes_share_indexes()) {
+        fwprintf(stderr, L"Protocol and COM graph index consistency test failed.\n");
         return 1;
     }
     wprintf(L"RPC, DDE and OLE relationship graph tests passed.\n");

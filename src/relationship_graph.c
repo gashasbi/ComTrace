@@ -1,4 +1,4 @@
-#include "relationship_graph.h"
+#include "relationship_graph_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -127,7 +127,15 @@ static int same_node(
                (!left->has_guid ||
                 memcmp(&left->guid, guid, sizeof(GUID)) == 0);
     default:
-        return 0;
+        return left->process_id == process_id &&
+               left->thread_id == thread_id &&
+               left->value == value &&
+               left->has_process_generation == has_process_generation &&
+               (!has_process_generation ||
+                left->process_generation == process_generation) &&
+               left->has_guid == (guid != NULL) &&
+               (!left->has_guid ||
+                memcmp(&left->guid, guid, sizeof(GUID)) == 0);
     }
 }
 
@@ -258,7 +266,17 @@ static size_t find_node_index(
     size_t searched;
     ULONGLONG hash;
 
-    if (!is_indexed_node_type(type) || graph->node_index_capacity == 0U) {
+    if (!is_indexed_node_type(type)) {
+        for (searched = 0U; searched < graph->node_count; ++searched) {
+            if (same_node(&graph->nodes[searched], type, process_id,
+                    thread_id, guid, value, process_generation,
+                    has_process_generation)) {
+                return searched;
+            }
+        }
+        return (size_t)-1;
+    }
+    if (graph->node_index_capacity == 0U) {
         return (size_t)-1;
     }
 
@@ -562,6 +580,49 @@ static COMTRACE_GRAPH_STATUS add_edge(
     ++graph->edge_count;
     insert_edge_index(graph, graph->edge_count - 1U);
     return COMTRACE_GRAPH_SUCCESS;
+}
+
+COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_protocol_node(
+    COMTRACE_RELATIONSHIP_GRAPH *graph,
+    COMTRACE_GRAPH_NODE_TYPE type,
+    DWORD process_id,
+    DWORD thread_id,
+    const GUID *guid,
+    ULONGLONG value,
+    ULONGLONG process_generation,
+    BOOL has_process_generation,
+    size_t *index
+)
+{
+    if (graph == NULL || index == NULL) {
+        return COMTRACE_GRAPH_INVALID_ARGUMENT;
+    }
+
+    return add_node_with_generation(
+        graph,
+        type,
+        process_id,
+        thread_id,
+        guid,
+        value,
+        process_generation,
+        has_process_generation,
+        index
+    );
+}
+
+COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_protocol_edge(
+    COMTRACE_RELATIONSHIP_GRAPH *graph,
+    COMTRACE_GRAPH_EDGE_TYPE type,
+    size_t source_index,
+    size_t target_index
+)
+{
+    if (graph == NULL) {
+        return COMTRACE_GRAPH_INVALID_ARGUMENT;
+    }
+
+    return add_edge(graph, type, source_index, target_index);
 }
 
 static COMTRACE_GRAPH_STATUS add_process_with_generation(

@@ -1,52 +1,8 @@
-#include "relationship_graph.h"
+#include "relationship_graph_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
-
-static int ensure_nodes(COMTRACE_RELATIONSHIP_GRAPH *graph)
-{
-    size_t capacity;
-    COMTRACE_GRAPH_NODE *nodes;
-
-    if (graph->node_count < graph->node_capacity) {
-        return 1;
-    }
-    capacity = graph->node_capacity == 0U ? 16U : graph->node_capacity * 2U;
-    if (capacity < graph->node_capacity ||
-        capacity > (size_t)-1 / sizeof(*nodes)) {
-        return 0;
-    }
-    nodes = (COMTRACE_GRAPH_NODE *)realloc(graph->nodes, capacity * sizeof(*nodes));
-    if (nodes == NULL) {
-        return 0;
-    }
-    graph->nodes = nodes;
-    graph->node_capacity = capacity;
-    return 1;
-}
-
-static int ensure_edges(COMTRACE_RELATIONSHIP_GRAPH *graph)
-{
-    size_t capacity;
-    COMTRACE_GRAPH_EDGE *edges;
-
-    if (graph->edge_count < graph->edge_capacity) {
-        return 1;
-    }
-    capacity = graph->edge_capacity == 0U ? 32U : graph->edge_capacity * 2U;
-    if (capacity < graph->edge_capacity ||
-        capacity > (size_t)-1 / sizeof(*edges)) {
-        return 0;
-    }
-    edges = (COMTRACE_GRAPH_EDGE *)realloc(graph->edges, capacity * sizeof(*edges));
-    if (edges == NULL) {
-        return 0;
-    }
-    graph->edges = edges;
-    graph->edge_capacity = capacity;
-    return 1;
-}
 
 static COMTRACE_GRAPH_STATUS add_protocol_node(
     COMTRACE_RELATIONSHIP_GRAPH *graph,
@@ -58,39 +14,17 @@ static COMTRACE_GRAPH_STATUS add_protocol_node(
     size_t *node_index
 )
 {
-    size_t index;
-    COMTRACE_GRAPH_NODE *node;
-
-    for (index = 0U; index < graph->node_count; ++index) {
-        node = &graph->nodes[index];
-        if (node->type != type || node->process_id != process_id ||
-            node->thread_id != thread_id || node->value != value ||
-            node->has_guid != (guid != NULL)) {
-            continue;
-        }
-        if (guid != NULL && memcmp(&node->guid, guid, sizeof(*guid)) != 0) {
-            continue;
-        }
-        *node_index = index;
-        return COMTRACE_GRAPH_SUCCESS;
-    }
-
-    if (!ensure_nodes(graph)) {
-        return COMTRACE_GRAPH_ALLOCATION_FAILED;
-    }
-    index = graph->node_count++;
-    node = &graph->nodes[index];
-    ZeroMemory(node, sizeof(*node));
-    node->type = type;
-    node->process_id = process_id;
-    node->thread_id = thread_id;
-    node->value = value;
-    if (guid != NULL) {
-        node->guid = *guid;
-        node->has_guid = TRUE;
-    }
-    *node_index = index;
-    return COMTRACE_GRAPH_SUCCESS;
+    return comtrace_relationship_graph_add_protocol_node(
+        graph,
+        type,
+        process_id,
+        thread_id,
+        guid,
+        value,
+        0ULL,
+        FALSE,
+        node_index
+    );
 }
 
 static COMTRACE_GRAPH_STATUS add_scoped_node(
@@ -105,44 +39,17 @@ static COMTRACE_GRAPH_STATUS add_scoped_node(
     size_t *node_index
 )
 {
-    size_t index;
-    COMTRACE_GRAPH_NODE *node;
-
-    for (index = 0U; index < graph->node_count; ++index) {
-        node = &graph->nodes[index];
-        if (node->type != type || node->process_id != process_id ||
-            node->thread_id != thread_id || node->value != value ||
-            node->has_guid != (guid != NULL) ||
-            node->has_process_generation != has_process_generation ||
-            (has_process_generation &&
-             node->process_generation != process_generation)) {
-            continue;
-        }
-        if (guid != NULL && memcmp(&node->guid, guid, sizeof(*guid)) != 0) {
-            continue;
-        }
-        *node_index = index;
-        return COMTRACE_GRAPH_SUCCESS;
-    }
-
-    if (!ensure_nodes(graph)) {
-        return COMTRACE_GRAPH_ALLOCATION_FAILED;
-    }
-    index = graph->node_count++;
-    node = &graph->nodes[index];
-    ZeroMemory(node, sizeof(*node));
-    node->type = type;
-    node->process_id = process_id;
-    node->thread_id = thread_id;
-    node->process_generation = process_generation;
-    node->has_process_generation = has_process_generation;
-    node->value = value;
-    if (guid != NULL) {
-        node->guid = *guid;
-        node->has_guid = TRUE;
-    }
-    *node_index = index;
-    return COMTRACE_GRAPH_SUCCESS;
+    return comtrace_relationship_graph_add_protocol_node(
+        graph,
+        type,
+        process_id,
+        thread_id,
+        guid,
+        value,
+        process_generation,
+        has_process_generation,
+        node_index
+    );
 }
 
 static void record_protocol_observation(
@@ -176,27 +83,12 @@ static COMTRACE_GRAPH_STATUS add_protocol_edge(
     size_t target
 )
 {
-    size_t index;
-    COMTRACE_GRAPH_EDGE *edge;
-
-    if (source >= graph->node_count || target >= graph->node_count) {
-        return COMTRACE_GRAPH_INVALID_ARGUMENT;
-    }
-    for (index = 0U; index < graph->edge_count; ++index) {
-        edge = &graph->edges[index];
-        if (edge->type == type && edge->source_index == source &&
-            edge->target_index == target) {
-            return COMTRACE_GRAPH_SUCCESS;
-        }
-    }
-    if (!ensure_edges(graph)) {
-        return COMTRACE_GRAPH_ALLOCATION_FAILED;
-    }
-    edge = &graph->edges[graph->edge_count++];
-    edge->type = type;
-    edge->source_index = source;
-    edge->target_index = target;
-    return COMTRACE_GRAPH_SUCCESS;
+    return comtrace_relationship_graph_add_protocol_edge(
+        graph,
+        type,
+        source,
+        target
+    );
 }
 
 static COMTRACE_GRAPH_STATUS add_rpc_record(
