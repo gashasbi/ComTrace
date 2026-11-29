@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://comtrace.dev/schema/analysis/v1",
+  "$id": "https://github.com/gashasbi/ComTrace/blob/work/p1-infrastructure/schemas/comtrace.analysis.v1.schema.json",
   "title": "ComTrace Analysis Document v1",
   "type": "object",
   "additionalProperties": false,
