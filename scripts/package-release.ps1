@@ -51,7 +51,7 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $stage "lib") -Force | Out-Null
     Copy-Item -LiteralPath $lifetimeHeader -Destination (Join-Path $stage "include")
     Copy-Item -LiteralPath $lifetimeLibrary -Destination (Join-Path $stage "lib")
-    Copy-Item -Path @((Join-Path $repositoryRoot "docs"), (Join-Path $repositoryRoot "scripts")) -Destination $stage -Recurse
+    Copy-Item -Path @((Join-Path $repositoryRoot "docs"), (Join-Path $repositoryRoot "schemas"), (Join-Path $repositoryRoot "scripts")) -Destination $stage -Recurse
 
     if (Test-Path -LiteralPath $zipPath) {
         Remove-Item -LiteralPath $zipPath -Force
@@ -64,7 +64,7 @@ try {
 
     try {
         $entries = @($package.Entries | ForEach-Object { $_.FullName })
-        foreach ($requiredEntry in @("ComTraceOleActivityFixture.exe", "ComTraceComLifetimeFixture.exe", "include/comtrace_lifetime.h", "lib/ComTraceLifetimeInstrumentation.lib", "docs/COM_LIFETIME_INSTRUMENTATION.md", "docs/REAL_TRACE_VALIDATION.md", "docs/CTRA_FORMAT.md", "docs/COMPARISON_JSON.md", "scripts/validate-real-trace.ps1")) {
+        foreach ($requiredEntry in @("ComTraceOleActivityFixture.exe", "ComTraceComLifetimeFixture.exe", "include/comtrace_lifetime.h", "lib/ComTraceLifetimeInstrumentation.lib", "docs/COM_LIFETIME_INSTRUMENTATION.md", "docs/REAL_TRACE_VALIDATION.md", "docs/CTRA_FORMAT.md", "docs/COMPARISON_JSON.md", "docs/API_CONTRACTS.md", "docs/DATA_MODEL.md", "docs/TESTING.md", "schemas/comtrace.analysis.v1.schema.json", "scripts/validate-real-trace.ps1")) {
             if ($entries -notcontains $requiredEntry) {
                 throw "Release package is missing $requiredEntry"
             }

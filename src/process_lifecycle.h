@@ -72,6 +72,10 @@ void comtrace_process_lifecycle_catalog_destroy(
     COMTRACE_PROCESS_LIFECYCLE_CATALOG *catalog
 );
 
+#ifdef COMTRACE_PROCESS_LIFECYCLE_TESTING
+void comtrace_process_lifecycle_test_fail_next_allocation(void);
+#endif
+
 COMTRACE_PROCESS_LIFECYCLE_STATUS comtrace_process_lifecycle_catalog_add(
     COMTRACE_PROCESS_LIFECYCLE_CATALOG *catalog,
     const COMTRACE_PROCESS_EVENT *process_event

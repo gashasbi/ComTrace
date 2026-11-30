@@ -22,7 +22,7 @@ static const GUID test_session_id = {
 static const BYTE payload_one[] = "ComTrace ETW integration event one";
 static const BYTE payload_two[] = "ComTrace ETW integration event two";
 
-static int create_etl(const wchar_t *etl_path)
+static int create_etl(const wchar_t *etl_path, ULONG *error_status)
 {
     ULONG status;
     ULONG stop_status;
@@ -39,12 +39,19 @@ static int create_etl(const wchar_t *etl_path)
     EVENT_DATA_DESCRIPTOR data;
     int result = 0;
 
+    if (error_status != NULL) {
+        *error_status = ERROR_SUCCESS;
+    }
+
     if (_snwprintf_s(
             logger_name,
             sizeof(logger_name) / sizeof(logger_name[0]),
             _TRUNCATE,
             L"ComTraceArchiveEtlTest_%lu",
             (unsigned long)GetCurrentProcessId()) < 0) {
+        if (error_status != NULL) {
+            *error_status = ERROR_INVALID_PARAMETER;
+        }
         return 0;
     }
 
@@ -56,6 +63,9 @@ static int create_etl(const wchar_t *etl_path)
 
     properties = (EVENT_TRACE_PROPERTIES *)calloc(1U, properties_size);
     if (properties == NULL) {
+        if (error_status != NULL) {
+            *error_status = ERROR_NOT_ENOUGH_MEMORY;
+        }
         return 0;
     }
 
@@ -104,7 +114,7 @@ static int create_etl(const wchar_t *etl_path)
     descriptor.Level = TRACE_LEVEL_INFORMATION;
     descriptor.Keyword = 1ULL;
     if (!EventEnabled(provider, &descriptor)) {
-        fwprintf(stderr, L"Test ETW provider is not enabled.\n");
+        status = ERROR_INVALID_STATE;
         goto stop_session;
     }
     EventDataDescCreate(&data, (PVOID)payload_one, (ULONG)(sizeof(payload_one) - 1U));
@@ -123,14 +133,19 @@ static int create_etl(const wchar_t *etl_path)
     result = 1;
 
 stop_session:
-    (void)EventUnregister(provider);
-    provider = 0;
+    if (provider != 0) {
+        (void)EventUnregister(provider);
+        provider = 0;
+    }
     stop_status = ControlTraceW(
         session,
         logger_name,
         properties,
         EVENT_TRACE_CONTROL_STOP);
     if (stop_status != ERROR_SUCCESS) {
+        if (status == ERROR_SUCCESS) {
+            status = stop_status;
+        }
         result = 0;
     }
     session = 0;
@@ -147,6 +162,9 @@ cleanup:
             EVENT_TRACE_CONTROL_STOP);
     }
     free(properties);
+    if (error_status != NULL) {
+        *error_status = status;
+    }
     return result;
 }
 
@@ -224,6 +242,7 @@ int wmain(void)
     wchar_t etl_path[MAX_PATH];
     wchar_t archive_path[MAX_PATH];
     DWORD path_length;
+    ULONG etw_status = ERROR_SUCCESS;
     int result = EXIT_FAILURE;
 
     path_length = GetTempPathW(MAX_PATH, temp_path);
@@ -245,9 +264,13 @@ int wmain(void)
     (void)DeleteFileW(etl_path);
     (void)DeleteFileW(archive_path);
 
-    if (!create_etl(etl_path)) {
-        fwprintf(stderr, L"Unable to create ETW test trace. Error: %lu\n",
-                 (unsigned long)GetLastError());
+    if (!create_etl(etl_path, &etw_status)) {
+        if (etw_status == ERROR_ACCESS_DENIED) {
+            fwprintf(stderr, L"SKIP: elevated privileges required to create the ETW test session.\n");
+        } else {
+            fwprintf(stderr, L"Unable to create ETW test trace. Status: %lu\n",
+                     (unsigned long)etw_status);
+        }
         goto cleanup;
     }
 

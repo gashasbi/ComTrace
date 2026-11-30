@@ -366,6 +366,80 @@ static int test_overlapping_lifetimes_are_not_guessed(void)
         return 0;
     }
 
+    event = make_event(202U, COMTRACE_PROCESS_EVENT_END, 400);
+    if (comtrace_process_lifecycle_catalog_add(&catalog, &event) !=
+            COMTRACE_PROCESS_LIFECYCLE_SUCCESS ||
+        comtrace_process_lifecycle_resolve_generation(
+            &catalog, 202U, 450, &generation
+        )) {
+        comtrace_process_lifecycle_catalog_destroy(&catalog);
+        return 0;
+    }
+
+    comtrace_process_lifecycle_catalog_destroy(&catalog);
+    return 1;
+}
+
+static int test_allocation_failures_preserve_catalog(void)
+{
+    COMTRACE_PROCESS_LIFECYCLE_CATALOG catalog;
+    COMTRACE_PROCESS_EVENT event;
+    size_t index;
+
+    comtrace_process_lifecycle_catalog_init(&catalog);
+    for (index = 0U; index < 16U; ++index) {
+        event = make_event(
+            (DWORD)(1000U + index),
+            COMTRACE_PROCESS_EVENT_START,
+            (LONGLONG)(index + 1U)
+        );
+        if (comtrace_process_lifecycle_catalog_add(&catalog, &event) !=
+            COMTRACE_PROCESS_LIFECYCLE_SUCCESS) {
+            comtrace_process_lifecycle_catalog_destroy(&catalog);
+            return 0;
+        }
+    }
+
+    event = make_event(2000U, COMTRACE_PROCESS_EVENT_START, 100U);
+    comtrace_process_lifecycle_test_fail_next_allocation();
+    if (comtrace_process_lifecycle_catalog_add(&catalog, &event) !=
+            COMTRACE_PROCESS_LIFECYCLE_ALLOCATION_FAILED ||
+        catalog.count != 16U ||
+        catalog.start_events != 16ULL) {
+        comtrace_process_lifecycle_catalog_destroy(&catalog);
+        return 0;
+    }
+
+    event = make_event(2001U, COMTRACE_PROCESS_EVENT_END, 101U);
+    comtrace_process_lifecycle_test_fail_next_allocation();
+    if (comtrace_process_lifecycle_catalog_add(&catalog, &event) !=
+            COMTRACE_PROCESS_LIFECYCLE_ALLOCATION_FAILED ||
+        catalog.count != 16U ||
+        catalog.end_events != 0ULL) {
+        comtrace_process_lifecycle_catalog_destroy(&catalog);
+        return 0;
+    }
+
+    event = make_event(2002U, COMTRACE_PROCESS_EVENT_DC_START, 102U);
+    comtrace_process_lifecycle_test_fail_next_allocation();
+    if (comtrace_process_lifecycle_catalog_add(&catalog, &event) !=
+            COMTRACE_PROCESS_LIFECYCLE_ALLOCATION_FAILED ||
+        catalog.count != 16U ||
+        catalog.dc_start_events != 0ULL) {
+        comtrace_process_lifecycle_catalog_destroy(&catalog);
+        return 0;
+    }
+
+    event = make_event(2003U, COMTRACE_PROCESS_EVENT_DC_END, 103U);
+    comtrace_process_lifecycle_test_fail_next_allocation();
+    if (comtrace_process_lifecycle_catalog_add(&catalog, &event) !=
+            COMTRACE_PROCESS_LIFECYCLE_ALLOCATION_FAILED ||
+        catalog.count != 16U ||
+        catalog.dc_end_events != 0ULL) {
+        comtrace_process_lifecycle_catalog_destroy(&catalog);
+        return 0;
+    }
+
     comtrace_process_lifecycle_catalog_destroy(&catalog);
     return 1;
 }
@@ -379,7 +453,8 @@ int main(void)
         !test_duplicate_start_does_not_create_generation() ||
         !test_system_idle_process_id_is_valid() ||
         !test_generation_resolution_uses_lifecycle_bounds() ||
-        !test_overlapping_lifetimes_are_not_guessed()) {
+        !test_overlapping_lifetimes_are_not_guessed() ||
+        !test_allocation_failures_preserve_catalog()) {
         fputs("Process lifecycle tests failed.\n", stderr);
         return 1;
     }

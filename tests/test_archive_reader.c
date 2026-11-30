@@ -1975,6 +1975,62 @@ static int test_recovery_truncated_record_payload(void)
     delete_test_paths(path);
     return failures;
 }
+static int test_allocation_failure_cleanup(void)
+{
+    wchar_t path[TEST_PATH_CAPACITY];
+    COMTRACE_ARCHIVE_READER reader;
+    COMTRACE_ARCHIVE_EVENT event;
+    COMTRACE_ARCHIVE_READER_STATUS status;
+    int failures = 0;
+
+    if (!create_test_path(path, TEST_PATH_CAPACITY) ||
+        !create_archive(path, NULL, 0U, NULL, 0U)) {
+        return 1;
+    }
+
+    ZeroMemory(&reader, sizeof(reader));
+    ZeroMemory(&event, sizeof(event));
+
+    status = comtrace_archive_reader_open(&reader, path);
+    check_condition(
+        status == COMTRACE_ARCHIVE_READER_SUCCESS,
+        "Reader opens archive before allocation failure",
+        &failures
+    );
+
+    if (status == COMTRACE_ARCHIVE_READER_SUCCESS) {
+        comtrace_archive_reader_test_fail_allocation_on_call(0);
+        status = comtrace_archive_reader_next(&reader, &event);
+        check_condition(
+            status == COMTRACE_ARCHIVE_READER_ALLOCATION_FAILED,
+            "Reader reports event allocation failure",
+            &failures
+        );
+        check_condition(
+            reader.win32_error == ERROR_NOT_ENOUGH_MEMORY,
+            "Reader preserves allocation failure error",
+            &failures
+        );
+        check_condition(
+            event.allocation == NULL && event.payload == NULL,
+            "Reader leaves event empty after allocation failure",
+            &failures
+        );
+    }
+
+    comtrace_archive_reader_test_fail_allocation_on_call(-1);
+    comtrace_archive_event_destroy(&event);
+    comtrace_archive_reader_close(&reader);
+    check_condition(
+        reader.file == INVALID_HANDLE_VALUE,
+        "Reader close resets handle after allocation failure",
+        &failures
+    );
+
+    delete_test_paths(path);
+    return failures;
+}
+
 int main(void)
 {
     int failures = 0;
@@ -1998,6 +2054,7 @@ int main(void)
     failures += test_strict_truncated_record_header();
     failures += test_recovery_truncated_record_header();
     failures += test_recovery_truncated_record_payload();
+    failures += test_allocation_failure_cleanup();
 
     if (failures != 0) {
         fprintf(stderr, "%d archive reader test(s) failed\n", failures);

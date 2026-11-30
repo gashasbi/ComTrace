@@ -213,3 +213,15 @@ The current reader supports both versions:
 The current writer creates version 2 archives. Version 1 remains readable for compatibility with existing archives.
 
 Any incompatible change to the header, record, event payload, footer metadata, or checksum interpretation requires a new format version.
+
+## 9. Compatibility Regression Coverage
+
+The CTRA contract is regression-tested by the archive checksum, writer, reader, ETL integration, and stress test executables.
+
+The reader regression suite covers v1 compatibility, v2 checksum validation, empty and short archives, invalid header and record signatures/types, truncated records and footers, record-count mismatch, strict-mode rejection, and recovery stop reasons including missing/truncated/invalid footers, invalid records, and truncated record headers/payloads.
+
+The writer regression suite covers event serialization, output-path behavior, finalization, and deterministic allocation, write, and flush failures. The reader suite also injects an event-allocation failure and verifies that no partial event is published and the reader can be closed cleanly.
+
+The ETL integration test creates a real ETW session, converts the resulting ETL file to CTRA, and validates the archived provider, event IDs, payload bytes, record count, and completion metadata. It requires permission to create an ETW session; a privilege-based skip is not equivalent to a successful end-to-end run.
+
+Changes to the format contract must update this document and the corresponding regression fixtures/tests in the same change. Existing v1/v2 interpretation must not be changed in place.
