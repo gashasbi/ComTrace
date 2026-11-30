@@ -1,4 +1,4 @@
-#include "relationship_graph.h"
+#include "relationship_graph_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -107,7 +107,8 @@ static int same_node(
     case COMTRACE_GRAPH_NODE_CLSID:
     case COMTRACE_GRAPH_NODE_IID:
     case COMTRACE_GRAPH_NODE_IPID:
-        return guid != NULL &&
+    case COMTRACE_GRAPH_NODE_RPC_INTERFACE:
+        return left->has_guid && guid != NULL &&
                memcmp(&left->guid, guid, sizeof(GUID)) == 0;
     case COMTRACE_GRAPH_NODE_CALL:
         return left->value == value;
@@ -126,11 +127,77 @@ static int same_node(
                left->has_guid == (guid != NULL) &&
                (!left->has_guid ||
                 memcmp(&left->guid, guid, sizeof(GUID)) == 0);
+    case COMTRACE_GRAPH_NODE_RPC_CALL:
+    case COMTRACE_GRAPH_NODE_OLE_OPERATION:
+        return left->process_id == process_id &&
+               left->value == value &&
+               left->has_process_generation == has_process_generation &&
+               (!has_process_generation ||
+                left->process_generation == process_generation) &&
+               left->has_guid == (guid != NULL) &&
+               (!left->has_guid ||
+                memcmp(&left->guid, guid, sizeof(GUID)) == 0);
+    case COMTRACE_GRAPH_NODE_DDE_CONVERSATION:
+    case COMTRACE_GRAPH_NODE_DDE_TRANSACTION:
+        return left->process_id == process_id &&
+               left->value == value &&
+               left->has_process_generation == has_process_generation &&
+               (!has_process_generation ||
+                left->process_generation == process_generation);
+    case COMTRACE_GRAPH_NODE_DDE_CONVERSATION_CORRELATION:
+    case COMTRACE_GRAPH_NODE_DDE_TRANSACTION_CORRELATION:
+        return left->value == value;
+    case COMTRACE_GRAPH_NODE_DDE_CALLBACK:
+        return left->process_id == process_id &&
+               left->thread_id == thread_id &&
+               left->value == value &&
+               left->has_process_generation == has_process_generation &&
+               (!has_process_generation ||
+                left->process_generation == process_generation);
     default:
         return 0;
     }
 }
 
+static int is_valid_node_type(COMTRACE_GRAPH_NODE_TYPE type)
+{
+    switch (type) {
+    case COMTRACE_GRAPH_NODE_PROCESS:
+    case COMTRACE_GRAPH_NODE_THREAD:
+    case COMTRACE_GRAPH_NODE_ACTIVITY:
+    case COMTRACE_GRAPH_NODE_CALL:
+    case COMTRACE_GRAPH_NODE_COM_OBJECT:
+    case COMTRACE_GRAPH_NODE_COM_LIFETIME_OBJECT:
+    case COMTRACE_GRAPH_NODE_CLSID:
+    case COMTRACE_GRAPH_NODE_IID:
+    case COMTRACE_GRAPH_NODE_IPID:
+    case COMTRACE_GRAPH_NODE_RPC_CALL:
+    case COMTRACE_GRAPH_NODE_RPC_INTERFACE:
+    case COMTRACE_GRAPH_NODE_DDE_CONVERSATION:
+    case COMTRACE_GRAPH_NODE_DDE_TRANSACTION:
+    case COMTRACE_GRAPH_NODE_DDE_CONVERSATION_CORRELATION:
+    case COMTRACE_GRAPH_NODE_DDE_TRANSACTION_CORRELATION:
+    case COMTRACE_GRAPH_NODE_OLE_OPERATION:
+    case COMTRACE_GRAPH_NODE_DDE_CALLBACK:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int node_type_requires_guid(COMTRACE_GRAPH_NODE_TYPE type)
+{
+    switch (type) {
+    case COMTRACE_GRAPH_NODE_ACTIVITY:
+    case COMTRACE_GRAPH_NODE_CLSID:
+    case COMTRACE_GRAPH_NODE_IID:
+    case COMTRACE_GRAPH_NODE_IPID:
+    case COMTRACE_GRAPH_NODE_RPC_INTERFACE:
+        return 1;
+    default:
+        return 0;
+    }
+}
 
 static ULONGLONG hash_data(ULONGLONG hash, const void *data, size_t size)
 {
@@ -258,7 +325,17 @@ static size_t find_node_index(
     size_t searched;
     ULONGLONG hash;
 
-    if (!is_indexed_node_type(type) || graph->node_index_capacity == 0U) {
+    if (!is_indexed_node_type(type)) {
+        for (searched = 0U; searched < graph->node_count; ++searched) {
+            if (same_node(&graph->nodes[searched], type, process_id,
+                    thread_id, guid, value, process_generation,
+                    has_process_generation)) {
+                return searched;
+            }
+        }
+        return (size_t)-1;
+    }
+    if (graph->node_index_capacity == 0U) {
         return (size_t)-1;
     }
 
@@ -465,6 +542,12 @@ static COMTRACE_GRAPH_STATUS add_node_with_generation(
     size_t current;
     COMTRACE_GRAPH_NODE *node;
 
+    if (graph == NULL || index == NULL || !is_valid_node_type(type) ||
+        (node_type_requires_guid(type) && guid == NULL)) {
+        return COMTRACE_GRAPH_INVALID_ARGUMENT;
+    }
+    has_process_generation = has_process_generation ? TRUE : FALSE;
+
     current = find_node_index(
         graph,
         type,
@@ -562,6 +645,49 @@ static COMTRACE_GRAPH_STATUS add_edge(
     ++graph->edge_count;
     insert_edge_index(graph, graph->edge_count - 1U);
     return COMTRACE_GRAPH_SUCCESS;
+}
+
+COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_protocol_node(
+    COMTRACE_RELATIONSHIP_GRAPH *graph,
+    COMTRACE_GRAPH_NODE_TYPE type,
+    DWORD process_id,
+    DWORD thread_id,
+    const GUID *guid,
+    ULONGLONG value,
+    ULONGLONG process_generation,
+    BOOL has_process_generation,
+    size_t *index
+)
+{
+    if (graph == NULL || index == NULL) {
+        return COMTRACE_GRAPH_INVALID_ARGUMENT;
+    }
+
+    return add_node_with_generation(
+        graph,
+        type,
+        process_id,
+        thread_id,
+        guid,
+        value,
+        process_generation,
+        has_process_generation,
+        index
+    );
+}
+
+COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_protocol_edge(
+    COMTRACE_RELATIONSHIP_GRAPH *graph,
+    COMTRACE_GRAPH_EDGE_TYPE type,
+    size_t source_index,
+    size_t target_index
+)
+{
+    if (graph == NULL) {
+        return COMTRACE_GRAPH_INVALID_ARGUMENT;
+    }
+
+    return add_edge(graph, type, source_index, target_index);
 }
 
 static COMTRACE_GRAPH_STATUS add_process_with_generation(
