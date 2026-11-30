@@ -1384,6 +1384,56 @@ static int test_event_reserve_failure_is_atomic(void)
     return 1;
 }
 
+static int test_event_reserves_worst_case_capacity(void)
+{
+    COMTRACE_RELATIONSHIP_GRAPH graph;
+    COMTRACE_COM_OBJECT_IDENTITY identity;
+    COMTRACE_ACTIVITY_IDS activity_ids;
+
+    comtrace_relationship_graph_init(&graph);
+    ZeroMemory(&identity, sizeof(identity));
+    ZeroMemory(&activity_ids, sizeof(activity_ids));
+
+    identity.process_id = 700U;
+    identity.thread_id = 70U;
+    identity.source_process_id = 900U;
+    identity.source_thread_id = 90U;
+    identity.target_process_id = 800U;
+    identity.target_thread_id = 80U;
+    identity.has_process_id = TRUE;
+    identity.has_thread_id = TRUE;
+    identity.has_source_process_id = TRUE;
+    identity.has_source_thread_id = TRUE;
+    identity.has_target_process_id = TRUE;
+    identity.has_target_thread_id = TRUE;
+    identity.has_call_trace_id = TRUE;
+    identity.call_trace_id = 0xAABBCCDDULL;
+    identity.has_oid = TRUE;
+    identity.oid = 0x1122334455667788ULL;
+    identity.has_clsid = TRUE;
+    identity.clsid = class_id;
+    identity.has_iid = TRUE;
+    identity.iid = interface_id;
+    identity.has_ipid = TRUE;
+    identity.ipid = ipid;
+    activity_ids.has_activity_id = TRUE;
+    activity_ids.activity_id = activity_id;
+    activity_ids.has_related_activity_id = TRUE;
+    activity_ids.related_activity_id = related_activity_id;
+
+    if (comtrace_relationship_graph_add_event(
+            &graph, &identity, &activity_ids
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        graph.node_capacity < 17U ||
+        graph.edge_capacity < 16U) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    comtrace_relationship_graph_destroy(&graph);
+    return 1;
+}
+
 int main(void)
 {
     if (!test_index_growth_and_duplicate_lookup() ||
@@ -1406,7 +1456,8 @@ int main(void)
         !test_multiple_lifetime_interfaces_and_native_link() ||
         !test_lifetime_record_rejects_missing_arrays() ||
         !test_lifetime_record_reserve_failure_is_atomic() ||
-        !test_event_reserve_failure_is_atomic()) {
+        !test_event_reserve_failure_is_atomic() ||
+        !test_event_reserves_worst_case_capacity()) {
         fputs("Relationship graph tests failed.\n", stderr);
         return 1;
     }

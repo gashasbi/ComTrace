@@ -1238,7 +1238,7 @@ static COMTRACE_GRAPH_STATUS reserve_event_capacity(
     COMTRACE_RELATIONSHIP_GRAPH *graph
 )
 {
-    return comtrace_relationship_graph_reserve(graph, 17U, 12U, 17U);
+    return comtrace_relationship_graph_reserve(graph, 17U, 16U, 17U);
 }
 
 static COMTRACE_GRAPH_STATUS add_event_internal(
