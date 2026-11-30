@@ -1206,6 +1206,56 @@ static int test_multiple_lifetime_interfaces_and_native_link(void)
     return found_native_object;
 }
 
+
+static int test_lifetime_record_rejects_missing_arrays(void)
+{
+    COMTRACE_RELATIONSHIP_GRAPH graph;
+    COMTRACE_LIFETIME_RECORD record;
+
+    comtrace_relationship_graph_init(&graph);
+    ZeroMemory(&record, sizeof(record));
+    record.process_id = 1U;
+    record.object_instance_id = 1ULL;
+    record.interface_id_count = 1U;
+
+    if (comtrace_relationship_graph_add_lifetime_record(&graph, &record) !=
+            COMTRACE_GRAPH_INVALID_ARGUMENT ||
+        graph.node_count != 0U ||
+        graph.edge_count != 0U) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    ZeroMemory(&record, sizeof(record));
+    record.process_id = 1U;
+    record.object_instance_id = 1ULL;
+    record.native_identity_count = 1U;
+
+    if (comtrace_relationship_graph_add_lifetime_record(&graph, &record) !=
+            COMTRACE_GRAPH_INVALID_ARGUMENT ||
+        graph.node_count != 0U ||
+        graph.edge_count != 0U) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    ZeroMemory(&record, sizeof(record));
+    record.process_id = 1U;
+    record.object_instance_id = 1ULL;
+    record.activity_id_count = 1U;
+
+    if (comtrace_relationship_graph_add_lifetime_record(&graph, &record) !=
+            COMTRACE_GRAPH_INVALID_ARGUMENT ||
+        graph.node_count != 0U ||
+        graph.edge_count != 0U) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    comtrace_relationship_graph_destroy(&graph);
+    return 1;
+}
+
 int main(void)
 {
     if (!test_index_growth_and_duplicate_lookup() ||
@@ -1225,7 +1275,8 @@ int main(void)
         !test_missing_relationship_fields() ||
         !test_instrumented_lifetime_object_graph() ||
         !test_lifetime_instrumentation_namespaces() ||
-        !test_multiple_lifetime_interfaces_and_native_link()) {
+        !test_multiple_lifetime_interfaces_and_native_link() ||
+        !test_lifetime_record_rejects_missing_arrays()) {
         fputs("Relationship graph tests failed.\n", stderr);
         return 1;
     }

@@ -1497,7 +1497,10 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_lifetime_record(
     if (graph == NULL ||
         record == NULL ||
         record->process_id == 0U ||
-        record->object_instance_id == 0ULL) {
+        record->object_instance_id == 0ULL ||
+        (record->interface_id_count != 0U && record->interface_ids == NULL) ||
+        (record->native_identity_count != 0U && record->native_identities == NULL) ||
+        (record->activity_id_count != 0U && record->activity_ids == NULL)) {
         return COMTRACE_GRAPH_INVALID_ARGUMENT;
     }
 
