@@ -35,6 +35,27 @@ jobs:
       - name: Run Debug tests
         run: ctest --preset windows-vs2022-x64-debug
 
+      - name: Require elevated ETL to CTRA reader integration
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+          $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+          if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw "The ETL archive integration gate requires an elevated Windows runner."
+          }
+          $configurations = @('Release', 'Debug')
+          foreach ($configuration in $configurations) {
+            $testExecutable = Join-Path $env:GITHUB_WORKSPACE "out/build/windows-vs2022-x64/$configuration/ComTraceArchiveEtlTests.exe"
+            if (-not (Test-Path -LiteralPath $testExecutable -PathType Leaf)) {
+              throw "ETL archive integration test executable is missing: $testExecutable"
+            }
+            & $testExecutable
+            if ($LASTEXITCODE -ne 0) {
+              throw "Elevated ETL to CTRA reader integration failed in $configuration with exit code $LASTEXITCODE."
+            }
+          }
+
       - name: Run large archive stress validation
         timeout-minutes: 20
         shell: pwsh
