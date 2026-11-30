@@ -151,6 +151,63 @@ static int test_ole_operation(void)
     return 1;
 }
 
+static int test_ole_operation_without_terminator(void)
+{
+    COMTRACE_RELATIONSHIP_GRAPH graph;
+    COMTRACE_OLE_TIMELINE timeline;
+    size_t index;
+    int found = 0;
+
+    comtrace_relationship_graph_init(&graph);
+    ZeroMemory(&timeline, sizeof(timeline));
+    timeline.records = (COMTRACE_OLE_TIMELINE_RECORD *)calloc(
+        1U,
+        sizeof(*timeline.records)
+    );
+    if (timeline.records == NULL) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    timeline.record_count = 1U;
+    timeline.records[0].process_id = 505U;
+    timeline.records[0].has_start = TRUE;
+    for (index = 0U; index < _countof(timeline.records[0].operation); ++index) {
+        timeline.records[0].operation[index] = L'X';
+    }
+
+    if (comtrace_relationship_graph_add_ole_timeline(&graph, &timeline, NULL) !=
+        COMTRACE_GRAPH_SUCCESS) {
+        free(timeline.records);
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    for (index = 0U; index < graph.node_count; ++index) {
+        const COMTRACE_GRAPH_NODE *node = &graph.nodes[index];
+        if (node->type == COMTRACE_GRAPH_NODE_OLE_OPERATION) {
+            size_t expected_length = _countof(timeline.records[0].operation);
+            size_t label_capacity = _countof(node->label);
+            if (expected_length >= label_capacity) {
+                expected_length = label_capacity - 1U;
+            }
+            if (wcslen(node->label) != expected_length ||
+                node->label[expected_length] != L'\0' ||
+                node->label[0] != L'X') {
+                free(timeline.records);
+                comtrace_relationship_graph_destroy(&graph);
+                return 0;
+            }
+            found = 1;
+            break;
+        }
+    }
+
+    free(timeline.records);
+    comtrace_relationship_graph_destroy(&graph);
+    return found;
+}
+
 static int test_ole_related_activity(void)
 {
     COMTRACE_RELATIONSHIP_GRAPH graph;
@@ -1125,6 +1182,10 @@ int main(void)
     }
     if (!test_ole_operation()) {
         fwprintf(stderr, L"OLE relationship graph test failed.\n");
+        return 1;
+    }
+    if (!test_ole_operation_without_terminator()) {
+        fwprintf(stderr, L"OLE operation bounded label test failed.\n");
         return 1;
     }
     if (!test_ole_related_activity()) {

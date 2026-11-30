@@ -770,7 +770,11 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_ole_timeline(
             return status;
         }
         if (record->operation[0] != L'\0') {
-            size_t label_length = wcslen(record->operation);
+            size_t label_length = 0U;
+            while (label_length < _countof(record->operation) &&
+                record->operation[label_length] != L'\0') {
+                ++label_length;
+            }
             if (label_length >= _countof(graph->nodes[operation_index].label)) {
                 label_length = _countof(graph->nodes[operation_index].label) - 1U;
             }
