@@ -64,6 +64,7 @@ Version 1 defines these entity families:
 | `process` | PID and optional process generation |
 | `thread` | TID and owning process identity |
 | `activity` | Activity GUID and optional related Activity GUID |
+| `call` | Trace-local COM call identifier plus available process/thread, activity, and interface identifiers |
 | `com_object` | Process identity plus OID or a trace-local instrumentation object ID |
 | `clsid`, `iid`, `ipid` | GUID in its explicit COM identifier namespace |
 | `rpc_call` | Source reference plus process/thread and available activity/call identifiers |
@@ -88,7 +89,7 @@ A relationship contains:
 - `evidence_ids`
 - optional typed attributes
 
-Version 1 relationship types include process-owns-thread, process-owns-object, object-has-CLSID, object-exposes-IID, IPID-supports-IID, call-uses-object, thread-initiates-call, process-calls-process, activity-related-to, RPC-call-correlates-with-RPC-call, RPC-call-correlates-with-COM-call, DDE transaction-in-conversation, DDE exchange, OLE operation-uses-data-object, and the corresponding observation/ownership links already represented by the graph.
+Version 1 relationship types cover the current graph edges: process-owns-thread, process-calls-process, thread-initiates-call, call-targets-thread, thread-has-activity, activity-related-to, call-has-activity, process-owns-object, process-owns-lifetime-object, lifetime-object-has-CLSID, lifetime-object-exposes-IID, lifetime-object-has-activity, call-uses-object, object-has-CLSID, object-has-IPID, IPID-supports-IID, lifetime-object-maps-to-native-object, process-owns-RPC-call, thread-initiates-RPC-call, RPC-call-has-activity, RPC-call-uses-interface, RPC-call-correlates-with-RPC-call, process-completes-RPC-call, thread-completes-RPC-call, process-owns-DDE-conversation, process-owns-DDE-transaction, thread-initiates-DDE-transaction, DDE-transaction-in-conversation, DDE-transaction-has-correlation, DDE-transaction-exchanges-with, DDE-conversation-correlates-with, process-owns-OLE-operation, thread-initiates-OLE-operation, OLE-operation-has-activity, object-exposes-IID, OLE-operation-uses-data-object, RPC-call-correlates-with-COM-call, process-observes-OLE-operation, thread-completes-OLE-operation, process-owns-DDE-callback, thread-receives-DDE-callback, and DDE-callback-has-correlation. The `other` value is reserved for relationships not yet represented by a current core edge type.
 
 A relationship is not automatically causal. Temporal proximity alone is not sufficient evidence for a confirmed relationship. Missing identifiers remain unlinked. Multiple plausible matches must be represented as candidates/ambiguity rather than collapsed to one edge.
 

@@ -4,7 +4,7 @@
   "title": "ComTrace Analysis Document v1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_id", "schema_version", "document_id", "sources", "entities", "relationships", "evidence"],
+  "required": ["schema_id", "schema_version", "document_id", "created_at", "sources", "entities", "relationships", "evidence"],
   "properties": {
     "schema_id": { "const": "comtrace.analysis" },
     "schema_version": { "const": 1 },
@@ -74,7 +74,7 @@
       "properties": {
         "entity_id": { "$ref": "#/$defs/id" },
         "type": {
-          "enum": ["process", "thread", "activity", "com_object", "clsid", "iid", "ipid", "rpc_call", "rpc_interface", "dde_conversation", "dde_transaction", "dde_callback", "ole_operation", "binary_module", "registry_activation"]
+          "enum": ["process", "thread", "activity", "call", "com_object", "clsid", "iid", "ipid", "rpc_call", "rpc_interface", "dde_conversation", "dde_transaction", "dde_callback", "ole_operation", "binary_module", "registry_activation"]
         },
         "identity": { "type": "object", "additionalProperties": true },
         "attributes": { "type": "object", "additionalProperties": true },
@@ -90,7 +90,7 @@
         "source_entity_id": { "$ref": "#/$defs/id" },
         "target_entity_id": { "$ref": "#/$defs/id" },
         "type": {
-          "enum": ["process_owns_thread", "process_owns_object", "object_has_clsid", "object_exposes_iid", "ipid_supports_iid", "call_uses_object", "thread_initiates_call", "process_calls_process", "activity_related_to", "rpc_call_correlates_with_rpc_call", "rpc_call_correlates_with_com_call", "dde_transaction_in_conversation", "dde_exchange", "ole_operation_uses_data_object", "process_observes_operation", "other"]
+          "enum": ["process_owns_thread", "process_calls_process", "thread_initiates_call", "call_targets_thread", "thread_has_activity", "activity_related_to", "call_has_activity", "process_owns_object", "process_owns_lifetime_object", "lifetime_object_has_clsid", "lifetime_object_exposes_iid", "lifetime_object_has_activity", "call_uses_object", "object_has_clsid", "object_has_ipid", "ipid_supports_iid", "lifetime_object_maps_to_native_object", "process_owns_rpc_call", "thread_initiates_rpc_call", "rpc_call_has_activity", "rpc_call_uses_interface", "rpc_call_correlates_with_rpc_call", "process_completes_rpc_call", "thread_completes_rpc_call", "process_owns_dde_conversation", "process_owns_dde_transaction", "thread_initiates_dde_transaction", "dde_transaction_in_conversation", "dde_transaction_has_correlation", "dde_transaction_exchanges_with", "dde_conversation_correlates_with", "process_owns_ole_operation", "thread_initiates_ole_operation", "ole_operation_has_activity", "object_exposes_iid", "ole_operation_uses_data_object", "rpc_call_correlates_with_com_call", "process_observes_ole_operation", "thread_completes_ole_operation", "process_owns_dde_callback", "thread_receives_dde_callback", "dde_callback_has_correlation", "other"]
         },
         "state": { "enum": ["observed", "inferred", "candidate", "ambiguous"] },
         "confidence": { "enum": ["high", "medium", "low", "unknown"] },
