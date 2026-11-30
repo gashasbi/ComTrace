@@ -763,6 +763,17 @@ static int test_protocol_node_identity_and_validation(void)
         return 0;
     }
 
+    if (comtrace_relationship_graph_add_protocol_edge(
+            &graph,
+            (COMTRACE_GRAPH_EDGE_TYPE)999,
+            first,
+            first
+        ) != COMTRACE_GRAPH_INVALID_ARGUMENT ||
+        graph.edge_count != 0U) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
     if (comtrace_relationship_graph_add_protocol_node(
             &graph, COMTRACE_GRAPH_NODE_DDE_CONVERSATION, 100U, 1U,
             NULL, 55ULL, 7ULL, TRUE, &first
