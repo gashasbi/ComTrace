@@ -1234,6 +1234,13 @@ void comtrace_relationship_graph_destroy(COMTRACE_RELATIONSHIP_GRAPH *graph)
     ZeroMemory(graph, sizeof(*graph));
 }
 
+static COMTRACE_GRAPH_STATUS reserve_event_capacity(
+    COMTRACE_RELATIONSHIP_GRAPH *graph
+)
+{
+    return comtrace_relationship_graph_reserve(graph, 17U, 12U, 17U);
+}
+
 static COMTRACE_GRAPH_STATUS add_event_internal(
     COMTRACE_RELATIONSHIP_GRAPH *graph,
     const COMTRACE_COM_OBJECT_IDENTITY *identity,
@@ -1259,6 +1266,11 @@ static COMTRACE_GRAPH_STATUS add_event_internal(
 
     if (graph == NULL || identity == NULL) {
         return COMTRACE_GRAPH_INVALID_ARGUMENT;
+    }
+
+    status = reserve_event_capacity(graph);
+    if (status != COMTRACE_GRAPH_SUCCESS) {
+        return status;
     }
 
     resolve_identity_process_generation(

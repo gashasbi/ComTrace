@@ -383,6 +383,7 @@ if(BUILD_TESTING)
         src/etl_value.c
     )
     target_include_directories(ComTraceProcessLifecycleTests PRIVATE src)
+    target_compile_definitions(ComTraceProcessLifecycleTests PRIVATE COMTRACE_PROCESS_LIFECYCLE_TESTING)
     target_link_libraries(ComTraceProcessLifecycleTests PRIVATE Tdh Advapi32)
 
     if(MSVC)

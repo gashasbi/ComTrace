@@ -1322,6 +1322,68 @@ static int test_lifetime_record_reserve_failure_is_atomic(void)
     return 1;
 }
 
+static int test_event_reserve_failure_is_atomic(void)
+{
+    COMTRACE_RELATIONSHIP_GRAPH graph;
+    COMTRACE_COM_OBJECT_IDENTITY identity;
+    COMTRACE_ACTIVITY_IDS activity_ids;
+    size_t node_count;
+    size_t edge_count;
+    size_t node_index_count;
+    size_t edge_index_count;
+
+    comtrace_relationship_graph_init(&graph);
+    ZeroMemory(&identity, sizeof(identity));
+    ZeroMemory(&activity_ids, sizeof(activity_ids));
+    identity.process_id = 700U;
+    identity.has_process_id = TRUE;
+    if (comtrace_relationship_graph_add_event(&graph, &identity, NULL) !=
+        COMTRACE_GRAPH_SUCCESS) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    identity.thread_id = 70U;
+    identity.has_thread_id = TRUE;
+    identity.target_process_id = 800U;
+    identity.target_thread_id = 80U;
+    identity.has_target_process_id = TRUE;
+    identity.has_target_thread_id = TRUE;
+    identity.has_call_trace_id = TRUE;
+    identity.call_trace_id = 0xAABBCCDDULL;
+    identity.has_oid = TRUE;
+    identity.oid = 0x1122334455667788ULL;
+    identity.has_clsid = TRUE;
+    identity.clsid = class_id;
+    identity.has_iid = TRUE;
+    identity.iid = interface_id;
+    identity.has_ipid = TRUE;
+    identity.ipid = ipid;
+    activity_ids.has_activity_id = TRUE;
+    activity_ids.activity_id = activity_id;
+    activity_ids.has_related_activity_id = TRUE;
+    activity_ids.related_activity_id = related_activity_id;
+
+    node_count = graph.node_count;
+    edge_count = graph.edge_count;
+    node_index_count = graph.node_index_count;
+    edge_index_count = graph.edge_index_count;
+    comtrace_relationship_graph_test_fail_next_reserve();
+    if (comtrace_relationship_graph_add_event(
+            &graph, &identity, &activity_ids
+        ) != COMTRACE_GRAPH_ALLOCATION_FAILED ||
+        graph.node_count != node_count ||
+        graph.edge_count != edge_count ||
+        graph.node_index_count != node_index_count ||
+        graph.edge_index_count != edge_index_count) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    comtrace_relationship_graph_destroy(&graph);
+    return 1;
+}
+
 int main(void)
 {
     if (!test_index_growth_and_duplicate_lookup() ||
@@ -1343,7 +1405,8 @@ int main(void)
         !test_lifetime_instrumentation_namespaces() ||
         !test_multiple_lifetime_interfaces_and_native_link() ||
         !test_lifetime_record_rejects_missing_arrays() ||
-        !test_lifetime_record_reserve_failure_is_atomic()) {
+        !test_lifetime_record_reserve_failure_is_atomic() ||
+        !test_event_reserve_failure_is_atomic()) {
         fputs("Relationship graph tests failed.\n", stderr);
         return 1;
     }

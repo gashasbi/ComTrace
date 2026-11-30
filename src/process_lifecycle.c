@@ -121,6 +121,26 @@ void comtrace_process_lifecycle_catalog_destroy(
     ZeroMemory(catalog, sizeof(*catalog));
 }
 
+#ifdef COMTRACE_PROCESS_LIFECYCLE_TESTING
+static int fail_next_allocation;
+
+void comtrace_process_lifecycle_test_fail_next_allocation(void)
+{
+    fail_next_allocation = 1;
+}
+#endif
+
+static void *process_lifecycle_realloc(void *memory, size_t size)
+{
+#ifdef COMTRACE_PROCESS_LIFECYCLE_TESTING
+    if (fail_next_allocation) {
+        fail_next_allocation = 0;
+        return NULL;
+    }
+#endif
+    return realloc(memory, size);
+}
+
 static COMTRACE_PROCESS_LIFECYCLE_STATUS ensure_capacity(
     COMTRACE_PROCESS_LIFECYCLE_CATALOG *catalog
 )
@@ -141,7 +161,7 @@ static COMTRACE_PROCESS_LIFECYCLE_STATUS ensure_capacity(
         return COMTRACE_PROCESS_LIFECYCLE_OVERFLOW;
     }
 
-    items = (COMTRACE_PROCESS_LIFETIME *)realloc(
+    items = (COMTRACE_PROCESS_LIFETIME *)process_lifecycle_realloc(
         catalog->items,
         capacity * sizeof(*items)
     );
@@ -254,6 +274,15 @@ static int has_duplicate_start(
     return 0;
 }
 
+static COMTRACE_PROCESS_LIFECYCLE_STATUS can_count_event(
+    const ULONGLONG *count
+)
+{
+    return *count == ULLONG_MAX
+        ? COMTRACE_PROCESS_LIFECYCLE_OVERFLOW
+        : COMTRACE_PROCESS_LIFECYCLE_SUCCESS;
+}
+
 static COMTRACE_PROCESS_LIFECYCLE_STATUS count_event(
     ULONGLONG *count
 )
@@ -284,15 +313,19 @@ COMTRACE_PROCESS_LIFECYCLE_STATUS comtrace_process_lifecycle_catalog_add(
     case COMTRACE_PROCESS_EVENT_START:
     case COMTRACE_PROCESS_EVENT_DC_START:
         rundown = process_event->type == COMTRACE_PROCESS_EVENT_DC_START;
-        status = count_event(
-            rundown ? &catalog->dc_start_events : &catalog->start_events
-        );
-        if (status != COMTRACE_PROCESS_LIFECYCLE_SUCCESS) {
-            return status;
-        }
+        {
+            ULONGLONG *event_count = rundown
+                ? &catalog->dc_start_events
+                : &catalog->start_events;
 
-        if (has_duplicate_start(catalog, process_event, rundown)) {
-            return COMTRACE_PROCESS_LIFECYCLE_SUCCESS;
+            status = can_count_event(event_count);
+            if (status != COMTRACE_PROCESS_LIFECYCLE_SUCCESS) {
+                return status;
+            }
+
+            if (has_duplicate_start(catalog, process_event, rundown)) {
+                return count_event(event_count);
+            }
         }
 
         status = append_lifetime(
@@ -312,10 +345,12 @@ COMTRACE_PROCESS_LIFECYCLE_STATUS comtrace_process_lifecycle_catalog_add(
                 process_event->parent_process_id;
             lifetime->has_parent_process_id = TRUE;
         }
-        return COMTRACE_PROCESS_LIFECYCLE_SUCCESS;
+        return count_event(rundown
+            ? &catalog->dc_start_events
+            : &catalog->start_events);
 
     case COMTRACE_PROCESS_EVENT_END:
-        status = count_event(&catalog->end_events);
+        status = can_count_event(&catalog->end_events);
         if (status != COMTRACE_PROCESS_LIFECYCLE_SUCCESS) {
             return status;
         }
@@ -325,7 +360,7 @@ COMTRACE_PROCESS_LIFECYCLE_STATUS comtrace_process_lifecycle_catalog_add(
             if (lifetime->process_id == process_event->process_id &&
                 lifetime->has_end_timestamp &&
                 lifetime->end_timestamp == process_event->timestamp) {
-                return COMTRACE_PROCESS_LIFECYCLE_SUCCESS;
+                return count_event(&catalog->end_events);
             }
         }
 
@@ -348,10 +383,10 @@ COMTRACE_PROCESS_LIFECYCLE_STATUS comtrace_process_lifecycle_catalog_add(
 
         lifetime->end_timestamp = process_event->timestamp;
         lifetime->has_end_timestamp = TRUE;
-        return COMTRACE_PROCESS_LIFECYCLE_SUCCESS;
+        return count_event(&catalog->end_events);
 
     case COMTRACE_PROCESS_EVENT_DC_END:
-        status = count_event(&catalog->dc_end_events);
+        status = can_count_event(&catalog->dc_end_events);
         if (status != COMTRACE_PROCESS_LIFECYCLE_SUCCESS) {
             return status;
         }
@@ -375,7 +410,7 @@ COMTRACE_PROCESS_LIFECYCLE_STATUS comtrace_process_lifecycle_catalog_add(
 
         lifetime->trace_end_timestamp = process_event->timestamp;
         lifetime->has_trace_end_timestamp = TRUE;
-        return COMTRACE_PROCESS_LIFECYCLE_SUCCESS;
+        return count_event(&catalog->dc_end_events);
 
     case COMTRACE_PROCESS_EVENT_DEFUNCT:
         return count_event(&catalog->defunct_events);
@@ -394,6 +429,7 @@ BOOL comtrace_process_lifecycle_resolve_generation(
 )
 {
     ULONGLONG match_generation = 0ULL;
+    ULONGLONG latest_generation = 0ULL;
     size_t index;
     size_t match_count = 0U;
 
@@ -407,8 +443,15 @@ BOOL comtrace_process_lifecycle_resolve_generation(
 
         if (lifetime->process_id != process_id ||
             !lifetime->has_first_seen_timestamp ||
-            lifetime->first_seen_timestamp > timestamp ||
-            (lifetime->has_end_timestamp &&
+            lifetime->first_seen_timestamp > timestamp) {
+            continue;
+        }
+
+        if (lifetime->generation > latest_generation) {
+            latest_generation = lifetime->generation;
+        }
+
+        if ((lifetime->has_end_timestamp &&
              lifetime->end_timestamp < timestamp) ||
             (lifetime->has_trace_end_timestamp &&
              lifetime->trace_end_timestamp < timestamp)) {
@@ -422,7 +465,7 @@ BOOL comtrace_process_lifecycle_resolve_generation(
         }
     }
 
-    if (match_count != 1U) {
+    if (match_count != 1U || match_generation != latest_generation) {
         return FALSE;
     }
 
