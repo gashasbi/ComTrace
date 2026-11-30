@@ -1638,6 +1638,79 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_event(
 }
 
 
+static int add_graph_reservation_count(size_t *count, size_t amount)
+{
+    if (amount > (size_t)-1 - *count) {
+        return 0;
+    }
+    *count += amount;
+    return 1;
+}
+
+static COMTRACE_GRAPH_STATUS reserve_lifetime_record_capacity(
+    COMTRACE_RELATIONSHIP_GRAPH *graph,
+    const COMTRACE_LIFETIME_RECORD *record
+)
+{
+    size_t additional_nodes = 2U;
+    size_t additional_edges = 1U;
+    size_t position;
+
+    if (record->has_class_id &&
+        (!add_graph_reservation_count(&additional_nodes, 1U) ||
+         !add_graph_reservation_count(&additional_edges, 1U))) {
+        return COMTRACE_GRAPH_ALLOCATION_FAILED;
+    }
+    if (record->interface_id_count != 0U) {
+        if (!add_graph_reservation_count(&additional_nodes, record->interface_id_count) ||
+            !add_graph_reservation_count(&additional_edges, record->interface_id_count)) {
+            return COMTRACE_GRAPH_ALLOCATION_FAILED;
+        }
+    } else if (record->has_interface_id &&
+        (!add_graph_reservation_count(&additional_nodes, 1U) ||
+         !add_graph_reservation_count(&additional_edges, 1U))) {
+        return COMTRACE_GRAPH_ALLOCATION_FAILED;
+    }
+    for (position = 0U; position < record->activity_id_count; ++position) {
+        const COMTRACE_LIFETIME_ACTIVITY_ID *activity = &record->activity_ids[position];
+        if (activity->has_activity_id &&
+            (!add_graph_reservation_count(&additional_nodes, 1U) ||
+             !add_graph_reservation_count(&additional_edges, 1U))) {
+            return COMTRACE_GRAPH_ALLOCATION_FAILED;
+        }
+        if (activity->has_related_activity_id) {
+            if (!add_graph_reservation_count(&additional_nodes, 1U)) {
+                return COMTRACE_GRAPH_ALLOCATION_FAILED;
+            }
+            if (activity->has_activity_id &&
+                memcmp(&activity->activity_id, &activity->related_activity_id, sizeof(GUID)) != 0 &&
+                !add_graph_reservation_count(&additional_edges, 1U)) {
+                return COMTRACE_GRAPH_ALLOCATION_FAILED;
+            }
+        }
+    }
+    for (position = 0U; position < record->native_identity_count; ++position) {
+        const COMTRACE_LIFETIME_NATIVE_IDENTITY *identity = &record->native_identities[position];
+        if (!add_graph_reservation_count(&additional_nodes, 1U) ||
+            !add_graph_reservation_count(&additional_edges, 1U)) {
+            return COMTRACE_GRAPH_ALLOCATION_FAILED;
+        }
+        if (identity->has_native_ipid) {
+            if (!add_graph_reservation_count(&additional_nodes, 1U) ||
+                !add_graph_reservation_count(&additional_edges, 1U)) {
+                return COMTRACE_GRAPH_ALLOCATION_FAILED;
+            }
+            if (identity->has_interface_id &&
+                (!add_graph_reservation_count(&additional_nodes, 1U) ||
+                 !add_graph_reservation_count(&additional_edges, 1U))) {
+                return COMTRACE_GRAPH_ALLOCATION_FAILED;
+            }
+        }
+    }
+    return comtrace_relationship_graph_reserve(
+        graph, additional_nodes, additional_edges, additional_nodes);
+}
+
 COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_lifetime_record(
     COMTRACE_RELATIONSHIP_GRAPH *graph,
     const COMTRACE_LIFETIME_RECORD *record
@@ -1659,6 +1732,11 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_lifetime_record(
         (record->native_identity_count != 0U && record->native_identities == NULL) ||
         (record->activity_id_count != 0U && record->activity_ids == NULL)) {
         return COMTRACE_GRAPH_INVALID_ARGUMENT;
+    }
+
+    status = reserve_lifetime_record_capacity(graph, record);
+    if (status != COMTRACE_GRAPH_SUCCESS) {
+        return status;
     }
 
     status = add_process_with_generation(
