@@ -151,6 +151,63 @@ static int test_ole_operation(void)
     return 1;
 }
 
+static int test_ole_operation_without_terminator(void)
+{
+    COMTRACE_RELATIONSHIP_GRAPH graph;
+    COMTRACE_OLE_TIMELINE timeline;
+    size_t index;
+    int found = 0;
+
+    comtrace_relationship_graph_init(&graph);
+    ZeroMemory(&timeline, sizeof(timeline));
+    timeline.records = (COMTRACE_OLE_TIMELINE_RECORD *)calloc(
+        1U,
+        sizeof(*timeline.records)
+    );
+    if (timeline.records == NULL) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    timeline.record_count = 1U;
+    timeline.records[0].process_id = 505U;
+    timeline.records[0].has_start = TRUE;
+    for (index = 0U; index < _countof(timeline.records[0].operation); ++index) {
+        timeline.records[0].operation[index] = L'X';
+    }
+
+    if (comtrace_relationship_graph_add_ole_timeline(&graph, &timeline, NULL) !=
+        COMTRACE_GRAPH_SUCCESS) {
+        free(timeline.records);
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    for (index = 0U; index < graph.node_count; ++index) {
+        const COMTRACE_GRAPH_NODE *node = &graph.nodes[index];
+        if (node->type == COMTRACE_GRAPH_NODE_OLE_OPERATION) {
+            size_t expected_length = _countof(timeline.records[0].operation);
+            size_t label_capacity = _countof(node->label);
+            if (expected_length >= label_capacity) {
+                expected_length = label_capacity - 1U;
+            }
+            if (wcslen(node->label) != expected_length ||
+                node->label[expected_length] != L'\0' ||
+                node->label[0] != L'X') {
+                free(timeline.records);
+                comtrace_relationship_graph_destroy(&graph);
+                return 0;
+            }
+            found = 1;
+            break;
+        }
+    }
+
+    free(timeline.records);
+    comtrace_relationship_graph_destroy(&graph);
+    return found;
+}
+
 static int test_ole_related_activity(void)
 {
     COMTRACE_RELATIONSHIP_GRAPH graph;
@@ -763,6 +820,17 @@ static int test_protocol_node_identity_and_validation(void)
         return 0;
     }
 
+    if (comtrace_relationship_graph_add_protocol_edge(
+            &graph,
+            (COMTRACE_GRAPH_EDGE_TYPE)999,
+            first,
+            first
+        ) != COMTRACE_GRAPH_INVALID_ARGUMENT ||
+        graph.edge_count != 0U) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
     if (comtrace_relationship_graph_add_protocol_node(
             &graph, COMTRACE_GRAPH_NODE_DDE_CONVERSATION, 100U, 1U,
             NULL, 55ULL, 7ULL, TRUE, &first
@@ -920,8 +988,178 @@ static int test_graph_indexes_rebuild_after_growth(void)
     return 1;
 }
 
+
+static int test_protocol_mutations_are_atomic_on_reserve_failure(void)
+{
+    COMTRACE_RELATIONSHIP_GRAPH graph;
+    COMTRACE_RPC_TIMELINE rpc;
+    COMTRACE_RPC_TIMELINE_RECORD rpc_record;
+    COMTRACE_DDE_TIMELINE dde;
+    COMTRACE_DDE_TIMELINE_RECORD dde_record;
+    COMTRACE_OLE_TIMELINE ole;
+    COMTRACE_OLE_TIMELINE_RECORD ole_record;
+    size_t sentinel_index;
+    size_t rpc_index;
+    size_t call_index;
+    size_t operation_index;
+    size_t object_index;
+    GUID activity_id;
+
+    ZeroMemory(&rpc, sizeof(rpc));
+    ZeroMemory(&rpc_record, sizeof(rpc_record));
+    ZeroMemory(&dde, sizeof(dde));
+    ZeroMemory(&dde_record, sizeof(dde_record));
+    ZeroMemory(&ole, sizeof(ole));
+    ZeroMemory(&ole_record, sizeof(ole_record));
+    ZeroMemory(&activity_id, sizeof(activity_id));
+    activity_id.Data1 = 100U;
+
+    comtrace_relationship_graph_init(&graph);
+    if (comtrace_relationship_graph_add_protocol_node(
+            &graph, COMTRACE_GRAPH_NODE_PROCESS, 900U, 0U,
+            NULL, 0ULL, 0ULL, FALSE, &sentinel_index
+        ) != COMTRACE_GRAPH_SUCCESS) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+    graph.nodes[sentinel_index].label[0] = L'S';
+    graph.nodes[sentinel_index].label[1] = L'\0';
+    rpc_record.process_id = 100U;
+    rpc_record.thread_id = 101U;
+    rpc_record.has_start = TRUE;
+    rpc.records = &rpc_record;
+    rpc.record_count = 1U;
+    comtrace_relationship_graph_test_fail_next_reserve();
+    if (comtrace_relationship_graph_add_rpc_timeline(&graph, &rpc, NULL) !=
+            COMTRACE_GRAPH_ALLOCATION_FAILED ||
+        graph.node_count != 1U || graph.edge_count != 0U ||
+        graph.nodes[sentinel_index].label[0] != L'S') {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+    comtrace_relationship_graph_destroy(&graph);
+
+    comtrace_relationship_graph_init(&graph);
+    if (comtrace_relationship_graph_add_protocol_node(
+            &graph, COMTRACE_GRAPH_NODE_PROCESS, 900U, 0U,
+            NULL, 0ULL, 0ULL, FALSE, &sentinel_index
+        ) != COMTRACE_GRAPH_SUCCESS) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+    graph.nodes[sentinel_index].label[0] = L'S';
+    graph.nodes[sentinel_index].label[1] = L'\0';
+    dde_record.process_id = 200U;
+    dde_record.thread_id = 201U;
+    dde_record.transaction_instance_id = 202ULL;
+    dde.records = &dde_record;
+    dde.record_count = 1U;
+    comtrace_relationship_graph_test_fail_next_reserve();
+    if (comtrace_relationship_graph_add_dde_timeline(&graph, &dde, NULL) !=
+            COMTRACE_GRAPH_ALLOCATION_FAILED ||
+        graph.node_count != 1U || graph.edge_count != 0U ||
+        graph.nodes[sentinel_index].label[0] != L'S') {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+    comtrace_relationship_graph_destroy(&graph);
+
+    comtrace_relationship_graph_init(&graph);
+    if (comtrace_relationship_graph_add_protocol_node(
+            &graph, COMTRACE_GRAPH_NODE_PROCESS, 900U, 0U,
+            NULL, 0ULL, 0ULL, FALSE, &sentinel_index
+        ) != COMTRACE_GRAPH_SUCCESS) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+    graph.nodes[sentinel_index].label[0] = L'S';
+    graph.nodes[sentinel_index].label[1] = L'\0';
+    ole_record.process_id = 300U;
+    ole_record.thread_id = 301U;
+    ole_record.has_start = TRUE;
+    ole_record.has_activity_id = TRUE;
+    ole_record.activity_id = activity_id;
+    ole.records = &ole_record;
+    ole.record_count = 1U;
+    comtrace_relationship_graph_test_fail_next_reserve();
+    if (comtrace_relationship_graph_add_ole_timeline(&graph, &ole, NULL) !=
+            COMTRACE_GRAPH_ALLOCATION_FAILED ||
+        graph.node_count != 1U || graph.edge_count != 0U ||
+        graph.nodes[sentinel_index].label[0] != L'S') {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+    comtrace_relationship_graph_destroy(&graph);
+
+    comtrace_relationship_graph_init(&graph);
+    if (comtrace_relationship_graph_add_protocol_node(
+            &graph, COMTRACE_GRAPH_NODE_RPC_CALL, 400U, 0U,
+            NULL, 1ULL, 0ULL, FALSE, &rpc_index
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_add_protocol_node(
+            &graph, COMTRACE_GRAPH_NODE_CALL, 0U, 0U,
+            NULL, 2ULL, 0ULL, FALSE, &call_index
+        ) != COMTRACE_GRAPH_SUCCESS) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+    graph.nodes[rpc_index].guid = activity_id;
+    graph.nodes[rpc_index].has_guid = TRUE;
+    graph.nodes[rpc_index].related_guid.Data1 = 101U;
+    graph.nodes[rpc_index].has_related_guid = TRUE;
+    graph.nodes[call_index].guid = activity_id;
+    graph.nodes[call_index].has_guid = TRUE;
+    graph.nodes[call_index].related_guid.Data1 = 101U;
+    graph.nodes[call_index].has_related_guid = TRUE;
+    comtrace_relationship_graph_test_fail_next_reserve();
+    if (comtrace_relationship_graph_link_rpc_com_calls(&graph) !=
+            COMTRACE_GRAPH_ALLOCATION_FAILED ||
+        graph.edge_count != 0U) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+    comtrace_relationship_graph_destroy(&graph);
+
+    comtrace_relationship_graph_init(&graph);
+    if (comtrace_relationship_graph_add_protocol_node(
+            &graph, COMTRACE_GRAPH_NODE_OLE_OPERATION, 500U, 0U,
+            &activity_id, 1ULL, 0ULL, FALSE, &operation_index
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_add_protocol_node(
+            &graph, COMTRACE_GRAPH_NODE_CALL, 0U, 0U,
+            NULL, 2ULL, 0ULL, FALSE, &call_index
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_add_protocol_node(
+            &graph, COMTRACE_GRAPH_NODE_COM_OBJECT, 500U, 0U,
+            NULL, 3ULL, 0ULL, FALSE, &object_index
+        ) != COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_add_protocol_edge(
+            &graph, COMTRACE_GRAPH_EDGE_CALL_USES_OBJECT,
+            call_index, object_index
+        ) != COMTRACE_GRAPH_SUCCESS) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+    graph.nodes[call_index].guid = activity_id;
+    graph.nodes[call_index].has_guid = TRUE;
+    graph.nodes[object_index].has_data_object_iid = TRUE;
+    comtrace_relationship_graph_test_fail_next_reserve();
+    if (comtrace_relationship_graph_link_ole_data_objects(&graph) !=
+            COMTRACE_GRAPH_ALLOCATION_FAILED ||
+        graph.edge_count != 1U) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+    comtrace_relationship_graph_destroy(&graph);
+    return 1;
+}
+
 int main(void)
 {
+    if (!test_protocol_mutations_are_atomic_on_reserve_failure()) {
+        fwprintf(stderr, L"Protocol graph allocation failure atomicity test failed.");
+        return 1;
+    }
     if (!test_graph_indexes_rebuild_after_growth()) {
         fwprintf(stderr, L"Relationship graph index growth test failed.\n");
         return 1;
@@ -944,6 +1182,10 @@ int main(void)
     }
     if (!test_ole_operation()) {
         fwprintf(stderr, L"OLE relationship graph test failed.\n");
+        return 1;
+    }
+    if (!test_ole_operation_without_terminator()) {
+        fwprintf(stderr, L"OLE operation bounded label test failed.\n");
         return 1;
     }
     if (!test_ole_related_activity()) {

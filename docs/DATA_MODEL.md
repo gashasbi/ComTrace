@@ -1,0 +1,153 @@
+# ComTrace Analysis Data Model
+
+## Status and scope
+
+This document specifies the first version of a shared, exchange-oriented analysis model. The machine-readable JSON Schema is [comtrace.analysis.v1.schema.json](../schemas/comtrace.analysis.v1.schema.json). It is a schema contract and migration target; existing subsystem structures remain authoritative until an adapter is implemented and tested. This work does not change CTRA v1/v2 or imply that every entity type is already populated.
+
+The model is intended to represent observations and their provenance, not to replace raw ETL/CTRA evidence or make uncertain correlations appear certain.
+
+## Document envelope
+
+Every serialized model document has:
+
+| Field | Meaning |
+|---|---|
+| `schema_id` | Stable identifier: `comtrace.analysis` |
+| `schema_version` | Integer major version; initial version is `1` |
+| `document_id` | Identifier for this analysis result |
+| `created_at` | Document creation time in an explicitly declared time representation |
+| `sources` | Input-source records |
+| `entities` | Typed entities |
+| `relationships` | Typed links between entities |
+| `evidence` | Source-backed observations supporting entities or relationships |
+| `extensions` | Optional namespaced extension data |
+
+A document must declare its schema version. A consumer must reject an unsupported major version rather than guessing at field meanings.
+
+## Sources and source references
+
+A source record identifies an input artifact or observation stream:
+
+- `source_id`: unique within the document.
+- `kind`: `etl`, `ctra`, `pe`, `registry`, `runtime_instrumentation`, or `other`.
+- `locator`: path, URI, or caller-defined locator; it is descriptive and is not an identity key.
+- `content_hash`: optional digest and algorithm identifier.
+- `architecture`: optional machine type such as x86, x64, or ARM64.
+- `metadata`: optional source-specific metadata.
+
+Every evidence item contains one or more source references. A source reference identifies the exact observation location when available:
+
+- `source_id` (required).
+- `record_index` (optional; for ETL/CTRA records).
+- `byte_offset` and `byte_length` (optional; for binary evidence).
+- `provider_id`, `event_id`, and `event_version` (optional ETW coordinates).
+- `field_path` (optional decoded field name).
+- `timestamp` (optional typed timestamp).
+- `raw_value` (optional bounded representation of the observed value).
+
+A missing coordinate remains missing. Consumers must not synthesize record numbers, timestamps, or field values.
+
+## Timestamps and process generations
+
+A timestamp is a value plus its clock domain, not just an integer. Version 1 supports a numeric value and a declared domain such as `etw_qpc`, `system_time`, `file_time`, or `unknown`. A conversion to wall-clock time must preserve the original value and the conversion metadata.
+
+A process identity is the pair `process_id` and `process_generation` when generation is known. PID alone is not a stable process identity because PIDs are reused. Generation is trace-local and must carry an explicit known/unknown state. Do not assign a generation when the process lifecycle evidence cannot resolve one.
+
+Thread identity is scoped to its process identity. Activity identifiers and COM/RPC identifiers remain separate typed namespaces; equal numeric values from different namespaces are not interchangeable.
+
+## Entity types
+
+Version 1 defines these entity families:
+
+| Family | Identity attributes |
+|---|---|
+| `process` | PID and optional process generation |
+| `thread` | TID and owning process identity |
+| `activity` | Activity GUID and optional related Activity GUID |
+| `call` | Trace-local COM call identifier plus available process/thread, activity, and interface identifiers |
+| `com_object` | Process identity plus OID or a trace-local instrumentation object ID |
+| `clsid`, `iid`, `ipid` | GUID in its explicit COM identifier namespace |
+| `rpc_call` | Source reference plus process/thread and available activity/call identifiers |
+| `rpc_interface` | Interface UUID and optional version |
+| `dde_conversation`, `dde_transaction`, `dde_callback` | Existing DDE instance/conversation/transaction identifiers with process generation where known |
+| `ole_operation` | Source reference plus process/thread, operation kind, and activity identifiers |
+| `binary_module` | Source reference, image identity, architecture, and image range when known |
+| `registry_activation` | Registry source reference and the observed activation/registration values |
+
+An entity may contain multiple identity attributes and explicit `has_*`/presence semantics. An absent field is unknown, not zero, empty GUID, or a wildcard. Identity keys must include their namespace and scope.
+
+## Relationships
+
+A relationship contains:
+
+- `relationship_id`
+- `source_entity_id`
+- `target_entity_id`
+- `type`
+- `state`: `observed`, `inferred`, `candidate`, or `ambiguous`
+- `confidence`: `high`, `medium`, `low`, or `unknown`
+- `evidence_ids`
+- optional typed attributes
+
+Version 1 relationship types cover the current graph edges: process-owns-thread, process-calls-process, thread-initiates-call, call-targets-thread, thread-has-activity, activity-related-to, call-has-activity, process-owns-object, process-owns-lifetime-object, lifetime-object-has-CLSID, lifetime-object-exposes-IID, lifetime-object-has-activity, call-uses-object, object-has-CLSID, object-has-IPID, IPID-supports-IID, lifetime-object-maps-to-native-object, process-owns-RPC-call, thread-initiates-RPC-call, RPC-call-has-activity, RPC-call-uses-interface, RPC-call-correlates-with-RPC-call, process-completes-RPC-call, thread-completes-RPC-call, process-owns-DDE-conversation, process-owns-DDE-transaction, thread-initiates-DDE-transaction, DDE-transaction-in-conversation, DDE-transaction-has-correlation, DDE-transaction-exchanges-with, DDE-conversation-correlates-with, process-owns-OLE-operation, thread-initiates-OLE-operation, OLE-operation-has-activity, object-exposes-IID, OLE-operation-uses-data-object, RPC-call-correlates-with-COM-call, process-observes-OLE-operation, thread-completes-OLE-operation, process-owns-DDE-callback, thread-receives-DDE-callback, and DDE-callback-has-correlation. The `other` value is reserved for relationships not yet represented by a current core edge type.
+
+A relationship is not automatically causal. Temporal proximity alone is not sufficient evidence for a confirmed relationship. Missing identifiers remain unlinked. Multiple plausible matches must be represented as candidates/ambiguity rather than collapsed to one edge.
+
+## Evidence and provenance
+
+An evidence record contains:
+
+- `evidence_id`
+- `kind`: raw observation, decoded field, instrumentation observation, static metadata, or correlation result
+- one or more source references
+- optional `observed_value`
+- optional `decoder` name/version
+- optional `notes`
+
+Evidence is immutable once published in an analysis document. Derived relationships point to evidence records; they do not replace the original source references. A derived result should record the rule/algorithm identifier and version when available.
+
+Confidence describes support for a conclusion; it is not a substitute for evidence. `unknown` is valid and preferable to fabricated precision.
+
+## Referential integrity
+
+A conforming document must also satisfy these cross-record rules, which JSON Schema cannot express by itself:
+
+- `source_id`, `entity_id`, `relationship_id`, and `evidence_id` values are unique within their respective collections.
+- Every evidence source reference resolves to exactly one source.
+- Every entity evidence reference resolves to an evidence record.
+- Every relationship endpoint resolves to an entity, and every relationship evidence reference resolves to an evidence record.
+- A consumer must preserve unknown optional attributes and extension values when round-tripping a document.
+- Duplicate observations may refer to the same source location; they must not be silently collapsed if doing so would discard distinct decoder or correlation provenance.
+
+## Versioning and compatibility
+
+- The initial schema version is major version 1.
+- Adding optional fields or new namespaced extension values is backward-compatible when existing meanings do not change.
+- Changing the meaning, type, identity scope, or requiredness of a field requires a new major version.
+- Unknown extension namespaces may be ignored by consumers, but unknown core entity or relationship types must be preserved as opaque values when round-tripping is supported.
+- JSON is the initial interchange representation. The schema is independent of storage; SQLite may later index the same entities and evidence without changing their semantics.
+- CTRA remains an event-evidence archive. Analysis documents are separate outputs until a future CTRA version is explicitly designed and reviewed.
+
+## Mapping from current ComTrace structures
+
+| Current structure | Model representation | Migration rule |
+|---|---|---|
+| `EVENT_RECORD` / `COMTRACE_OWNED_EVENT_RECORD` | Source reference and raw event evidence | Preserve provider, descriptor, process/thread, timestamp, activity, extended data, and user payload coordinates. |
+| `COMTRACE_COM_OBJECT_IDENTITY` | COM object and identifier entities plus decoded-field evidence | Keep each `has_*` flag; do not infer missing CLSID/IID/IPID/OID. |
+| `COMTRACE_PROCESS_LIFECYCLE_CATALOG` | Process entities with trace-local generations | Retain unresolved generation as unknown. |
+| COM/RPC/OLE/DDE timeline records | Operation/call/conversation entities and candidate/observed relationships | Preserve match type, unmatched state, invalid duration order, and ambiguity flags. |
+| `COMTRACE_LIFETIME_RECORD` | Instrumented COM object entity plus lifecycle evidence | Preserve instrumentation namespace, object instance ID, process generation, interface/native identity arrays, and counters. |
+| `COMTRACE_RELATIONSHIP_GRAPH` | Entity and relationship records | Preserve node identity keys, edge types, and evidence-backed links; do not infer causality from graph adjacency. |
+| `COMTRACE_TRACE_COMPARISON` | Comparison result referencing two source documents | Keep comparison summaries separate from source observations. |
+| CTRA reader output | Source artifact plus event evidence | Preserve CTRA version and record index; do not rewrite existing archives to embed analysis. |
+
+## Incremental migration plan
+
+1. Implement schema validation and a small model library with ownership-safe entity, relationship, and evidence insertion.
+2. Add adapters first for process lifecycle and COM identity, with round-trip JSON fixtures and source-reference assertions.
+3. Add timeline adapters while preserving unmatched and ambiguous outcomes.
+4. Add graph export as a view over model entities/relationships; retain the current graph API until output equivalence tests pass.
+5. Add static PE/registry entities only when those parsers exist and can provide source references.
+6. Consider SQLite as an indexed persistence layer only after the schema and JSON exchange contract stabilize.
+
+No existing subsystem should be migrated by deleting its evidence or by changing CTRA v1/v2.

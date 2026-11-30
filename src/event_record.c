@@ -3,6 +3,79 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef COMTRACE_EVENT_RECORD_TESTING
+static LONG test_allocation_failure_call = -1;
+static LONG test_allocation_call_count;
+static LONG test_outstanding_allocations;
+
+void comtrace_event_record_test_fail_allocation_on_call(LONG call_index)
+{
+    test_allocation_failure_call = call_index;
+    test_allocation_call_count = 0;
+}
+
+LONG comtrace_event_record_test_outstanding_allocations(void)
+{
+    return test_outstanding_allocations;
+}
+
+static BOOL event_record_should_fail_allocation(void)
+{
+    LONG call_index = InterlockedIncrement(&test_allocation_call_count) - 1;
+    return call_index == test_allocation_failure_call;
+}
+#endif
+
+static void *event_record_allocate(size_t size)
+{
+#ifdef COMTRACE_EVENT_RECORD_TESTING
+    void *allocation;
+
+    if (event_record_should_fail_allocation()) {
+        return NULL;
+    }
+
+    allocation = malloc(size);
+    if (allocation != NULL) {
+        InterlockedIncrement(&test_outstanding_allocations);
+    }
+    return allocation;
+#else
+    return malloc(size);
+#endif
+}
+
+static void *event_record_allocate_zero(size_t count, size_t size)
+{
+#ifdef COMTRACE_EVENT_RECORD_TESTING
+    void *allocation;
+
+    if (event_record_should_fail_allocation()) {
+        return NULL;
+    }
+
+    allocation = calloc(count, size);
+    if (allocation != NULL) {
+        InterlockedIncrement(&test_outstanding_allocations);
+    }
+    return allocation;
+#else
+    return calloc(count, size);
+#endif
+}
+
+static void event_record_release(void *allocation)
+{
+    if (allocation == NULL) {
+        return;
+    }
+
+#ifdef COMTRACE_EVENT_RECORD_TESTING
+    InterlockedDecrement(&test_outstanding_allocations);
+#endif
+    free(allocation);
+}
+
 static void release_owned_record(COMTRACE_OWNED_EVENT_RECORD *record)
 {
     USHORT index;
@@ -14,14 +87,14 @@ static void release_owned_record(COMTRACE_OWNED_EVENT_RECORD *record)
     if (record->extended_data != NULL) {
         for (index = 0U; index < record->extended_data_count; ++index) {
             if (record->extended_data[index].DataPtr != 0ULL) {
-                free((void *)(ULONG_PTR)record->extended_data[index].DataPtr);
+                event_record_release((void *)(ULONG_PTR)record->extended_data[index].DataPtr);
             }
         }
     }
 
-    free(record->extended_data);
-    free(record->user_data);
-    free(record);
+    event_record_release(record->extended_data);
+    event_record_release(record->user_data);
+    event_record_release(record);
 }
 
 COMTRACE_EVENT_RECORD_STATUS comtrace_event_record_copy(
@@ -47,7 +120,7 @@ COMTRACE_EVENT_RECORD_STATUS comtrace_event_record_copy(
         return COMTRACE_EVENT_RECORD_INVALID_SOURCE;
     }
 
-    owned = (COMTRACE_OWNED_EVENT_RECORD *)calloc(1U, sizeof(*owned));
+    owned = (COMTRACE_OWNED_EVENT_RECORD *)event_record_allocate_zero(1U, sizeof(*owned));
 
     if (owned == NULL) {
         return COMTRACE_EVENT_RECORD_ALLOCATION_FAILED;
@@ -59,7 +132,7 @@ COMTRACE_EVENT_RECORD_STATUS comtrace_event_record_copy(
     owned->record.ExtendedData = NULL;
 
     if (source->UserDataLength != 0U) {
-        owned->user_data = (BYTE *)malloc((size_t)source->UserDataLength);
+        owned->user_data = (BYTE *)event_record_allocate((size_t)source->UserDataLength);
 
         if (owned->user_data == NULL) {
             release_owned_record(owned);
@@ -76,7 +149,7 @@ COMTRACE_EVENT_RECORD_STATUS comtrace_event_record_copy(
     }
 
     if (source->ExtendedDataCount != 0U) {
-        owned->extended_data = (EVENT_HEADER_EXTENDED_DATA_ITEM *)calloc(
+        owned->extended_data = (EVENT_HEADER_EXTENDED_DATA_ITEM *)event_record_allocate_zero(
             (size_t)source->ExtendedDataCount,
             sizeof(*owned->extended_data)
         );
@@ -107,7 +180,7 @@ COMTRACE_EVENT_RECORD_STATUS comtrace_event_record_copy(
                 return COMTRACE_EVENT_RECORD_INVALID_SOURCE;
             }
 
-            data_copy = (BYTE *)malloc(
+            data_copy = (BYTE *)event_record_allocate(
                 (size_t)source->ExtendedData[index].DataSize
             );
 

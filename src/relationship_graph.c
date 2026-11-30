@@ -185,6 +185,57 @@ static int is_valid_node_type(COMTRACE_GRAPH_NODE_TYPE type)
     }
 }
 
+static int is_valid_edge_type(COMTRACE_GRAPH_EDGE_TYPE type)
+{
+    switch (type) {
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_THREAD:
+    case COMTRACE_GRAPH_EDGE_PROCESS_CALLS_PROCESS:
+    case COMTRACE_GRAPH_EDGE_THREAD_INITIATES_CALL:
+    case COMTRACE_GRAPH_EDGE_CALL_TARGETS_THREAD:
+    case COMTRACE_GRAPH_EDGE_THREAD_HAS_ACTIVITY:
+    case COMTRACE_GRAPH_EDGE_ACTIVITY_RELATED_TO:
+    case COMTRACE_GRAPH_EDGE_CALL_HAS_ACTIVITY:
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_OBJECT:
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_LIFETIME_OBJECT:
+    case COMTRACE_GRAPH_EDGE_LIFETIME_OBJECT_HAS_CLSID:
+    case COMTRACE_GRAPH_EDGE_LIFETIME_OBJECT_EXPOSES_IID:
+    case COMTRACE_GRAPH_EDGE_LIFETIME_OBJECT_HAS_ACTIVITY:
+    case COMTRACE_GRAPH_EDGE_CALL_USES_OBJECT:
+    case COMTRACE_GRAPH_EDGE_OBJECT_HAS_CLSID:
+    case COMTRACE_GRAPH_EDGE_OBJECT_HAS_IPID:
+    case COMTRACE_GRAPH_EDGE_IPID_SUPPORTS_IID:
+    case COMTRACE_GRAPH_EDGE_LIFETIME_OBJECT_MAPS_TO_NATIVE_OBJECT:
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_RPC_CALL:
+    case COMTRACE_GRAPH_EDGE_THREAD_INITIATES_RPC_CALL:
+    case COMTRACE_GRAPH_EDGE_RPC_CALL_HAS_ACTIVITY:
+    case COMTRACE_GRAPH_EDGE_RPC_CALL_USES_INTERFACE:
+    case COMTRACE_GRAPH_EDGE_RPC_CALL_CORRELATES_WITH_RPC_CALL:
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_DDE_CONVERSATION:
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_DDE_TRANSACTION:
+    case COMTRACE_GRAPH_EDGE_THREAD_INITIATES_DDE_TRANSACTION:
+    case COMTRACE_GRAPH_EDGE_DDE_TRANSACTION_IN_CONVERSATION:
+    case COMTRACE_GRAPH_EDGE_DDE_TRANSACTION_HAS_CORRELATION:
+    case COMTRACE_GRAPH_EDGE_DDE_TRANSACTION_EXCHANGES_WITH:
+    case COMTRACE_GRAPH_EDGE_DDE_CONVERSATION_CORRELATES_WITH:
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_OLE_OPERATION:
+    case COMTRACE_GRAPH_EDGE_THREAD_INITIATES_OLE_OPERATION:
+    case COMTRACE_GRAPH_EDGE_OLE_OPERATION_HAS_ACTIVITY:
+    case COMTRACE_GRAPH_EDGE_OBJECT_EXPOSES_IID:
+    case COMTRACE_GRAPH_EDGE_OLE_OPERATION_USES_DATA_OBJECT:
+    case COMTRACE_GRAPH_EDGE_RPC_CALL_CORRELATES_WITH_COM_CALL:
+    case COMTRACE_GRAPH_EDGE_PROCESS_COMPLETES_RPC_CALL:
+    case COMTRACE_GRAPH_EDGE_THREAD_COMPLETES_RPC_CALL:
+    case COMTRACE_GRAPH_EDGE_PROCESS_OBSERVES_OLE_OPERATION:
+    case COMTRACE_GRAPH_EDGE_THREAD_COMPLETES_OLE_OPERATION:
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_DDE_CALLBACK:
+    case COMTRACE_GRAPH_EDGE_THREAD_RECEIVES_DDE_CALLBACK:
+    case COMTRACE_GRAPH_EDGE_DDE_CALLBACK_HAS_CORRELATION:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static int node_type_requires_guid(COMTRACE_GRAPH_NODE_TYPE type)
 {
     switch (type) {
@@ -527,6 +578,163 @@ static void insert_edge_index(COMTRACE_RELATIONSHIP_GRAPH *graph, size_t index)
     ++graph->edge_index_count;
 }
 
+static int reserve_node_array(COMTRACE_RELATIONSHIP_GRAPH *graph, size_t required)
+{
+    size_t capacity = graph->node_capacity;
+    COMTRACE_GRAPH_NODE *nodes;
+
+    if (required <= capacity) {
+        return 1;
+    }
+    if (capacity == 0U) {
+        capacity = 16U;
+    }
+    while (capacity < required) {
+        if (capacity > (size_t)-1 / 2U) {
+            capacity = required;
+            break;
+        }
+        capacity *= 2U;
+    }
+    if (capacity > (size_t)-1 / sizeof(*nodes)) {
+        return 0;
+    }
+    nodes = (COMTRACE_GRAPH_NODE *)realloc(graph->nodes, capacity * sizeof(*nodes));
+    if (nodes == NULL) {
+        return 0;
+    }
+    graph->nodes = nodes;
+    graph->node_capacity = capacity;
+    return 1;
+}
+
+static int reserve_edge_array(COMTRACE_RELATIONSHIP_GRAPH *graph, size_t required)
+{
+    size_t capacity = graph->edge_capacity;
+    COMTRACE_GRAPH_EDGE *edges;
+
+    if (required <= capacity) {
+        return 1;
+    }
+    if (capacity == 0U) {
+        capacity = 32U;
+    }
+    while (capacity < required) {
+        if (capacity > (size_t)-1 / 2U) {
+            capacity = required;
+            break;
+        }
+        capacity *= 2U;
+    }
+    if (capacity > (size_t)-1 / sizeof(*edges)) {
+        return 0;
+    }
+    edges = (COMTRACE_GRAPH_EDGE *)realloc(graph->edges, capacity * sizeof(*edges));
+    if (edges == NULL) {
+        return 0;
+    }
+    graph->edges = edges;
+    graph->edge_capacity = capacity;
+    return 1;
+}
+
+static int reserve_node_index_entries(COMTRACE_RELATIONSHIP_GRAPH *graph, size_t required)
+{
+    size_t capacity = graph->node_index_capacity;
+
+    if (required == 0U || (capacity != 0U && required < capacity / 2U)) {
+        return 1;
+    }
+    if (capacity == 0U) {
+        capacity = 32U;
+    }
+    while (required >= capacity / 2U) {
+        if (capacity > (size_t)-1 / 2U) {
+            return 0;
+        }
+        capacity *= 2U;
+    }
+    return rebuild_node_index(graph, capacity);
+}
+
+static int reserve_edge_index_entries(COMTRACE_RELATIONSHIP_GRAPH *graph, size_t required)
+{
+    size_t capacity = graph->edge_index_capacity;
+
+    if (required == 0U || (capacity != 0U && required < capacity / 2U)) {
+        return 1;
+    }
+    if (capacity == 0U) {
+        capacity = 32U;
+    }
+    while (required >= capacity / 2U) {
+        if (capacity > (size_t)-1 / 2U) {
+            return 0;
+        }
+        capacity *= 2U;
+    }
+    return rebuild_edge_index(graph, capacity);
+}
+
+#ifdef COMTRACE_RELATIONSHIP_GRAPH_TESTING
+static int fail_next_reserve;
+
+void comtrace_relationship_graph_test_fail_next_reserve(void)
+{
+    fail_next_reserve = 1;
+}
+#endif
+
+COMTRACE_GRAPH_STATUS comtrace_relationship_graph_reserve(
+    COMTRACE_RELATIONSHIP_GRAPH *graph,
+    size_t additional_nodes,
+    size_t additional_edges,
+    size_t additional_indexed_nodes
+)
+{
+    size_t required_nodes;
+    size_t required_edges;
+    size_t required_node_indexes;
+    size_t required_edge_indexes;
+
+    if (graph == NULL || graph->node_count > graph->node_capacity ||
+        graph->edge_count > graph->edge_capacity ||
+        (graph->node_capacity != 0U && graph->nodes == NULL) ||
+        (graph->edge_capacity != 0U && graph->edges == NULL) ||
+        graph->node_index_count > graph->node_count ||
+        graph->edge_index_count > graph->edge_count ||
+        (graph->node_index_count != 0U && graph->node_index_capacity == 0U) ||
+        (graph->edge_index_count != 0U && graph->edge_index_capacity == 0U) ||
+        (graph->node_index_capacity != 0U && graph->node_index_slots == NULL) ||
+        (graph->edge_index_capacity != 0U && graph->edge_index_slots == NULL)) {
+        return COMTRACE_GRAPH_INVALID_ARGUMENT;
+    }
+#ifdef COMTRACE_RELATIONSHIP_GRAPH_TESTING
+    if (fail_next_reserve) {
+        fail_next_reserve = 0;
+        return COMTRACE_GRAPH_ALLOCATION_FAILED;
+    }
+#endif
+    if (additional_nodes > (size_t)-1 - graph->node_count ||
+        additional_edges > (size_t)-1 - graph->edge_count ||
+        additional_indexed_nodes > (size_t)-1 - graph->node_index_count ||
+        additional_edges > (size_t)-1 - graph->edge_index_count) {
+        return COMTRACE_GRAPH_ALLOCATION_FAILED;
+    }
+    required_nodes = graph->node_count + additional_nodes;
+    required_edges = graph->edge_count + additional_edges;
+    required_node_indexes = graph->node_index_count + additional_indexed_nodes;
+    required_edge_indexes = graph->edge_index_count + additional_edges;
+
+    if (!reserve_node_array(graph, required_nodes) ||
+        !reserve_edge_array(graph, required_edges) ||
+        !reserve_node_index_entries(graph, required_node_indexes) ||
+        !reserve_edge_index_entries(graph, required_edge_indexes)) {
+        return COMTRACE_GRAPH_ALLOCATION_FAILED;
+    }
+    return COMTRACE_GRAPH_SUCCESS;
+}
+
 static COMTRACE_GRAPH_STATUS add_node_with_generation(
     COMTRACE_RELATIONSHIP_GRAPH *graph,
     COMTRACE_GRAPH_NODE_TYPE type,
@@ -624,7 +832,8 @@ static COMTRACE_GRAPH_STATUS add_edge(
     size_t current;
     COMTRACE_GRAPH_EDGE *edge;
 
-    if (source_index >= graph->node_count ||
+    if (!is_valid_edge_type(type) ||
+        source_index >= graph->node_count ||
         target_index >= graph->node_count) {
         return COMTRACE_GRAPH_INVALID_ARGUMENT;
     }
@@ -1025,6 +1234,13 @@ void comtrace_relationship_graph_destroy(COMTRACE_RELATIONSHIP_GRAPH *graph)
     ZeroMemory(graph, sizeof(*graph));
 }
 
+static COMTRACE_GRAPH_STATUS reserve_event_capacity(
+    COMTRACE_RELATIONSHIP_GRAPH *graph
+)
+{
+    return comtrace_relationship_graph_reserve(graph, 17U, 16U, 17U);
+}
+
 static COMTRACE_GRAPH_STATUS add_event_internal(
     COMTRACE_RELATIONSHIP_GRAPH *graph,
     const COMTRACE_COM_OBJECT_IDENTITY *identity,
@@ -1050,6 +1266,11 @@ static COMTRACE_GRAPH_STATUS add_event_internal(
 
     if (graph == NULL || identity == NULL) {
         return COMTRACE_GRAPH_INVALID_ARGUMENT;
+    }
+
+    status = reserve_event_capacity(graph);
+    if (status != COMTRACE_GRAPH_SUCCESS) {
+        return status;
     }
 
     resolve_identity_process_generation(
@@ -1429,6 +1650,79 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_event(
 }
 
 
+static int add_graph_reservation_count(size_t *count, size_t amount)
+{
+    if (amount > (size_t)-1 - *count) {
+        return 0;
+    }
+    *count += amount;
+    return 1;
+}
+
+static COMTRACE_GRAPH_STATUS reserve_lifetime_record_capacity(
+    COMTRACE_RELATIONSHIP_GRAPH *graph,
+    const COMTRACE_LIFETIME_RECORD *record
+)
+{
+    size_t additional_nodes = 2U;
+    size_t additional_edges = 1U;
+    size_t position;
+
+    if (record->has_class_id &&
+        (!add_graph_reservation_count(&additional_nodes, 1U) ||
+         !add_graph_reservation_count(&additional_edges, 1U))) {
+        return COMTRACE_GRAPH_ALLOCATION_FAILED;
+    }
+    if (record->interface_id_count != 0U) {
+        if (!add_graph_reservation_count(&additional_nodes, record->interface_id_count) ||
+            !add_graph_reservation_count(&additional_edges, record->interface_id_count)) {
+            return COMTRACE_GRAPH_ALLOCATION_FAILED;
+        }
+    } else if (record->has_interface_id &&
+        (!add_graph_reservation_count(&additional_nodes, 1U) ||
+         !add_graph_reservation_count(&additional_edges, 1U))) {
+        return COMTRACE_GRAPH_ALLOCATION_FAILED;
+    }
+    for (position = 0U; position < record->activity_id_count; ++position) {
+        const COMTRACE_LIFETIME_ACTIVITY_ID *activity = &record->activity_ids[position];
+        if (activity->has_activity_id &&
+            (!add_graph_reservation_count(&additional_nodes, 1U) ||
+             !add_graph_reservation_count(&additional_edges, 1U))) {
+            return COMTRACE_GRAPH_ALLOCATION_FAILED;
+        }
+        if (activity->has_related_activity_id) {
+            if (!add_graph_reservation_count(&additional_nodes, 1U)) {
+                return COMTRACE_GRAPH_ALLOCATION_FAILED;
+            }
+            if (activity->has_activity_id &&
+                memcmp(&activity->activity_id, &activity->related_activity_id, sizeof(GUID)) != 0 &&
+                !add_graph_reservation_count(&additional_edges, 1U)) {
+                return COMTRACE_GRAPH_ALLOCATION_FAILED;
+            }
+        }
+    }
+    for (position = 0U; position < record->native_identity_count; ++position) {
+        const COMTRACE_LIFETIME_NATIVE_IDENTITY *identity = &record->native_identities[position];
+        if (!add_graph_reservation_count(&additional_nodes, 1U) ||
+            !add_graph_reservation_count(&additional_edges, 1U)) {
+            return COMTRACE_GRAPH_ALLOCATION_FAILED;
+        }
+        if (identity->has_native_ipid) {
+            if (!add_graph_reservation_count(&additional_nodes, 1U) ||
+                !add_graph_reservation_count(&additional_edges, 1U)) {
+                return COMTRACE_GRAPH_ALLOCATION_FAILED;
+            }
+            if (identity->has_interface_id &&
+                (!add_graph_reservation_count(&additional_nodes, 1U) ||
+                 !add_graph_reservation_count(&additional_edges, 1U))) {
+                return COMTRACE_GRAPH_ALLOCATION_FAILED;
+            }
+        }
+    }
+    return comtrace_relationship_graph_reserve(
+        graph, additional_nodes, additional_edges, additional_nodes);
+}
+
 COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_lifetime_record(
     COMTRACE_RELATIONSHIP_GRAPH *graph,
     const COMTRACE_LIFETIME_RECORD *record
@@ -1445,8 +1739,16 @@ COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_lifetime_record(
     if (graph == NULL ||
         record == NULL ||
         record->process_id == 0U ||
-        record->object_instance_id == 0ULL) {
+        record->object_instance_id == 0ULL ||
+        (record->interface_id_count != 0U && record->interface_ids == NULL) ||
+        (record->native_identity_count != 0U && record->native_identities == NULL) ||
+        (record->activity_id_count != 0U && record->activity_ids == NULL)) {
         return COMTRACE_GRAPH_INVALID_ARGUMENT;
+    }
+
+    status = reserve_lifetime_record_capacity(graph, record);
+    if (status != COMTRACE_GRAPH_SUCCESS) {
+        return status;
     }
 
     status = add_process_with_generation(
