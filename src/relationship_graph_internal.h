@@ -3,6 +3,17 @@
 
 #include "relationship_graph.h"
 
+COMTRACE_GRAPH_STATUS comtrace_relationship_graph_reserve(
+    COMTRACE_RELATIONSHIP_GRAPH *graph,
+    size_t additional_nodes,
+    size_t additional_edges,
+    size_t additional_indexed_nodes
+);
+
+#ifdef COMTRACE_RELATIONSHIP_GRAPH_TESTING
+void comtrace_relationship_graph_test_fail_next_reserve(void);
+#endif
+
 COMTRACE_GRAPH_STATUS comtrace_relationship_graph_add_protocol_node(
     COMTRACE_RELATIONSHIP_GRAPH *graph,
     COMTRACE_GRAPH_NODE_TYPE type,

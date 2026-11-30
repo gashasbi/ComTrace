@@ -53,6 +53,8 @@ Unless a function explicitly documents otherwise, input pointers are borrowed an
 
 The current aggregate APIs are mutable, in-memory C structures. They do not promise internal synchronization. Callers must serialize mutation and destruction. A borrowed getter pointer must not be used concurrently with mutation or destruction.
 
+RPC, DDE, and OLE timeline ingestion and cross-layer graph-link operations are transactional. If one of these operations returns a failure status, the graph's logical nodes, edges, and existing node metadata remain unchanged.
+
 ## Compatibility policy
 
 These conventions are additive. Existing subsystem-specific enums, structures, and function signatures remain source-compatible. Any future common error object or allocator abstraction must be introduced through new APIs or a versioned public surface, not by silently changing existing layouts.

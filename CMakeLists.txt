@@ -234,6 +234,7 @@ if(BUILD_TESTING)
         src/etl_value.c
     )
     target_include_directories(ComTraceRelationshipGraphTests PRIVATE src)
+    target_compile_definitions(ComTraceRelationshipGraphTests PRIVATE COMTRACE_RELATIONSHIP_GRAPH_TESTING)
     target_link_libraries(ComTraceRelationshipGraphTests PRIVATE Tdh Advapi32)
 
     if(MSVC)
@@ -257,6 +258,7 @@ if(BUILD_TESTING)
         src/etl_value.c
     )
     target_include_directories(ComTraceProtocolGraphTests PRIVATE src)
+    target_compile_definitions(ComTraceProtocolGraphTests PRIVATE COMTRACE_RELATIONSHIP_GRAPH_TESTING)
     target_link_libraries(ComTraceProtocolGraphTests PRIVATE Tdh Advapi32)
     if(MSVC)
         target_compile_options(ComTraceProtocolGraphTests PRIVATE /W4 /WX /wd5105 /utf-8)
