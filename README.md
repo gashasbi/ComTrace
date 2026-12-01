@@ -79,4 +79,4 @@ ctest --preset windows-vs2022-x64-release --output-on-failure
 
 ## License
 
-See [LICENSE](LICENSE).
+MIT
