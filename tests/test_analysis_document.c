@@ -226,14 +226,13 @@ static int test_source_details(void)
 
 int main(void)
 {
-    if (!test_valid_document() || !test_unresolved_source_reference() ||
-        !test_duplicate_ids() || !test_schema_enum_validation() ||
-        !test_timestamp_frequency() || !test_source_details() ||
-        !test_serializer_preserves_validation_status()) {
-        fputs("Analysis document tests failed\n", stderr);
-        return 1;
-    }
-
+    if (!test_valid_document()) { fputs("test_valid_document failed\\n", stderr); return 1; }
+    if (!test_unresolved_source_reference()) { fputs("test_unresolved_source_reference failed\\n", stderr); return 1; }
+    if (!test_duplicate_ids()) { fputs("test_duplicate_ids failed\\n", stderr); return 1; }
+    if (!test_schema_enum_validation()) { fputs("test_schema_enum_validation failed\\n", stderr); return 1; }
+    if (!test_timestamp_frequency()) { fputs("test_timestamp_frequency failed\\n", stderr); return 1; }
+    if (!test_source_details()) { fputs("test_source_details failed\\n", stderr); return 1; }
+    if (!test_serializer_preserves_validation_status()) { fputs("test_serializer_preserves_validation_status failed\\n", stderr); return 1; }
     puts("Analysis document tests passed");
     return 0;
 }
