@@ -1,0 +1,107 @@
+#include "comtrace_analysis.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int test_valid_document(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "source-1", "ctra", "trace.ctra" };
+    COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT source_reference = { "source-1" };
+    COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence = {
+        "evidence-1", "raw_observation", &source_reference, 1U
+    };
+    const char *entity_evidence[] = { "evidence-1" };
+    COMTRACE_ANALYSIS_ENTITY_INPUT entity = {
+        "process-1", "process", entity_evidence, 1U
+    };
+    const char *relationship_evidence[] = { "evidence-1" };
+    COMTRACE_ANALYSIS_RELATIONSHIP_INPUT relationship = {
+        "relationship-1", "process-1", "process-1", "process_observes",
+        "observed", "high", relationship_evidence, 1U
+    };
+    COMTRACE_ANALYSIS_STATUS status;
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_add_source(&document, &source);
+    if (status != COMTRACE_ANALYSIS_SUCCESS) {
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    status = comtrace_analysis_document_add_evidence(&document, &evidence);
+    if (status != COMTRACE_ANALYSIS_SUCCESS) {
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    status = comtrace_analysis_document_add_entity(&document, &entity);
+    if (status != COMTRACE_ANALYSIS_SUCCESS) {
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    status = comtrace_analysis_document_add_relationship(&document, &relationship);
+    if (status != COMTRACE_ANALYSIS_SUCCESS) {
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+
+    status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS &&
+        strcmp(document.sources[0].locator, "trace.ctra") == 0 &&
+        strcmp(document.entities[0].evidence_ids[0], "evidence-1") == 0) {
+        comtrace_analysis_document_destroy(&document);
+        return 1;
+    }
+
+    comtrace_analysis_document_destroy(&document);
+    return 0;
+}
+
+static int test_unresolved_source_reference(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT source_reference = { "missing-source" };
+    COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence = {
+        "evidence-1", "raw_observation", &source_reference, 1U
+    };
+    COMTRACE_ANALYSIS_STATUS status;
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_add_evidence(&document, &evidence);
+    if (status != COMTRACE_ANALYSIS_SUCCESS) {
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    status = comtrace_analysis_document_validate(&document);
+    comtrace_analysis_document_destroy(&document);
+    return status == COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+}
+
+static int test_duplicate_ids(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT first = { "same", "ctra", NULL };
+    COMTRACE_ANALYSIS_SOURCE_INPUT second = { "same", "etl", NULL };
+    COMTRACE_ANALYSIS_STATUS status;
+
+    comtrace_analysis_document_init(&document);
+    if (comtrace_analysis_document_add_source(&document, &first) != COMTRACE_ANALYSIS_SUCCESS ||
+        comtrace_analysis_document_add_source(&document, &second) != COMTRACE_ANALYSIS_SUCCESS) {
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    status = comtrace_analysis_document_validate(&document);
+    comtrace_analysis_document_destroy(&document);
+    return status == COMTRACE_ANALYSIS_DUPLICATE_ID;
+}
+
+int main(void)
+{
+    if (!test_valid_document() || !test_unresolved_source_reference() ||
+        !test_duplicate_ids()) {
+        fputs("Analysis document tests failed\n", stderr);
+        return 1;
+    }
+
+    puts("Analysis document tests passed");
+    return 0;
+}
