@@ -17,7 +17,7 @@ typedef struct {
     ULONG registry_view;
     GUID identifier;
     wchar_t key_name[64];
-    wchar_t display_name[256];
+    wchar_t display_name[512];
     wchar_t prog_id[256];
     wchar_t version_independent_prog_id[256];
     wchar_t app_id[64];
