@@ -78,7 +78,13 @@ static int create_fixture(
     HKEY interface_key = NULL;
     HKEY appid_key = NULL;
     wchar_t path[256];
+    wchar_t long_display_name[263];
+    size_t display_index;
     int success = 0;
+
+    for (display_index = 0U; display_index < ARRAY_COUNT(long_display_name) - 1U; ++display_index)
+        long_display_name[display_index] = L'X';
+    long_display_name[ARRAY_COUNT(long_display_name) - 1U] = L'\0';
 
     if (swprintf(path, ARRAY_COUNT(path), L"Software\\Classes\\CLSID\\%ls", clsid) < 0 ||
         !create_key(HKEY_CURRENT_USER, path, view, &class_key)) goto cleanup;
@@ -106,7 +112,7 @@ static int create_fixture(
 
     if (swprintf(path, ARRAY_COUNT(path), L"Software\\Classes\\Interface\\%ls", iid) < 0 ||
         !create_key(HKEY_CURRENT_USER, path, view, &interface_key)) goto cleanup;
-    if (!set_string(interface_key, L"", L"IComTraceRegistryFixture") ||
+    if (!set_string(interface_key, L"", long_display_name) ||
         !set_subkey(interface_key, L"TypeLib", view, typelib, L"Version", L"1.0") ||
         !set_subkey(interface_key, L"ProxyStubClsid32", view, proxy, NULL, NULL) ||
         !set_subkey(interface_key, L"NumMethods", view, L"7", NULL, NULL) ||
@@ -206,6 +212,8 @@ static int verify_view(
             wcsstr(class_entry->app_id_source_path, appid) != NULL &&
             interface_entry->registry_view == view &&
             (interface_entry->present_fields & interface_required) == interface_required &&
+            wcslen(interface_entry->display_name) == 262U &&
+            interface_entry->display_name[261] == L'X' &&
             wcscmp(interface_entry->type_lib, typelib) == 0 &&
             wcscmp(interface_entry->type_lib_version, L"1.0") == 0 &&
             wcscmp(interface_entry->proxy_stub_clsid32, proxy) == 0 &&
