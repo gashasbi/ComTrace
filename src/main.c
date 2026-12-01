@@ -61,39 +61,41 @@ static void print_usage(const wchar_t *program_name)
 {
     wprintf(L"ComTrace - investigate COM, OLE, and RPC activity on Windows\n\n");
     wprintf(L"What would you like to do?\n\n");
+    wprintf(L"Examples below use PowerShell.\n\n");
 
     wprintf(L"Capture activity\n");
     wprintf(L"  Record COM/OLE activity to an ETL trace. Use an elevated PowerShell window.\n");
     wprintf(L"  Duration: 1 to 3600 seconds.\n");
-    wprintf(L"  %ls --capture 60 capture.etl\n\n", program_name);
+    wprintf(L"  & \"%ls\" --capture 60 capture.etl\n\n", program_name);
 
     wprintf(L"Understand a trace\n");
     wprintf(L"  Summarize events, processes, calls, and activity timelines.\n");
-    wprintf(L"  %ls --inspect capture.etl\n", program_name);
-    wprintf(L"  %ls --inspect capture.etl 200  (show up to 200 events)\n\n", program_name);
+    wprintf(L"  & \"%ls\" --inspect capture.etl\n", program_name);
+    wprintf(L"  & \"%ls\" --inspect capture.etl 200  (show up to 200 events)\n\n", program_name);
 
     wprintf(L"Find something in a trace\n");
     wprintf(L"  Search all events, or narrow results by type, process, provider, or identifier.\n");
-    wprintf(L"  %ls --search capture.etl --com --pid 1234\n", program_name);
-    wprintf(L"  %ls --search capture.etl --clsid GUID\n", program_name);
-    wprintf(L"  %ls --search capture.etl --property Operation --contains Activate\n\n", program_name);
+    wprintf(L"  & \"%ls\" --search capture.etl --com --pid 1234\n", program_name);
+    wprintf(L"  & \"%ls\" --search capture.etl --clsid GUID\n", program_name);
+    wprintf(L"  & \"%ls\" --search capture.etl --property Operation --contains Activate\n\n", program_name);
 
     wprintf(L"Compare two traces\n");
     wprintf(L"  Show changes between two ETL or CTRA traces. Add --json for structured output.\n");
-    wprintf(L"  %ls --compare before.etl after.etl\n", program_name);
-    wprintf(L"  %ls --compare before.ctra after.ctra --json\n\n", program_name);
+    wprintf(L"  & \"%ls\" --compare before.etl after.etl\n", program_name);
+    wprintf(L"  & \"%ls\" --compare before.ctra after.ctra --json\n\n", program_name);
 
     wprintf(L"Inspect COM registrations\n");
     wprintf(L"  List registered COM classes and interfaces. The scan is read-only.\n");
     wprintf(L"  The default scans both 32-bit and 64-bit registry views.\n");
-    wprintf(L"  %ls --com-registry\n", program_name);
-    wprintf(L"  %ls --com-registry --view 64 --json\n\n", program_name);
+    wprintf(L"  & \"%ls\" --com-registry\n", program_name);
+    wprintf(L"  & \"%ls\" --com-registry --view 64 --json\n\n", program_name);
 
     wprintf(L"Create or check an archive\n");
     wprintf(L"  Convert an ETL trace to a portable CTRA archive, validate it, or recover readable records.\n");
-    wprintf(L"  .\\ComTraceArchive.exe capture.etl capture.ctra\n");
-    wprintf(L"  .\\ComTraceArchive.exe --inspect capture.ctra\n");
-    wprintf(L"  .\\ComTraceArchive.exe --recover damaged.ctra\n\n");
+    wprintf(L"  Run these from the folder containing ComTraceArchive.exe:\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" capture.etl capture.ctra\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" --inspect capture.ctra\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" --recover damaged.ctra\n\n");
 
     wprintf(L"Search filters (combine as needed)\n");
     wprintf(L"  --com | --ole                 Keep only COM or OLE events; do not combine them\n");
