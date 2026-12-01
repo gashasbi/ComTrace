@@ -791,6 +791,16 @@ if(BUILD_TESTING)
         SKIP_REGULAR_EXPRESSION "SKIP: elevated privileges required"
     )
     add_test(NAME comtrace_smoke COMMAND ComTrace --self-test)
+    add_test(NAME comtrace_help COMMAND ComTrace --help)
+    set_tests_properties(
+        comtrace_help
+        PROPERTIES PASS_REGULAR_EXPRESSION "What would you like to do"
+    )
+    add_test(NAME comtrace_no_arguments COMMAND ComTrace)
+    set_tests_properties(
+        comtrace_no_arguments
+        PROPERTIES PASS_REGULAR_EXPRESSION "What would you like to do"
+    )
     add_test(NAME comtrace_version COMMAND ComTrace --version)
     add_test(NAME comtrace_provider_inventory COMMAND ComTrace --providers)
     add_test(NAME comtrace_invalid_argument COMMAND ComTrace --invalid)
