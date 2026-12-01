@@ -28,6 +28,21 @@ typedef struct {
 } COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT;
 
 typedef struct {
+    int has_record_index;
+    unsigned long long record_index;
+    int has_byte_offset;
+    unsigned long long byte_offset;
+    int has_byte_length;
+    unsigned long long byte_length;
+    const char *provider_id;
+    int has_event_id;
+    unsigned int event_id;
+    int has_event_version;
+    unsigned int event_version;
+    const char *field_path;
+} COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT;
+
+typedef struct {
     const char *evidence_id;
     const char *kind;
     const COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT *source_references;
@@ -69,6 +84,18 @@ typedef struct {
 
 typedef struct {
     char *source_id;
+    int has_record_index;
+    unsigned long long record_index;
+    int has_byte_offset;
+    unsigned long long byte_offset;
+    int has_byte_length;
+    unsigned long long byte_length;
+    char *provider_id;
+    int has_event_id;
+    unsigned int event_id;
+    int has_event_version;
+    unsigned int event_version;
+    char *field_path;
 } COMTRACE_ANALYSIS_SOURCE_REFERENCE;
 
 typedef struct {
@@ -163,6 +190,12 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_entity(
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_ANALYSIS_EVIDENCE_INPUT *evidence
+);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_ex(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_ANALYSIS_EVIDENCE_INPUT *evidence,
+    const COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT *reference_details
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_relationship(

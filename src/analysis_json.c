@@ -113,6 +113,43 @@ static int append_entity(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_ENTITY *en
     return append_text(buffer, "}");
 }
 
+static int append_unsigned(JSON_BUFFER *buffer, unsigned long long value)
+{
+    char number[32];
+    int count = snprintf(number, sizeof(number), "%llu", value);
+    return count >= 0 && (size_t)count < sizeof(number) &&
+        append_n(buffer, number, (size_t)count);
+}
+
+static int append_source_reference(JSON_BUFFER *buffer,
+    const COMTRACE_ANALYSIS_SOURCE_REFERENCE *reference)
+{
+    if (!append_text(buffer, "{\"source_id\":") ||
+        !append_string(buffer, reference->source_id)) return 0;
+    if (reference->has_record_index &&
+        (!append_text(buffer, ",\"record_index\":") ||
+         !append_unsigned(buffer, reference->record_index))) return 0;
+    if (reference->has_byte_offset &&
+        (!append_text(buffer, ",\"byte_offset\":") ||
+         !append_unsigned(buffer, reference->byte_offset))) return 0;
+    if (reference->has_byte_length &&
+        (!append_text(buffer, ",\"byte_length\":") ||
+         !append_unsigned(buffer, reference->byte_length))) return 0;
+    if (reference->provider_id != NULL &&
+        (!append_text(buffer, ",\"provider_id\":") ||
+         !append_string(buffer, reference->provider_id))) return 0;
+    if (reference->has_event_id &&
+        (!append_text(buffer, ",\"event_id\":") ||
+         !append_unsigned(buffer, reference->event_id))) return 0;
+    if (reference->has_event_version &&
+        (!append_text(buffer, ",\"event_version\":") ||
+         !append_unsigned(buffer, reference->event_version))) return 0;
+    if (reference->field_path != NULL &&
+        (!append_text(buffer, ",\"field_path\":") ||
+         !append_string(buffer, reference->field_path))) return 0;
+    return append_text(buffer, "}");
+}
+
 static int append_evidence(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_EVIDENCE *evidence)
 {
     size_t index;
@@ -123,9 +160,7 @@ static int append_evidence(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_EVIDENCE
         !append_text(buffer, ",\"source_references\":[")) return 0;
     for (index = 0U; index < evidence->source_reference_count; ++index) {
         if (index != 0U && !append_text(buffer, ",")) return 0;
-        if (!append_text(buffer, "{\"source_id\":") ||
-            !append_string(buffer, evidence->source_references[index].source_id) ||
-            !append_text(buffer, "}")) return 0;
+        if (!append_source_reference(buffer, &evidence->source_references[index])) return 0;
     }
     return append_text(buffer, "]}");
 }
