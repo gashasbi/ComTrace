@@ -71,7 +71,7 @@ static void print_usage(const wchar_t *program_name)
     wprintf(L"  Find something in a trace\n");
     wprintf(L"    Search all events, or narrow the results to COM, OLE, a process, or an identifier.\n");
     wprintf(L"    %ls --search capture.etl --com --pid 1234\n", program_name);
-    wprintf(L"    %ls --search capture.etl --clsid {CLSID}\n\n", program_name);
+    wprintf(L"    %ls --search capture.etl --clsid GUID\n\n", program_name);
     wprintf(L"  Compare two traces\n");
     wprintf(L"    See what changed between two captures. Add --json for structured output.\n");
     wprintf(L"    %ls --compare before.etl after.etl\n\n", program_name);
@@ -94,6 +94,7 @@ static void print_usage(const wchar_t *program_name)
     wprintf(L"  --lifetime-id <value>         Filter by lifetime object ID\n");
     wprintf(L"  --activity-id <guid>          Filter by activity ID\n");
     wprintf(L"  --property <name>             Select an event property; use [index] for array items\n");
+    wprintf(L"Property comparisons (combine with --property <name>)\n");
     wprintf(L"  --equals <value>              Match an exact value\n");
     wprintf(L"  --contains <text>             Match text or a byte sequence\n");
     wprintf(L"  --greater-than <number>       Match a larger numeric value\n");
