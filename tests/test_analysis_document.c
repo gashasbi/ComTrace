@@ -60,7 +60,7 @@ static int test_valid_document(void)
         size_t json_length = 0U;
         status = comtrace_analysis_document_to_json(&document, &json, &json_length);
         if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
-            strstr(json, "\\\"schema_id\\\":\\\"comtrace.analysis\\\"") == NULL ||
+            strstr(json, "\"schema_id\":\"comtrace.analysis\"") == NULL ||
             strstr(json, "document-1") == NULL || strstr(json, "process-1") == NULL) {
             comtrace_analysis_json_free(json);
             comtrace_analysis_document_destroy(&document);
