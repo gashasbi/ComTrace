@@ -214,6 +214,7 @@ static int test_source_details(void)
     if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL ||
         strstr(json, "\"content_hash\":{\"algorithm\":\"sha256\",\"value\":\"abcdef\"}") == NULL ||
         strstr(json, "\"architecture\":\"x64\"") == NULL) {
+        fprintf(stderr, "source details diagnostic: status=%d json=%s\\n", (int)status, json == NULL ? "(null)" : json);
         comtrace_analysis_json_free(json);
         comtrace_analysis_document_destroy(&document);
         return 0;
