@@ -1,8 +1,6 @@
 # User Guide
 
-This guide covers the everyday workflow: capture a trace, inspect it, find relevant activity, and compare or archive results.
-
-## 1. Capture activity
+## Capture a trace
 
 Open **64-bit PowerShell as Administrator** and run:
 
@@ -10,102 +8,73 @@ Open **64-bit PowerShell as Administrator** and run:
 .\ComTrace.exe --capture 60 .\capture.etl
 ```
 
-The first argument is the capture duration in seconds (1–3600). Choose a new output filename for each capture.
+Reproduce the COM or OLE activity you want to investigate while capture is running. The output is an ETL trace.
 
-Reproduce the COM or OLE operation you want to investigate while the capture is running. The resulting ETL file contains the events Windows providers emitted during that period.
-
-## 2. Inspect a trace
+## Inspect the trace
 
 ```powershell
 .\ComTrace.exe --inspect .\capture.etl
 ```
 
-Inspection summarizes the trace and displays a limited sample of events. The analysis includes available COM/OLE operations, RPC calls, process lifetimes, and relationships.
+ComTrace summarizes the events and displays a sample, including available COM/OLE operations, RPC calls, process activity, and relationships.
 
-To change the number of displayed event samples:
+To display a larger sample:
 
 ```powershell
 .\ComTrace.exe --inspect .\capture.etl 200
 ```
 
-The sample limit changes the displayed event sample, not the amount of trace analyzed.
+## Find events
 
-## 3. Search for activity
-
-Search all COM events:
+Search COM events:
 
 ```powershell
 .\ComTrace.exe --search .\capture.etl --com
 ```
 
-Limit results to one process:
+Limit the search to a process:
 
 ```powershell
 .\ComTrace.exe --search .\capture.etl --com --pid 1234
 ```
 
-Search by OLE activity:
+Search OLE activity:
 
 ```powershell
 .\ComTrace.exe --search .\capture.etl --ole
 ```
 
-You can combine filters such as provider, event ID, process ID, thread ID, CLSID, IID, OID, and Activity ID. Property filters are also available.
+Filters can be combined. See [Search filters](SEARCH.md) for examples.
 
-See [Search options](SEARCH.md) for the complete list and examples. Use `--max-events` to control the maximum number of matching events printed.
-
-## 4. Compare two traces
+## Compare traces
 
 ```powershell
 .\ComTrace.exe --compare .\before.etl .\after.etl
 ```
 
-Inputs may be ETL or CTRA files. For machine-readable output:
+Add `--json` for machine-readable output. Comparison is based on the events and identifiers available in each trace.
 
-```powershell
-.\ComTrace.exe --compare .\before.etl .\after.etl --json
-```
+## Save a portable archive
 
-Comparison reports differences in event counts, available COM identities, timelines, and operation timings. Results depend on the events and identity fields present in each trace.
-
-## 5. Create and inspect an archive
-
-Convert an ETL file to CTRA:
+Convert ETL to CTRA:
 
 ```powershell
 .\ComTraceArchive.exe .\capture.etl .\capture.ctra
 ```
 
-Validate and summarize the archive:
+Inspect and validate the archive:
 
 ```powershell
 .\ComTraceArchive.exe --inspect .\capture.ctra
 ```
 
-Scan recoverable records from a damaged or incomplete archive without modifying the source:
+## Notes
 
-```powershell
-.\ComTraceArchive.exe --recover .\capture.ctra
-```
+- Starting a new capture requires permission to create an ETW session and normally needs an elevated terminal.
+- Inspecting, searching, and comparing existing traces does not require starting a capture session.
+- A trace only contains events emitted during its capture window. Missing events or identifiers cannot be reconstructed if the source trace did not record them.
+- Provider availability and event fields can vary between Windows versions.
 
-New archives use CTRA v2 with a CRC-32 integrity check. CTRA v1 archives remain readable. CRC-32 detects accidental corruption; it is not a security signature.
+Run `ComTrace.exe --help` and `ComTraceArchive.exe --help` for the complete command syntax.
 
-## 6. Understand missing events
-
-A trace only contains events that were emitted while the trace was active. Results can vary with:
-
-- Windows version and installed provider manifests.
-- Permissions and whether the capture session could enable optional providers.
-- Whether the application performed the operation during capture.
-- Whether the provider exposed the identity or property in its event schema.
-
-A provider being enabled does not mean it emitted events. Missing identifiers remain unknown; ComTrace does not guess them.
-
-For an existing ETL file, inspection and search do not require starting a new ETW session. Capturing a new trace may require Administrator privileges.
-
-## More information
-
-- [Search options](SEARCH.md)
-- [CTRA archive format](CTRA_FORMAT.md)
-- [Real trace validation](REAL_TRACE_VALIDATION.md)
-- [Technical documentation index](README.md)
+For implementation details and format specifications, see the [developer reference](DEVELOPERS.md).
