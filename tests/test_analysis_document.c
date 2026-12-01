@@ -189,7 +189,7 @@ static int test_timestamp_frequency(void)
         status = comtrace_analysis_document_to_json(&document, &json, &length);
     }
     if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL ||
-        strstr(json, "\\"frequency\\":10000000") == NULL) {
+        strstr(json, "\"frequency\":10000000") == NULL) {
         comtrace_analysis_json_free(json);
         comtrace_analysis_document_destroy(&document);
         return 0;
