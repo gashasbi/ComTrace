@@ -49,7 +49,16 @@ typedef struct {
     char *source_id;
     char *kind;
     char *locator;
+    char *content_hash_algorithm;
+    char *content_hash_value;
+    char *architecture;
 } COMTRACE_ANALYSIS_SOURCE;
+
+typedef struct {
+    const char *content_hash_algorithm;
+    const char *content_hash_value;
+    const char *architecture;
+} COMTRACE_ANALYSIS_SOURCE_DETAILS;
 
 typedef struct {
     char *entity_id;
@@ -138,6 +147,12 @@ void comtrace_analysis_json_free(char *json);
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_source(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_ANALYSIS_SOURCE_INPUT *source
+);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_source_details(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const char *source_id,
+    const COMTRACE_ANALYSIS_SOURCE_DETAILS *details
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_entity(

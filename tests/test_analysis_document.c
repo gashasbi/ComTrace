@@ -189,11 +189,45 @@ static int test_timestamp_frequency(void)
     return status == COMTRACE_ANALYSIS_INVALID_ARGUMENT;
 }
 
+static int test_source_details(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "source-details", "pe", "sample.exe" };
+    COMTRACE_ANALYSIS_SOURCE_DETAILS details = { "sha256", "abcdef", "x64" };
+    char *json = NULL;
+    size_t length = 0U;
+    COMTRACE_ANALYSIS_STATUS status;
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        status = comtrace_analysis_document_set_source_details(
+            &document, "source-details", &details);
+    }
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        status = comtrace_analysis_document_set_metadata(
+            &document, "document-source-details", 1LL, "system_time");
+    }
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        status = comtrace_analysis_document_to_json(&document, &json, &length);
+    }
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL ||
+        strstr(json, "\"content_hash\":{\"algorithm\":\"sha256\",\"value\":\"abcdef\"}") == NULL ||
+        strstr(json, "\"architecture\":\"x64\"") == NULL) {
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+}
+
 int main(void)
 {
     if (!test_valid_document() || !test_unresolved_source_reference() ||
         !test_duplicate_ids() || !test_schema_enum_validation() ||
-        !test_timestamp_frequency() ||
+        !test_timestamp_frequency() || !test_source_details() ||
         !test_serializer_preserves_validation_status()) {
         fputs("Analysis document tests failed\n", stderr);
         return 1;

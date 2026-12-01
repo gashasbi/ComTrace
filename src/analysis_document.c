@@ -189,6 +189,9 @@ void comtrace_analysis_document_destroy(COMTRACE_ANALYSIS_DOCUMENT *document)
         free(document->sources[index].source_id);
         free(document->sources[index].kind);
         free(document->sources[index].locator);
+        free(document->sources[index].content_hash_algorithm);
+        free(document->sources[index].content_hash_value);
+        free(document->sources[index].architecture);
     }
     free(document->sources);
 
@@ -260,6 +263,60 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_source(
     }
 
     document->sources[document->source_count++] = item;
+    return COMTRACE_ANALYSIS_SUCCESS;
+}
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_source_details(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const char *source_id,
+    const COMTRACE_ANALYSIS_SOURCE_DETAILS *details
+)
+{
+    size_t index;
+    char *algorithm = NULL;
+    char *hash_value = NULL;
+    char *architecture = NULL;
+    static const char *const architectures[] = { "x86", "x64", "arm64", "unknown" };
+
+    if (document == NULL || !has_text(source_id) || details == NULL ||
+        ((details->content_hash_algorithm == NULL) !=
+         (details->content_hash_value == NULL)) ||
+        (details->content_hash_algorithm != NULL &&
+         (!has_text(details->content_hash_algorithm) || !has_text(details->content_hash_value))) ||
+        (details->architecture != NULL &&
+         !is_one_of(details->architecture, architectures,
+             sizeof(architectures) / sizeof(architectures[0])))) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+    for (index = 0U; index < document->source_count; ++index) {
+        if (strcmp(document->sources[index].source_id, source_id) == 0) break;
+    }
+    if (index == document->source_count) return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+    if (document->sources[index].content_hash_algorithm != NULL ||
+        document->sources[index].content_hash_value != NULL ||
+        document->sources[index].architecture != NULL) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+    if (details->content_hash_algorithm != NULL) {
+        algorithm = copy_string(details->content_hash_algorithm);
+        hash_value = copy_string(details->content_hash_value);
+        if (algorithm == NULL || hash_value == NULL) {
+            free(algorithm);
+            free(hash_value);
+            return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
+        }
+    }
+    if (details->architecture != NULL) {
+        architecture = copy_string(details->architecture);
+        if (architecture == NULL) {
+            free(algorithm);
+            free(hash_value);
+            return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
+        }
+    }
+    document->sources[index].content_hash_algorithm = algorithm;
+    document->sources[index].content_hash_value = hash_value;
+    document->sources[index].architecture = architecture;
     return COMTRACE_ANALYSIS_SUCCESS;
 }
 
@@ -539,7 +596,16 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
     }
 
     for (index = 0U; index < document->source_count; ++index) {
-        if (!valid_source_kind(document->sources[index].kind)) {
+        static const char *const architectures[] = { "x86", "x64", "arm64", "unknown" };
+        if (!valid_source_kind(document->sources[index].kind) ||
+            ((document->sources[index].content_hash_algorithm == NULL) !=
+             (document->sources[index].content_hash_value == NULL)) ||
+            (document->sources[index].content_hash_algorithm != NULL &&
+             (!has_text(document->sources[index].content_hash_algorithm) ||
+              !has_text(document->sources[index].content_hash_value))) ||
+            (document->sources[index].architecture != NULL &&
+             !is_one_of(document->sources[index].architecture, architectures,
+                 sizeof(architectures) / sizeof(architectures[0])))) {
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         }
         for (other_index = index + 1U; other_index < document->source_count; ++other_index) {
@@ -646,8 +712,6 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_metadata_ex(
     if (document == NULL || document->has_metadata || document_id == NULL ||
         document_id[0] == '\0' || clock_domain == NULL ||
         created_at_frequency < 0LL ||
-        (created_at_frequency > 0LL &&
-         strcmp(clock_domain, "etw_qpc") != 0) ||
         (strcmp(clock_domain, "etw_qpc") != 0 &&
          strcmp(clock_domain, "system_time") != 0 &&
          strcmp(clock_domain, "file_time") != 0 &&

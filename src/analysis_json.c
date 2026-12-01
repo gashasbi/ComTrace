@@ -89,6 +89,15 @@ static int append_source(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_SOURCE *so
         !append_string(buffer, source->kind)) return 0;
     if (source->locator != NULL &&
         (!append_text(buffer, ",\"locator\":") || !append_string(buffer, source->locator))) return 0;
+    if (source->content_hash_algorithm != NULL &&
+        (!append_text(buffer, ",\"content_hash\":{\"algorithm\":") ||
+         !append_string(buffer, source->content_hash_algorithm) ||
+         !append_text(buffer, ",\"value\":") ||
+         !append_string(buffer, source->content_hash_value) ||
+         !append_text(buffer, "}"))) return 0;
+    if (source->architecture != NULL &&
+        (!append_text(buffer, ",\"architecture\":") ||
+         !append_string(buffer, source->architecture))) return 0;
     return append_text(buffer, "}");
 }
 
