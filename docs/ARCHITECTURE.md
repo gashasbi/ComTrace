@@ -18,8 +18,11 @@ ComTrace CLI
   │     │     └── ComTraceArchiveIO
   │     ├── ComTraceEtw
   │     └── Ws2_32
-  └── ComTraceCapture
-        └── Advapi32
+  ├── ComTraceCapture
+  │     └── Advapi32
+  └── ComTraceComRegistry
+        ├── Advapi32
+        └── Ole32
 
 ComTraceArchive CLI
   ├── archive_main.c
@@ -45,7 +48,8 @@ ComTraceDdeInstrumentation
 | `ComTraceAnalysis` | COM lifetime analysis, process lifecycle, COM/OLE/RPC/DDE timelines, RPC endpoint model, relationship/protocol graphs, object identity comparison, trace comparison | `ComTraceEtw`, `ComTraceArchiveIO` |
 | `ComTraceInspection` | ETL inspection and property presentation | `ComTraceAnalysis`, `ComTraceEtw`, `Ws2_32` |
 | `ComTraceCapture` | ETW capture | `Advapi32` |
-| `ComTrace` | Primary CLI entry point and orchestration | `ComTraceInspection`, `ComTraceCapture` |
+| `ComTrace` | Primary CLI entry point and orchestration | `ComTraceInspection`, `ComTraceCapture`, `ComTraceComRegistry` |
+| `ComTraceComRegistry` | Read-only CLSID/IID registration inventory with explicit hive and registry-view provenance | `Advapi32`, `Ole32` |
 | `ComTraceArchive` | ETL-to-CTRA conversion and archive CLI; owns the writer/ETL adapter sources | `ComTraceArchiveIO`, `Advapi32` |
 | `ComTraceLifetimeInstrumentation` | Optional application-side COM lifetime instrumentation | `Advapi32`, `Ole32` |
 | `ComTraceDdeInstrumentation` | Optional application-side DDE instrumentation | `Advapi32` |
@@ -71,6 +75,7 @@ The archive test surface includes:
 | ETW capture | `etw_capture.c` | Configure and capture ETW providers |
 | ETL inspection and decoding | `etl_inspect.c`, `etl_decoder.c`, `etl_property_format.c`, `etl_property_print.c`, `etl_value.c` | Read ETL events, decode TDH metadata/properties, format and print values |
 | Event representation | `event_record.c`, `event_catalog.c`, `com_event.c`, `ole_event.c`, `dde_event.c`, `com_identity.c` | Own event payloads, classify event kinds, extract protocol and COM identity fields |
+| COM registration inventory | `com_registry_catalog.c` | Read-only CLSID/IID registration inventory across HKCU/HKLM and explicit 32/64-bit registry views |
 | Lifecycle and analysis | `process_lifecycle.c`, `com_lifetime_analysis.c`, `object_identity_compare.c` | Resolve process generations, aggregate instrumented COM lifetimes, compare object identities |
 | Timelines | `com_timeline.c`, `ole_timeline.c`, `rpc_timeline.c`, `rpc_endpoint.c`, `dde_timeline.c` | Pair observations, preserve unmatched/ambiguous cases, correlate protocol activity |
 | Relationship graph | `relationship_graph.c`, `protocol_graph.c` | Build trace-local nodes and evidence-backed edges across COM/OLE/RPC/DDE/process observations |
@@ -80,11 +85,13 @@ The archive test surface includes:
 
 ## Public and internal API boundaries
 
-The installed public headers currently expose only the application instrumentation APIs:
+The installed public headers currently expose the application instrumentation APIs. The COM registry catalog is currently an internal CLI/library boundary, not a promised stable external SDK:
 - `include/comtrace_lifetime.h`
 - `include/comtrace_dde.h`
 
 The analysis, timeline, graph, ETL, and archive headers under `src/` are internal implementation interfaces. They must not be treated as a stable external SDK merely because multiple source files include them. A future SDK should be designed around explicit versioning, opaque handles where useful, ownership rules, and a deliberate C ABI.
+
+The COM registry inventory is emitted as a separate versioned JSON document and does not extend CTRA. See [COM_FOUNDATION.md](COM_FOUNDATION.md) for scope and interpretation limits.
 
 ## Existing architectural contracts
 

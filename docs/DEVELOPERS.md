@@ -2,6 +2,10 @@
 
 This section is for contributors and developers integrating with ComTrace. Most users do not need these documents.
 
+## COM Foundation
+
+The COM registry inventory and its scope limits are documented in [COM_FOUNDATION.md](COM_FOUNDATION.md).
+
 ## Architecture and APIs
 
 - [Architecture](ARCHITECTURE.md)

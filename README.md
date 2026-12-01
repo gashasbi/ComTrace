@@ -11,6 +11,7 @@ ComTrace is a Windows x64 command-line tool that reads ETW traces and helps inve
 - Search traces by process, provider, event, COM identifier, or event property.
 - Compare two traces.
 - Convert ETL traces into portable CTRA archives and check their integrity.
+- Inventory registered COM classes and interfaces across 32-bit and 64-bit registry views.
 
 ## Get started
 
@@ -75,6 +76,7 @@ ctest --preset windows-vs2022-x64-release --output-on-failure
 
 - [User guide](docs/USER_GUIDE.md)
 - [Search filters](docs/SEARCH.md)
+- [COM Foundation](docs/COM_FOUNDATION.md)
 - [Developer and format reference](docs/DEVELOPERS.md)
 
 ## License

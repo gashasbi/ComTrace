@@ -8,6 +8,7 @@
 #include "etw_capture.h"
 #include "etl_inspect.h"
 #include "trace_compare.h"
+#include "com_registry_catalog.h"
 
 #define COMTRACE_VERSION "0.4.0"
 #define ARRAY_COUNT(values) (sizeof(values) / sizeof((values)[0]))
@@ -59,7 +60,7 @@ static const COMTRACE_PROVIDER known_providers[] = {
 static void print_usage(const wchar_t *program_name)
 {
     wprintf(
-        L"Usage: %ls [--help | --version | --self-test | --providers | --capture <seconds> <output.etl> | --inspect <file.etl> [max-events] | --compare <left.etl|ctra> <right.etl|ctra> [--json] | --search <file.etl> [--provider <guid>] [--event-id <id>] [--pid <id>] [--tid <id>] [--clsid <guid>] [--iid <guid>] [--oid <value>] [--lifetime-id <value>] [--activity-id <guid>] [--property <name[index]> (--equals <value> | --contains <text> | --greater-than <number> | --greater-or-equal <number> | --less-than <number> | --less-or-equal <number>)] [--com | --ole] [--max-events <n>]]\n",
+        L"Usage: %ls [--help | --version | --self-test | --providers | --capture <seconds> <output.etl> | --inspect <file.etl> [max-events] | --compare <left.etl|ctra> <right.etl|ctra> [--json] | --com-registry [--view 32|64|both] [--json] | --search <file.etl> [--provider <guid>] [--event-id <id>] [--pid <id>] [--tid <id>] [--clsid <guid>] [--iid <guid>] [--oid <value>] [--lifetime-id <value>] [--activity-id <guid>] [--property <name[index]> (--equals <value> | --contains <text> | --greater-than <number> | --greater-or-equal <number> | --less-than <number> | --less-or-equal <number>)] [--com | --ole] [--max-events <n>]]\n",
         program_name
     );
 }
@@ -711,6 +712,62 @@ static int run_trace_comparison(
     return EXIT_SUCCESS;
 }
 
+
+static int run_com_registry(int argc, wchar_t **argv)
+{
+    COMTRACE_COM_REGISTRY_CATALOG catalog;
+    COMTRACE_COM_REGISTRY_STATUS status;
+    ULONG views = COMTRACE_COM_REGISTRY_VIEW_BOTH;
+    int json_output = 0;
+    int index;
+
+    for (index = 2; index < argc; ++index) {
+        if (wcscmp(argv[index], L"--json") == 0) {
+            if (json_output) {
+                print_usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+            json_output = 1;
+        } else if (wcscmp(argv[index], L"--view") == 0 && index + 1 < argc) {
+            ++index;
+            if (wcscmp(argv[index], L"32") == 0) {
+                views = COMTRACE_COM_REGISTRY_VIEW_32;
+            } else if (wcscmp(argv[index], L"64") == 0) {
+                views = COMTRACE_COM_REGISTRY_VIEW_64;
+            } else if (wcscmp(argv[index], L"both") == 0) {
+                views = COMTRACE_COM_REGISTRY_VIEW_BOTH;
+            } else {
+                print_usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+        } else {
+            print_usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+    }
+
+    comtrace_com_registry_catalog_init(&catalog);
+    status = comtrace_com_registry_catalog_scan(&catalog, views);
+    if (status == COMTRACE_COM_REGISTRY_ALLOCATION_FAILED ||
+        status == COMTRACE_COM_REGISTRY_INVALID_ARGUMENT) {
+        fwprintf(stderr, L"COM registry scan failed (status=%u).\n", (unsigned int)status);
+        comtrace_com_registry_catalog_destroy(&catalog);
+        return EXIT_FAILURE;
+    }
+
+    if (json_output) {
+        comtrace_com_registry_catalog_write_json(&catalog);
+    } else {
+        comtrace_com_registry_catalog_write_text(&catalog);
+    }
+
+    if (status == COMTRACE_COM_REGISTRY_PARTIAL) {
+        fwprintf(stderr, L"Warning: COM registry inventory is partial; inspect registry_errors and truncated_values.\n");
+    }
+    comtrace_com_registry_catalog_destroy(&catalog);
+    return EXIT_SUCCESS;
+}
+
 int wmain(int argc, wchar_t **argv)
 {
     if (argc == 1) {
@@ -719,6 +776,10 @@ int wmain(int argc, wchar_t **argv)
         wprintf(L"Use --providers to inspect known COM ETW provider registrations.\n");
         wprintf(L"Use --capture <seconds> <output.etl> to record a trace.\n");
         return EXIT_SUCCESS;
+    }
+
+    if (argc >= 2 && wcscmp(argv[1], L"--com-registry") == 0) {
+        return run_com_registry(argc, argv);
     }
 
     if (argc >= 3 && wcscmp(argv[1], L"--search") == 0) {
