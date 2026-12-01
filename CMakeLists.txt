@@ -796,6 +796,22 @@ if(BUILD_TESTING)
         comtrace_help
         PROPERTIES PASS_REGULAR_EXPRESSION "What would you like to do"
     )
+    add_test(NAME comtrace_help_capture COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_capture PROPERTIES PASS_REGULAR_EXPRESSION "--capture 60 capture.etl")
+    add_test(NAME comtrace_help_inspect COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_inspect PROPERTIES PASS_REGULAR_EXPRESSION "--inspect capture.etl 200")
+    add_test(NAME comtrace_help_search COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_search PROPERTIES PASS_REGULAR_EXPRESSION "--search capture.etl --com --pid 1234")
+    add_test(NAME comtrace_help_compare COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_compare PROPERTIES PASS_REGULAR_EXPRESSION "--compare before.ctra after.ctra --json")
+    add_test(NAME comtrace_help_registry COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_registry PROPERTIES PASS_REGULAR_EXPRESSION "--com-registry --view 64 --json")
+    add_test(NAME comtrace_help_archive COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_archive PROPERTIES PASS_REGULAR_EXPRESSION "ComTraceArchive.exe --recover damaged.ctra")
+    add_test(NAME comtrace_help_property_filters COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_property_filters PROPERTIES PASS_REGULAR_EXPRESSION "--greater-or-equal <number>")
+    add_test(NAME comtrace_help_diagnostics COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_diagnostics PROPERTIES PASS_REGULAR_EXPRESSION "--self-test")
     add_test(NAME comtrace_no_arguments COMMAND ComTrace)
     set_tests_properties(
         comtrace_no_arguments
