@@ -17,6 +17,16 @@ typedef struct {
 } COMTRACE_ANALYSIS_SOURCE_INPUT;
 
 typedef struct {
+    const char *key;
+    const char *value;
+} COMTRACE_ANALYSIS_PROPERTY_INPUT;
+
+typedef struct {
+    char *key;
+    char *value;
+} COMTRACE_ANALYSIS_PROPERTY;
+
+typedef struct {
     const char *entity_id;
     const char *type;
     const char *const *evidence_ids;
@@ -50,6 +60,13 @@ typedef struct {
 } COMTRACE_ANALYSIS_EVIDENCE_INPUT;
 
 typedef struct {
+    const char *observed_value;
+    const char *decoder_name;
+    const char *decoder_version;
+    const char *notes;
+} COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT;
+
+typedef struct {
     const char *relationship_id;
     const char *source_entity_id;
     const char *target_entity_id;
@@ -80,6 +97,10 @@ typedef struct {
     char *type;
     char **evidence_ids;
     size_t evidence_count;
+    COMTRACE_ANALYSIS_PROPERTY *identity;
+    size_t identity_count;
+    COMTRACE_ANALYSIS_PROPERTY *attributes;
+    size_t attribute_count;
 } COMTRACE_ANALYSIS_ENTITY;
 
 typedef struct {
@@ -103,6 +124,10 @@ typedef struct {
     char *kind;
     COMTRACE_ANALYSIS_SOURCE_REFERENCE *source_references;
     size_t source_reference_count;
+    char *observed_value;
+    char *decoder_name;
+    char *decoder_version;
+    char *notes;
 } COMTRACE_ANALYSIS_EVIDENCE;
 
 typedef struct {
@@ -187,6 +212,15 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_entity(
     const COMTRACE_ANALYSIS_ENTITY_INPUT *entity
 );
 
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_entity_full(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_ANALYSIS_ENTITY_INPUT *entity,
+    const COMTRACE_ANALYSIS_PROPERTY_INPUT *identity,
+    size_t identity_count,
+    const COMTRACE_ANALYSIS_PROPERTY_INPUT *attributes,
+    size_t attribute_count
+);
+
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_ANALYSIS_EVIDENCE_INPUT *evidence
@@ -196,6 +230,13 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_ex(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_ANALYSIS_EVIDENCE_INPUT *evidence,
     const COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT *reference_details
+);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_full(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_ANALYSIS_EVIDENCE_INPUT *evidence,
+    const COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT *reference_details,
+    const COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT *evidence_details
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_relationship(
