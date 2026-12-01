@@ -27,9 +27,20 @@ if(CASE STREQUAL "help")
         message(FATAL_ERROR "Help command failed: ${combined}")
     endif()
 
-    if(NOT combined MATCHES "Usage: ComTraceArchive")
-        message(FATAL_ERROR "Help output is incomplete: ${combined}")
-    endif()
+    foreach(required_text
+        "create and validate portable trace archives"
+        "Convert a Windows ETL trace into a portable CTRA archive"
+        "--inspect"
+        "strict validation"
+        "--recover"
+        "Recovery is read-only"
+        "does not"
+        "docs/CTRA_FORMAT.md"
+    )
+        if(NOT combined MATCHES "${required_text}")
+            message(FATAL_ERROR "Help output is missing '${required_text}': ${combined}")
+        endif()
+    endforeach()
 
 elseif(CASE STREQUAL "version")
     execute_process(

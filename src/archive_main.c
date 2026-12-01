@@ -7,11 +7,37 @@
 
 static void print_usage(void)
 {
-    wprintf(L"Usage: ComTraceArchive <input.etl> <output.ctra>\n");
-    wprintf(L"       ComTraceArchive --inspect <input.ctra>\n");
-    wprintf(L"       ComTraceArchive --recover <input.ctra>\n");
-    wprintf(L"       ComTraceArchive --help\n");
-    wprintf(L"       ComTraceArchive --version\n");
+    wprintf(L"ComTraceArchive - create and validate portable trace archives\n\n");
+    wprintf(L"Convert a Windows ETL trace into a portable CTRA archive.\n\n");
+    wprintf(L"Create an archive\n");
+    wprintf(L"  Convert a captured ETL trace into a CTRA file. The source ETL is not changed.\n");
+    wprintf(L"  Run these examples from the folder containing ComTraceArchive.exe.\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" \".\\capture.etl\" \".\\capture.ctra\"\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" \"C:\\Traces\\capture.etl\" \"C:\\Traces\\capture.ctra\"\n\n");
+    wprintf(L"Inspect and validate an archive\n");
+    wprintf(L"  Check the complete archive structure, event records, completion footer,\n");
+    wprintf(L"  and CRC-32 checksum when one is present. This is a strict validation.\n");
+    wprintf(L"  The command reports event and buffer counts plus trace metadata.\n");
+    wprintf(L"  It fails if the archive is incomplete, malformed, truncated, or has an\n");
+    wprintf(L"  invalid checksum or unexpected trailing data. The archive is not changed.\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" --inspect \".\\capture.ctra\"\n\n");
+    wprintf(L"Recover readable records\n");
+    wprintf(L"  Scan a damaged or incomplete archive and report complete records that\n");
+    wprintf(L"  can still be read. Recovery stops at the first invalid or incomplete\n");
+    wprintf(L"  record, footer, or checksum. The report includes the recovered record\n");
+    wprintf(L"  count, stop offset, and reason. Recovery is read-only: it does not\n");
+    wprintf(L"  repair, rewrite, or create another archive. A successful scan does not\n");
+    wprintf(L"  mean the original archive is complete or fully valid.\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" --recover \".\\damaged.ctra\"\n\n");
+    wprintf(L"Other options\n");
+    wprintf(L"  --help       Show this guide.\n");
+    wprintf(L"  --version    Show program version information.\n\n");
+    wprintf(L"Input and output\n");
+    wprintf(L"  Create:  input.etl  -> output.ctra\n");
+    wprintf(L"  Inspect: input.ctra (strict validation; read-only)\n");
+    wprintf(L"  Recover: input.ctra (best-effort read-only scan; no repaired file)\n\n");
+    wprintf(L"Use double quotes around file paths that contain spaces. For the full\n");
+    wprintf(L"archive format and compatibility details, see docs/CTRA_FORMAT.md.\n");
 }
 
 static int inspect_archive(const wchar_t *path)
