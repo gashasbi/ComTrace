@@ -158,10 +158,42 @@ static int test_serializer_preserves_validation_status(void)
     return status == COMTRACE_ANALYSIS_DUPLICATE_ID && json == NULL && length == 0U;
 }
 
+static int test_timestamp_frequency(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    char *json = NULL;
+    size_t length = 0U;
+    COMTRACE_ANALYSIS_STATUS status;
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_set_metadata_ex(
+        &document, "document-qpc", 1234LL, "etw_qpc", 10000000LL);
+    if (status != COMTRACE_ANALYSIS_SUCCESS) {
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    status = comtrace_analysis_document_to_json(&document, &json, &length);
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL ||
+        strstr(json, "\"frequency\":10000000") == NULL) {
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_analysis_document_destroy(&document);
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_set_metadata_ex(
+        &document, "document-invalid-qpc", 1234LL, "system_time", 10000000LL);
+    comtrace_analysis_document_destroy(&document);
+    return status == COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+}
+
 int main(void)
 {
     if (!test_valid_document() || !test_unresolved_source_reference() ||
         !test_duplicate_ids() || !test_schema_enum_validation() ||
+        !test_timestamp_frequency() ||
         !test_serializer_preserves_validation_status()) {
         fputs("Analysis document tests failed\n", stderr);
         return 1;

@@ -628,11 +628,26 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_metadata(
     const char *clock_domain
 )
 {
+    return comtrace_analysis_document_set_metadata_ex(
+        document, document_id, created_at_value, clock_domain, 0LL);
+}
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_metadata_ex(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const char *document_id,
+    long long created_at_value,
+    const char *clock_domain,
+    long long created_at_frequency
+)
+{
     char *id_copy;
     char *clock_copy;
 
     if (document == NULL || document->has_metadata || document_id == NULL ||
         document_id[0] == '\0' || clock_domain == NULL ||
+        created_at_frequency < 0LL ||
+        (created_at_frequency > 0LL &&
+         strcmp(clock_domain, "etw_qpc") != 0) ||
         (strcmp(clock_domain, "etw_qpc") != 0 &&
          strcmp(clock_domain, "system_time") != 0 &&
          strcmp(clock_domain, "file_time") != 0 &&
@@ -649,6 +664,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_metadata(
     document->document_id = id_copy;
     document->created_at_clock_domain = clock_copy;
     document->created_at_value = created_at_value;
+    document->created_at_frequency = created_at_frequency;
+    document->has_created_at_frequency = created_at_frequency > 0LL;
     document->has_metadata = 1;
     return COMTRACE_ANALYSIS_SUCCESS;
 }

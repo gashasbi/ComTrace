@@ -84,6 +84,8 @@ typedef struct {
     char *document_id;
     char *created_at_clock_domain;
     long long created_at_value;
+    long long created_at_frequency;
+    int has_created_at_frequency;
     int has_metadata;
     COMTRACE_ANALYSIS_SOURCE *sources;
     size_t source_count;
@@ -115,6 +117,14 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_metadata(
     const char *document_id,
     long long created_at_value,
     const char *clock_domain
+);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_metadata_ex(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const char *document_id,
+    long long created_at_value,
+    const char *clock_domain,
+    long long created_at_frequency
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_to_json(

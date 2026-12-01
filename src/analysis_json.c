@@ -172,8 +172,17 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_to_json(
             goto allocation_failure;
     }
     if (!append_text(&buffer, ",\"clock_domain\":") ||
-        !append_string(&buffer, document->created_at_clock_domain) ||
-        !append_text(&buffer, "}")) goto allocation_failure;
+        !append_string(&buffer, document->created_at_clock_domain)) goto allocation_failure;
+    if (document->has_created_at_frequency) {
+        char frequency[32];
+        int frequency_count = snprintf(frequency, sizeof(frequency), "%lld",
+            document->created_at_frequency);
+        if (frequency_count < 0 || (size_t)frequency_count >= sizeof(frequency) ||
+            !append_text(&buffer, ",\"frequency\":") ||
+            !append_n(&buffer, frequency, (size_t)frequency_count))
+            goto allocation_failure;
+    }
+    if (!append_text(&buffer, "}")) goto allocation_failure;
 
     if (!append_array_start(&buffer, "sources")) goto allocation_failure;
     for (index = 0U; index < document->source_count; ++index) {
