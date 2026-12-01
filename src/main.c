@@ -70,7 +70,7 @@ static void print_usage(const wchar_t *program_name)
     wprintf(L"    %ls --inspect capture.etl\n\n", program_name);
     wprintf(L"  Find something in a trace\n");
     wprintf(L"    Search all events, or narrow the results to COM, OLE, a process, or an identifier.\n");
-    wprintf(L"    %ls --search capture.etl --com --pid 1234\n");
+    wprintf(L"    %ls --search capture.etl --com --pid 1234\n", program_name);
     wprintf(L"    %ls --search capture.etl --clsid {CLSID}\n\n", program_name);
     wprintf(L"  Compare two traces\n");
     wprintf(L"    See what changed between two captures. Add --json for structured output.\n");
@@ -78,7 +78,7 @@ static void print_usage(const wchar_t *program_name)
     wprintf(L"  Inspect COM registrations\n");
     wprintf(L"    List registered COM classes and interfaces in the 32-bit and 64-bit registry views.\n");
     wprintf(L"    This scan is read-only. Add --view 32 or --view 64 to select one view.\n");
-    wprintf(L"    %ls --com-registry\n");
+    wprintf(L"    %ls --com-registry\n", program_name);
     wprintf(L"    %ls --com-registry --view 64 --json\n\n", program_name);
     wprintf(L"  Create or check an archive\n");
     wprintf(L"    Use ComTraceArchive.exe to convert ETL traces to CTRA or validate an archive.\n");
