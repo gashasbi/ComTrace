@@ -17,6 +17,16 @@ typedef struct {
 } COMTRACE_ANALYSIS_SOURCE_INPUT;
 
 typedef struct {
+    const char *key;
+    const char *value;
+} COMTRACE_ANALYSIS_PROPERTY_INPUT;
+
+typedef struct {
+    char *key;
+    char *value;
+} COMTRACE_ANALYSIS_PROPERTY;
+
+typedef struct {
     const char *entity_id;
     const char *type;
     const char *const *evidence_ids;
@@ -87,6 +97,10 @@ typedef struct {
     char *type;
     char **evidence_ids;
     size_t evidence_count;
+    COMTRACE_ANALYSIS_PROPERTY *identity;
+    size_t identity_count;
+    COMTRACE_ANALYSIS_PROPERTY *attributes;
+    size_t attribute_count;
 } COMTRACE_ANALYSIS_ENTITY;
 
 typedef struct {
@@ -196,6 +210,15 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_source_details(
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_entity(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_ANALYSIS_ENTITY_INPUT *entity
+);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_entity_full(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_ANALYSIS_ENTITY_INPUT *entity,
+    const COMTRACE_ANALYSIS_PROPERTY_INPUT *identity,
+    size_t identity_count,
+    const COMTRACE_ANALYSIS_PROPERTY_INPUT *attributes,
+    size_t attribute_count
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence(

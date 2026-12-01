@@ -317,6 +317,43 @@ static int test_evidence_details(void)
     return 1;
 }
 
+static int test_entity_identity_and_attributes(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_ENTITY_INPUT entity = { "process-4242", "process", NULL, 0U };
+    COMTRACE_ANALYSIS_PROPERTY_INPUT identity[] = {
+        { "pid", "4242" }, { "creation_time", "987654321" }
+    };
+    COMTRACE_ANALYSIS_PROPERTY_INPUT attributes[] = {
+        { "image_path", "C:\\Windows\\System32\\example.exe" },
+        { "session_id", "1" }
+    };
+    char *json = NULL;
+    size_t length = 0U;
+    COMTRACE_ANALYSIS_STATUS status;
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_add_entity_full(
+        &document, &entity, identity, 2U, attributes, 2U);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        status = comtrace_analysis_document_set_metadata(
+            &document, "document-entity-properties", 1LL, "system_time");
+    }
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        status = comtrace_analysis_document_to_json(&document, &json, &length);
+    }
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL ||
+        strstr(json, "\"identity\":{\"pid\":\"4242\",\"creation_time\":\"987654321\"}") == NULL ||
+        strstr(json, "\"attributes\":{\"image_path\":\"C:\\\\Windows\\\\System32\\\\example.exe\",\"session_id\":\"1\"}") == NULL) {
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+}
+
 int main(void)
 {
     if (!test_valid_document()) { fputs("test_valid_document failed\\n", stderr); return 1; }
@@ -324,6 +361,7 @@ int main(void)
     if (!test_duplicate_ids()) { fputs("test_duplicate_ids failed\\n", stderr); return 1; }
     if (!test_schema_enum_validation()) { fputs("test_schema_enum_validation failed\\n", stderr); return 1; }
     if (!test_timestamp_frequency()) { fputs("test_timestamp_frequency failed\\n", stderr); return 1; }
+    if (!test_entity_identity_and_attributes()) { fputs("test_entity_identity_and_attributes failed\\n", stderr); return 1; }
     if (!test_evidence_details()) { fputs("test_evidence_details failed\\n", stderr); return 1; }
     if (!test_source_reference_details()) { fputs("test_source_reference_details failed\\n", stderr); return 1; }
     if (!test_source_details()) { fputs("test_source_details failed\\n", stderr); return 1; }

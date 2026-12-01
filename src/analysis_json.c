@@ -101,12 +101,32 @@ static int append_source(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_SOURCE *so
     return append_text(buffer, "}");
 }
 
+static int append_properties(JSON_BUFFER *buffer,
+    const COMTRACE_ANALYSIS_PROPERTY *properties, size_t count)
+{
+    size_t index;
+    if (!append_text(buffer, "{")) return 0;
+    for (index = 0U; index < count; ++index) {
+        if (index != 0U && !append_text(buffer, ",")) return 0;
+        if (!append_string(buffer, properties[index].key) ||
+            !append_text(buffer, ":") ||
+            !append_string(buffer, properties[index].value)) return 0;
+    }
+    return append_text(buffer, "}");
+}
+
 static int append_entity(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_ENTITY *entity)
 {
     if (!append_text(buffer, "{\"entity_id\":") ||
         !append_string(buffer, entity->entity_id) ||
         !append_text(buffer, ",\"type\":") ||
         !append_string(buffer, entity->type)) return 0;
+    if (entity->identity_count != 0U &&
+        (!append_text(buffer, ",\"identity\":") ||
+         !append_properties(buffer, entity->identity, entity->identity_count))) return 0;
+    if (entity->attribute_count != 0U &&
+        (!append_text(buffer, ",\"attributes\":") ||
+         !append_properties(buffer, entity->attributes, entity->attribute_count))) return 0;
     if (entity->evidence_count != 0U &&
         (!append_text(buffer, ",\"evidence_ids\":") ||
          !append_ids(buffer, entity->evidence_ids, entity->evidence_count))) return 0;
