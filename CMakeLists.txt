@@ -14,6 +14,16 @@ if(COMTRACE_ANALYSIS_SCHEMA_VERSION_ERROR OR NOT COMTRACE_ANALYSIS_SCHEMA_VERSIO
     message(FATAL_ERROR "The ComTrace analysis model schema version is invalid.")
 endif()
 
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/schemas/comtrace.com_registry.v1.schema.json" COMTRACE_COM_REGISTRY_SCHEMA_JSON)
+string(JSON COMTRACE_COM_REGISTRY_SCHEMA_ID ERROR_VARIABLE COMTRACE_COM_REGISTRY_SCHEMA_ERROR GET "${COMTRACE_COM_REGISTRY_SCHEMA_JSON}" properties schema_id const)
+if(COMTRACE_COM_REGISTRY_SCHEMA_ERROR OR NOT COMTRACE_COM_REGISTRY_SCHEMA_ID STREQUAL "comtrace.com_registry")
+    message(FATAL_ERROR "The ComTrace COM registry schema is missing or invalid.")
+endif()
+string(JSON COMTRACE_COM_REGISTRY_SCHEMA_VERSION ERROR_VARIABLE COMTRACE_COM_REGISTRY_SCHEMA_VERSION_ERROR GET "${COMTRACE_COM_REGISTRY_SCHEMA_JSON}" properties schema_version const)
+if(COMTRACE_COM_REGISTRY_SCHEMA_VERSION_ERROR OR NOT COMTRACE_COM_REGISTRY_SCHEMA_VERSION STREQUAL "1")
+    message(FATAL_ERROR "The ComTrace COM registry schema version is invalid.")
+endif()
+
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 set(CMAKE_C_STANDARD 17)
@@ -83,6 +93,11 @@ target_include_directories(ComTraceCapture PUBLIC src)
 target_link_libraries(ComTraceCapture PUBLIC Advapi32)
 comtrace_apply_warnings(ComTraceCapture)
 
+add_library(ComTraceComRegistry STATIC src/com_registry_catalog.c)
+target_include_directories(ComTraceComRegistry PUBLIC src)
+target_link_libraries(ComTraceComRegistry PUBLIC Advapi32 Ole32)
+comtrace_apply_warnings(ComTraceComRegistry)
+
 add_library(ComTraceLifetimeInstrumentation STATIC
     src/com_lifetime.c
 )
@@ -122,7 +137,7 @@ comtrace_apply_warnings(ComTraceComServerClient)
 
 add_executable(ComTrace src/main.c)
 target_include_directories(ComTrace PRIVATE src)
-target_link_libraries(ComTrace PRIVATE ComTraceInspection ComTraceCapture)
+target_link_libraries(ComTrace PRIVATE ComTraceInspection ComTraceCapture ComTraceComRegistry)
 comtrace_apply_warnings(ComTrace)
 
 add_executable(ComTraceArchive
@@ -393,6 +408,15 @@ if(BUILD_TESTING)
     endif()
 
     add_test(NAME comtrace_process_lifecycle COMMAND ComTraceProcessLifecycleTests)
+
+    add_executable(ComTraceComRegistryCatalogTests
+        tests/test_com_registry_catalog.c
+        src/com_registry_catalog.c
+    )
+    target_include_directories(ComTraceComRegistryCatalogTests PRIVATE src)
+    target_link_libraries(ComTraceComRegistryCatalogTests PRIVATE Advapi32 Ole32)
+    comtrace_apply_warnings(ComTraceComRegistryCatalogTests)
+    add_test(NAME comtrace_com_registry_catalog COMMAND ComTraceComRegistryCatalogTests)
 
     add_executable(ComTraceComIdentityTests
         tests/test_com_identity.c
@@ -710,6 +734,13 @@ if(BUILD_TESTING)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/com_identity_case.cmake"
     )
     set_tests_properties(comtrace_com_identity PROPERTIES RUN_SERIAL TRUE)
+    add_test(
+        NAME comtrace_com_registry_cli
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/com_registry_catalog_case.cmake"
+    )
+
     add_executable(ComTraceDynamicFixture tests/dynamic_fixture.c)
     target_link_libraries(ComTraceDynamicFixture PRIVATE Advapi32)
     set(COMTRACE_DYNAMIC_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/dynamic-fixture/$<CONFIG>")

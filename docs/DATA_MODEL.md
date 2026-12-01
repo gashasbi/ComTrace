@@ -134,6 +134,7 @@ A conforming document must also satisfy these cross-record rules, which JSON Sch
 |---|---|---|
 | `EVENT_RECORD` / `COMTRACE_OWNED_EVENT_RECORD` | Source reference and raw event evidence | Preserve provider, descriptor, process/thread, timestamp, activity, extended data, and user payload coordinates. |
 | `COMTRACE_COM_OBJECT_IDENTITY` | COM object and identifier entities plus decoded-field evidence | Keep each `has_*` flag; do not infer missing CLSID/IID/IPID/OID. |
+| COM registry catalog | CLSID/IID static metadata with hive, registry view, source path, and bounded field values | Keep HKCU/HKLM and 32/64-bit views distinct; mark partial scans and truncated values; do not treat registration as proof of activation. |
 | `COMTRACE_PROCESS_LIFECYCLE_CATALOG` | Process entities with trace-local generations | Retain unresolved generation as unknown. |
 | COM/RPC/OLE/DDE timeline records | Operation/call/conversation entities and candidate/observed relationships | Preserve match type, unmatched state, invalid duration order, and ambiguity flags. |
 | `COMTRACE_LIFETIME_RECORD` | Instrumented COM object entity plus lifecycle evidence | Preserve instrumentation namespace, object instance ID, process generation, interface/native identity arrays, and counters. |
@@ -147,7 +148,7 @@ A conforming document must also satisfy these cross-record rules, which JSON Sch
 2. Add adapters first for process lifecycle and COM identity, with round-trip JSON fixtures and source-reference assertions.
 3. Add timeline adapters while preserving unmatched and ambiguous outcomes.
 4. Add graph export as a view over model entities/relationships; retain the current graph API until output equivalence tests pass.
-5. Add static PE/registry entities only when those parsers exist and can provide source references.
+5. Extend the COM registry inventory and adapt its records into the shared analysis model only when stable source references and provenance are available.
 6. Consider SQLite as an indexed persistence layer only after the schema and JSON exchange contract stabilize.
 
 No existing subsystem should be migrated by deleting its evidence or by changing CTRA v1/v2.

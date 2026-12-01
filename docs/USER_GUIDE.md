@@ -54,6 +54,24 @@ Filters can be combined. See [Search filters](SEARCH.md) for examples.
 
 Add `--json` for machine-readable output. Comparison is based on the events and identifiers available in each trace.
 
+## Inspect COM registrations
+
+List registered COM classes and interfaces from both 32-bit and 64-bit registry views:
+
+```powershell
+.\ComTrace.exe --com-registry
+```
+
+Select one registry view or emit JSON for automation:
+
+```powershell
+.\ComTrace.exe --com-registry --view 32
+.\ComTrace.exe --com-registry --view 64
+.\ComTrace.exe --com-registry --view both --json
+```
+
+The inventory is read-only. It reports registration metadata, not proof that a server is running or that activation will succeed. Check the partial-scan and truncation counters in JSON output. See [COM Foundation](COM_FOUNDATION.md) for field coverage and limitations.
+
 ## Save a portable archive
 
 Convert ETL to CTRA:
