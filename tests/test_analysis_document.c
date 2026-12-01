@@ -26,6 +26,8 @@ static int test_valid_document(void)
     COMTRACE_ANALYSIS_STATUS status;
 
     comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_set_metadata(&document, "document-1", 123456789LL, "system_time");
+    if (status != COMTRACE_ANALYSIS_SUCCESS) { comtrace_analysis_document_destroy(&document); return 0; }
     status = comtrace_analysis_document_add_source(&document, &source);
     if (status != COMTRACE_ANALYSIS_SUCCESS) {
         comtrace_analysis_document_destroy(&document);
@@ -53,6 +55,19 @@ static int test_valid_document(void)
     }
 
     status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        char *json = NULL;
+        size_t json_length = 0U;
+        status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+        if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
+            strstr(json, "\\\"schema_id\\\":\\\"comtrace.analysis\\\"") == NULL ||
+            strstr(json, "document-1") == NULL || strstr(json, "process-1") == NULL) {
+            comtrace_analysis_json_free(json);
+            comtrace_analysis_document_destroy(&document);
+            return 0;
+        }
+        comtrace_analysis_json_free(json);
+    }
     if (status == COMTRACE_ANALYSIS_SUCCESS &&
         strcmp(document.sources[0].locator, "trace.ctra") == 0 &&
         strcmp(document.entities[0].evidence_ids[0], "evidence-1") == 0) {

@@ -1,0 +1,210 @@
+#include "comtrace_analysis.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    char *data;
+    size_t length;
+    size_t capacity;
+} JSON_BUFFER;
+
+static int reserve(JSON_BUFFER *buffer, size_t extra)
+{
+    size_t needed;
+    size_t capacity;
+    char *next;
+
+    if (extra > (size_t)-1 - buffer->length - 1U) return 0;
+    needed = buffer->length + extra + 1U;
+    if (needed <= buffer->capacity) return 1;
+    capacity = buffer->capacity == 0U ? 256U : buffer->capacity;
+    while (capacity < needed) {
+        if (capacity > (size_t)-1 / 2U) { capacity = needed; break; }
+        capacity *= 2U;
+    }
+    next = (char *)realloc(buffer->data, capacity);
+    if (next == NULL) return 0;
+    buffer->data = next;
+    buffer->capacity = capacity;
+    return 1;
+}
+
+static int append_n(JSON_BUFFER *buffer, const char *value, size_t length)
+{
+    if (!reserve(buffer, length)) return 0;
+    memcpy(buffer->data + buffer->length, value, length);
+    buffer->length += length;
+    buffer->data[buffer->length] = '\0';
+    return 1;
+}
+
+static int append_text(JSON_BUFFER *buffer, const char *value)
+{
+    return append_n(buffer, value, strlen(value));
+}
+
+static int append_string(JSON_BUFFER *buffer, const char *value)
+{
+    const unsigned char *cursor = (const unsigned char *)value;
+    if (!append_text(buffer, "\"")) return 0;
+    while (*cursor != 0U) {
+        char escaped[7];
+        switch (*cursor) {
+        case '"': if (!append_text(buffer, "\\\"")) return 0; break;
+        case '\\': if (!append_text(buffer, "\\\\")) return 0; break;
+        case '\b': if (!append_text(buffer, "\\b")) return 0; break;
+        case '\f': if (!append_text(buffer, "\\f")) return 0; break;
+        case '\n': if (!append_text(buffer, "\\n")) return 0; break;
+        case '\r': if (!append_text(buffer, "\\r")) return 0; break;
+        case '\t': if (!append_text(buffer, "\\t")) return 0; break;
+        default:
+            if (*cursor < 0x20U) {
+                (void)snprintf(escaped, sizeof(escaped), "\\u%04x", (unsigned int)*cursor);
+                if (!append_text(buffer, escaped)) return 0;
+            } else if (!append_n(buffer, (const char *)cursor, 1U)) return 0;
+        }
+        ++cursor;
+    }
+    return append_text(buffer, "\"");
+}
+
+static int append_ids(JSON_BUFFER *buffer, char *const *ids, size_t count)
+{
+    size_t index;
+    if (!append_text(buffer, "[")) return 0;
+    for (index = 0U; index < count; ++index) {
+        if (index != 0U && !append_text(buffer, ",")) return 0;
+        if (!append_string(buffer, ids[index])) return 0;
+    }
+    return append_text(buffer, "]");
+}
+
+static int append_source(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_SOURCE *source)
+{
+    if (!append_text(buffer, "{\"source_id\":") ||
+        !append_string(buffer, source->source_id) ||
+        !append_text(buffer, ",\"kind\":") ||
+        !append_string(buffer, source->kind)) return 0;
+    if (source->locator != NULL &&
+        (!append_text(buffer, ",\"locator\":") || !append_string(buffer, source->locator))) return 0;
+    return append_text(buffer, "}");
+}
+
+static int append_entity(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_ENTITY *entity)
+{
+    if (!append_text(buffer, "{\"entity_id\":") ||
+        !append_string(buffer, entity->entity_id) ||
+        !append_text(buffer, ",\"type\":") ||
+        !append_string(buffer, entity->type)) return 0;
+    if (entity->evidence_count != 0U &&
+        (!append_text(buffer, ",\"evidence_ids\":") ||
+         !append_ids(buffer, entity->evidence_ids, entity->evidence_count))) return 0;
+    return append_text(buffer, "}");
+}
+
+static int append_evidence(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_EVIDENCE *evidence)
+{
+    size_t index;
+    if (!append_text(buffer, "{\"evidence_id\":") ||
+        !append_string(buffer, evidence->evidence_id) ||
+        !append_text(buffer, ",\"kind\":") ||
+        !append_string(buffer, evidence->kind) ||
+        !append_text(buffer, ",\"source_references\":[")) return 0;
+    for (index = 0U; index < evidence->source_reference_count; ++index) {
+        if (index != 0U && !append_text(buffer, ",")) return 0;
+        if (!append_text(buffer, "{\"source_id\":") ||
+            !append_string(buffer, evidence->source_references[index].source_id) ||
+            !append_text(buffer, "}")) return 0;
+    }
+    return append_text(buffer, "]}");
+}
+
+static int append_relationship(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_RELATIONSHIP *item)
+{
+    if (!append_text(buffer, "{\"relationship_id\":") ||
+        !append_string(buffer, item->relationship_id) ||
+        !append_text(buffer, ",\"source_entity_id\":") ||
+        !append_string(buffer, item->source_entity_id) ||
+        !append_text(buffer, ",\"target_entity_id\":") ||
+        !append_string(buffer, item->target_entity_id) ||
+        !append_text(buffer, ",\"type\":") ||
+        !append_string(buffer, item->type) ||
+        !append_text(buffer, ",\"state\":") ||
+        !append_string(buffer, item->state) ||
+        !append_text(buffer, ",\"confidence\":") ||
+        !append_string(buffer, item->confidence) ||
+        !append_text(buffer, ",\"evidence_ids\":") ||
+        !append_ids(buffer, item->evidence_ids, item->evidence_count)) return 0;
+    return append_text(buffer, "}");
+}
+
+static int append_array_start(JSON_BUFFER *buffer, const char *name)
+{
+    return append_text(buffer, ",\"") && append_text(buffer, name) && append_text(buffer, "\":[");
+}
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_to_json(
+    const COMTRACE_ANALYSIS_DOCUMENT *document,
+    char **json_out,
+    size_t *length_out)
+{
+    JSON_BUFFER buffer = { 0 };
+    size_t index;
+
+    if (document == NULL || json_out == NULL || length_out == NULL ||
+        !document->has_metadata || document->document_id == NULL ||
+        document->created_at_clock_domain == NULL) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    *json_out = NULL;
+    *length_out = 0U;
+    if (comtrace_analysis_document_validate(document) != COMTRACE_ANALYSIS_SUCCESS) {
+        return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+    }
+    if (!append_text(&buffer, "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":") ||
+        !append_string(&buffer, document->document_id) ||
+        !append_text(&buffer, ",\"created_at\":{\"value\":")) goto allocation_failure;
+    {
+        char number[32];
+        int count = snprintf(number, sizeof(number), "%lld", document->created_at_value);
+        if (count < 0 || (size_t)count >= sizeof(number) || !append_n(&buffer, number, (size_t)count))
+            goto allocation_failure;
+    }
+    if (!append_text(&buffer, ",\"clock_domain\":") ||
+        !append_string(&buffer, document->created_at_clock_domain) ||
+        !append_text(&buffer, "}")) goto allocation_failure;
+
+    if (!append_array_start(&buffer, "sources")) goto allocation_failure;
+    for (index = 0U; index < document->source_count; ++index) {
+        if (index != 0U && !append_text(&buffer, ",")) goto allocation_failure;
+        if (!append_source(&buffer, &document->sources[index])) goto allocation_failure;
+    }
+    if (!append_text(&buffer, "]") || !append_array_start(&buffer, "entities")) goto allocation_failure;
+    for (index = 0U; index < document->entity_count; ++index) {
+        if (index != 0U && !append_text(&buffer, ",")) goto allocation_failure;
+        if (!append_entity(&buffer, &document->entities[index])) goto allocation_failure;
+    }
+    if (!append_text(&buffer, "]") || !append_array_start(&buffer, "relationships")) goto allocation_failure;
+    for (index = 0U; index < document->relationship_count; ++index) {
+        if (index != 0U && !append_text(&buffer, ",")) goto allocation_failure;
+        if (!append_relationship(&buffer, &document->relationships[index])) goto allocation_failure;
+    }
+    if (!append_text(&buffer, "]") || !append_array_start(&buffer, "evidence")) goto allocation_failure;
+    for (index = 0U; index < document->evidence_count; ++index) {
+        if (index != 0U && !append_text(&buffer, ",")) goto allocation_failure;
+        if (!append_evidence(&buffer, &document->evidence[index])) goto allocation_failure;
+    }
+    if (!append_text(&buffer, "]}")) goto allocation_failure;
+    *json_out = buffer.data;
+    *length_out = buffer.length;
+    return COMTRACE_ANALYSIS_SUCCESS;
+
+allocation_failure:
+    free(buffer.data);
+    return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
+}
+
+void comtrace_analysis_json_free(char *json)
+{
+    free(json);
+}

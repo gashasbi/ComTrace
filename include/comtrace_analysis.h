@@ -81,6 +81,10 @@ typedef struct {
 } COMTRACE_ANALYSIS_RELATIONSHIP;
 
 typedef struct {
+    char *document_id;
+    char *created_at_clock_domain;
+    long long created_at_value;
+    int has_metadata;
     COMTRACE_ANALYSIS_SOURCE *sources;
     size_t source_count;
     size_t source_capacity;
@@ -105,6 +109,21 @@ typedef enum {
 
 void comtrace_analysis_document_init(COMTRACE_ANALYSIS_DOCUMENT *document);
 void comtrace_analysis_document_destroy(COMTRACE_ANALYSIS_DOCUMENT *document);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_metadata(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const char *document_id,
+    long long created_at_value,
+    const char *clock_domain
+);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_to_json(
+    const COMTRACE_ANALYSIS_DOCUMENT *document,
+    char **json_out,
+    size_t *length_out
+);
+
+void comtrace_analysis_json_free(char *json);
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_source(
     COMTRACE_ANALYSIS_DOCUMENT *document,

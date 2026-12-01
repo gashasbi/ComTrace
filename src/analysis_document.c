@@ -106,6 +106,9 @@ void comtrace_analysis_document_destroy(COMTRACE_ANALYSIS_DOCUMENT *document)
         return;
     }
 
+    free(document->document_id);
+    free(document->created_at_clock_domain);
+
     for (index = 0U; index < document->source_count; ++index) {
         free(document->sources[index].source_id);
         free(document->sources[index].kind);
@@ -525,5 +528,37 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
         }
     }
 
+    return COMTRACE_ANALYSIS_SUCCESS;
+}
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_metadata(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const char *document_id,
+    long long created_at_value,
+    const char *clock_domain
+)
+{
+    char *id_copy;
+    char *clock_copy;
+
+    if (document == NULL || document->has_metadata || document_id == NULL ||
+        document_id[0] == '\0' || clock_domain == NULL ||
+        (strcmp(clock_domain, "etw_qpc") != 0 &&
+         strcmp(clock_domain, "system_time") != 0 &&
+         strcmp(clock_domain, "file_time") != 0 &&
+         strcmp(clock_domain, "unknown") != 0)) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+    id_copy = copy_string(document_id);
+    clock_copy = copy_string(clock_domain);
+    if (id_copy == NULL || clock_copy == NULL) {
+        free(id_copy);
+        free(clock_copy);
+        return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
+    }
+    document->document_id = id_copy;
+    document->created_at_clock_domain = clock_copy;
+    document->created_at_value = created_at_value;
+    document->has_metadata = 1;
     return COMTRACE_ANALYSIS_SUCCESS;
 }
