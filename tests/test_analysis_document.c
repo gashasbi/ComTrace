@@ -15,9 +15,12 @@ static int test_valid_document(void)
     COMTRACE_ANALYSIS_ENTITY_INPUT entity = {
         "process-1", "process", entity_evidence, 1U
     };
+    COMTRACE_ANALYSIS_ENTITY_INPUT target_entity = {
+        "process-2", "process", entity_evidence, 1U
+    };
     const char *relationship_evidence[] = { "evidence-1" };
     COMTRACE_ANALYSIS_RELATIONSHIP_INPUT relationship = {
-        "relationship-1", "process-1", "process-1", "process_observes",
+        "relationship-1", "process-1", "process-2", "process_calls_process",
         "observed", "high", relationship_evidence, 1U
     };
     COMTRACE_ANALYSIS_STATUS status;
@@ -34,6 +37,11 @@ static int test_valid_document(void)
         return 0;
     }
     status = comtrace_analysis_document_add_entity(&document, &entity);
+    if (status != COMTRACE_ANALYSIS_SUCCESS) {
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    status = comtrace_analysis_document_add_entity(&document, &target_entity);
     if (status != COMTRACE_ANALYSIS_SUCCESS) {
         comtrace_analysis_document_destroy(&document);
         return 0;
