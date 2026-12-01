@@ -207,6 +207,10 @@ void comtrace_analysis_document_destroy(COMTRACE_ANALYSIS_DOCUMENT *document)
         size_t reference_index;
         free(document->evidence[index].evidence_id);
         free(document->evidence[index].kind);
+        free(document->evidence[index].observed_value);
+        free(document->evidence[index].decoder_name);
+        free(document->evidence[index].decoder_version);
+        free(document->evidence[index].notes);
         for (reference_index = 0U;
             reference_index < document->evidence[index].source_reference_count;
             ++reference_index) {
@@ -403,10 +407,11 @@ static int valid_guid(const char *value)
     return 1;
 }
 
-COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_ex(
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_full(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_ANALYSIS_EVIDENCE_INPUT *evidence,
-    const COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT *reference_details
+    const COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT *reference_details,
+    const COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT *evidence_details
 )
 {
     COMTRACE_ANALYSIS_EVIDENCE item;
@@ -420,13 +425,35 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_ex(
     }
 
     memset(&item, 0, sizeof(item));
+    if (evidence_details != NULL &&
+        ((evidence_details->decoder_name == NULL) != (evidence_details->decoder_version == NULL) ||
+         (evidence_details->decoder_name != NULL &&
+          (!has_text(evidence_details->decoder_name) || !has_text(evidence_details->decoder_version))))) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+
     item.evidence_id = copy_string(evidence->evidence_id);
     item.kind = copy_string(evidence->kind);
+    if (evidence_details != NULL) {
+        item.observed_value = copy_string(evidence_details->observed_value);
+        item.decoder_name = copy_string(evidence_details->decoder_name);
+        item.decoder_version = copy_string(evidence_details->decoder_version);
+        item.notes = copy_string(evidence_details->notes);
+    }
     item.source_references = (COMTRACE_ANALYSIS_SOURCE_REFERENCE *)calloc(
         evidence->source_reference_count, sizeof(*item.source_references));
-    if (item.evidence_id == NULL || item.kind == NULL || item.source_references == NULL) {
+    if (item.evidence_id == NULL || item.kind == NULL || item.source_references == NULL ||
+        (evidence_details != NULL &&
+         ((evidence_details->observed_value != NULL && item.observed_value == NULL) ||
+          (evidence_details->decoder_name != NULL && item.decoder_name == NULL) ||
+          (evidence_details->decoder_version != NULL && item.decoder_version == NULL) ||
+          (evidence_details->notes != NULL && item.notes == NULL)))) {
         free(item.evidence_id);
         free(item.kind);
+        free(item.observed_value);
+        free(item.decoder_name);
+        free(item.decoder_version);
+        free(item.notes);
         free(item.source_references);
         return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
     }
@@ -442,6 +469,10 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_ex(
             free(item.source_references);
             free(item.evidence_id);
             free(item.kind);
+            free(item.observed_value);
+            free(item.decoder_name);
+            free(item.decoder_version);
+            free(item.notes);
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         }
         item.source_references[index].source_id =
@@ -456,6 +487,10 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_ex(
             free(item.source_references);
             free(item.evidence_id);
             free(item.kind);
+            free(item.observed_value);
+            free(item.decoder_name);
+            free(item.decoder_version);
+            free(item.notes);
             return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
         }
         if (reference_details != NULL) {
@@ -473,6 +508,10 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_ex(
                 free(item.source_references);
                 free(item.evidence_id);
                 free(item.kind);
+                free(item.observed_value);
+                free(item.decoder_name);
+                free(item.decoder_version);
+                free(item.notes);
                 return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
             }
             reference->has_record_index = details->has_record_index != 0;
@@ -498,6 +537,10 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_ex(
                 free(item.source_references);
                 free(item.evidence_id);
                 free(item.kind);
+                free(item.observed_value);
+                free(item.decoder_name);
+                free(item.decoder_version);
+                free(item.notes);
                 return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
             }
         }
@@ -514,11 +557,25 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_ex(
         free(item.source_references);
         free(item.evidence_id);
         free(item.kind);
+        free(item.observed_value);
+        free(item.decoder_name);
+        free(item.decoder_version);
+        free(item.notes);
         return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
     }
 
     document->evidence[document->evidence_count++] = item;
     return COMTRACE_ANALYSIS_SUCCESS;
+}
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_ex(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_ANALYSIS_EVIDENCE_INPUT *evidence,
+    const COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT *reference_details
+)
+{
+    return comtrace_analysis_document_add_evidence_full(
+        document, evidence, reference_details, NULL);
 }
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence(

@@ -50,6 +50,13 @@ typedef struct {
 } COMTRACE_ANALYSIS_EVIDENCE_INPUT;
 
 typedef struct {
+    const char *observed_value;
+    const char *decoder_name;
+    const char *decoder_version;
+    const char *notes;
+} COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT;
+
+typedef struct {
     const char *relationship_id;
     const char *source_entity_id;
     const char *target_entity_id;
@@ -103,6 +110,10 @@ typedef struct {
     char *kind;
     COMTRACE_ANALYSIS_SOURCE_REFERENCE *source_references;
     size_t source_reference_count;
+    char *observed_value;
+    char *decoder_name;
+    char *decoder_version;
+    char *notes;
 } COMTRACE_ANALYSIS_EVIDENCE;
 
 typedef struct {
@@ -196,6 +207,13 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_ex(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_ANALYSIS_EVIDENCE_INPUT *evidence,
     const COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT *reference_details
+);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_full(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_ANALYSIS_EVIDENCE_INPUT *evidence,
+    const COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT *reference_details,
+    const COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT *evidence_details
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_relationship(

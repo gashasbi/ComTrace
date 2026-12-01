@@ -278,6 +278,45 @@ static int test_source_reference_details(void)
     return 1;
 }
 
+static int test_evidence_details(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "source-evidence", "etl", "trace.etl" };
+    COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT source_reference = { "source-evidence" };
+    COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence = {
+        "evidence-details", "decoded_field", &source_reference, 1U
+    };
+    COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT details = {
+        "ProcessId=4242", "ComTrace.TdhDecoder", "1.2.0", "Decoded from ETW event payload"
+    };
+    char *json = NULL;
+    size_t length = 0U;
+    COMTRACE_ANALYSIS_STATUS status;
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        status = comtrace_analysis_document_add_evidence_full(&document, &evidence, NULL, &details);
+    }
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        status = comtrace_analysis_document_set_metadata(&document, "document-evidence", 1LL, "system_time");
+    }
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        status = comtrace_analysis_document_to_json(&document, &json, &length);
+    }
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL ||
+        strstr(json, "\"observed_value\":\"ProcessId=4242\"") == NULL ||
+        strstr(json, "\"decoder\":{\"name\":\"ComTrace.TdhDecoder\",\"version\":\"1.2.0\"}") == NULL ||
+        strstr(json, "\"notes\":\"Decoded from ETW event payload\"") == NULL) {
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+}
+
 int main(void)
 {
     if (!test_valid_document()) { fputs("test_valid_document failed\\n", stderr); return 1; }
@@ -285,6 +324,7 @@ int main(void)
     if (!test_duplicate_ids()) { fputs("test_duplicate_ids failed\\n", stderr); return 1; }
     if (!test_schema_enum_validation()) { fputs("test_schema_enum_validation failed\\n", stderr); return 1; }
     if (!test_timestamp_frequency()) { fputs("test_timestamp_frequency failed\\n", stderr); return 1; }
+    if (!test_evidence_details()) { fputs("test_evidence_details failed\\n", stderr); return 1; }
     if (!test_source_reference_details()) { fputs("test_source_reference_details failed\\n", stderr); return 1; }
     if (!test_source_details()) { fputs("test_source_details failed\\n", stderr); return 1; }
     if (!test_serializer_preserves_validation_status()) { fputs("test_serializer_preserves_validation_status failed\\n", stderr); return 1; }

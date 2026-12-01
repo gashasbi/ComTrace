@@ -162,7 +162,20 @@ static int append_evidence(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_EVIDENCE
         if (index != 0U && !append_text(buffer, ",")) return 0;
         if (!append_source_reference(buffer, &evidence->source_references[index])) return 0;
     }
-    return append_text(buffer, "]}");
+    if (!append_text(buffer, "]")) return 0;
+    if (evidence->observed_value != NULL &&
+        (!append_text(buffer, ",\"observed_value\":") ||
+         !append_string(buffer, evidence->observed_value))) return 0;
+    if (evidence->decoder_name != NULL &&
+        (!append_text(buffer, ",\"decoder\":{\"name\":") ||
+         !append_string(buffer, evidence->decoder_name) ||
+         !append_text(buffer, ",\"version\":") ||
+         !append_string(buffer, evidence->decoder_version) ||
+         !append_text(buffer, "}"))) return 0;
+    if (evidence->notes != NULL &&
+        (!append_text(buffer, ",\"notes\":") ||
+         !append_string(buffer, evidence->notes))) return 0;
+    return append_text(buffer, "}");
 }
 
 static int append_relationship(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_RELATIONSHIP *item)
