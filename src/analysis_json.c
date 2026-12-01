@@ -153,14 +153,15 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_to_json(
     JSON_BUFFER buffer = { 0 };
     size_t index;
 
+    COMTRACE_ANALYSIS_STATUS validation_status;
+
+    if (json_out != NULL) *json_out = NULL;
+    if (length_out != NULL) *length_out = 0U;
     if (document == NULL || json_out == NULL || length_out == NULL ||
         !document->has_metadata || document->document_id == NULL ||
         document->created_at_clock_domain == NULL) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-    *json_out = NULL;
-    *length_out = 0U;
-    if (comtrace_analysis_document_validate(document) != COMTRACE_ANALYSIS_SUCCESS) {
-        return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
-    }
+    validation_status = comtrace_analysis_document_validate(document);
+    if (validation_status != COMTRACE_ANALYSIS_SUCCESS) return validation_status;
     if (!append_text(&buffer, "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":") ||
         !append_string(&buffer, document->document_id) ||
         !append_text(&buffer, ",\"created_at\":{\"value\":")) goto allocation_failure;

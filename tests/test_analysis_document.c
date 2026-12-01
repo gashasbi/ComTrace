@@ -140,7 +140,8 @@ static int test_serializer_preserves_validation_status(void)
     COMTRACE_ANALYSIS_DOCUMENT document;
     COMTRACE_ANALYSIS_SOURCE_INPUT first = { "duplicate", "ctra", NULL };
     COMTRACE_ANALYSIS_SOURCE_INPUT second = { "duplicate", "etl", NULL };
-    char *json = (char *)1;
+    char marker;
+    char *json = &marker;
     size_t length = 42U;
     COMTRACE_ANALYSIS_STATUS status;
 
