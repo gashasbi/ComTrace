@@ -184,9 +184,19 @@ static int test_timestamp_frequency(void)
 
     comtrace_analysis_document_init(&document);
     status = comtrace_analysis_document_set_metadata_ex(
-        &document, "document-invalid-qpc", 1234LL, "system_time", 10000000LL);
+        &document, "document-system-time", 1234LL, "system_time", 10000000LL);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        status = comtrace_analysis_document_to_json(&document, &json, &length);
+    }
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL ||
+        strstr(json, "\\"frequency\\":10000000") == NULL) {
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
     comtrace_analysis_document_destroy(&document);
-    return status == COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    return 1;
 }
 
 static int test_source_details(void)
