@@ -61,6 +61,13 @@ target_include_directories(ComTraceArchiveIO PUBLIC src)
 target_link_libraries(ComTraceArchiveIO PUBLIC Advapi32)
 comtrace_apply_warnings(ComTraceArchiveIO)
 
+add_library(ComTraceDataModel STATIC src/analysis_document.c)
+target_include_directories(ComTraceDataModel PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>
+)
+comtrace_apply_warnings(ComTraceDataModel)
+
 add_library(ComTraceAnalysis STATIC
     src/com_lifetime_analysis.c
     src/process_lifecycle.c
@@ -75,7 +82,7 @@ add_library(ComTraceAnalysis STATIC
     src/trace_compare.c
 )
 target_include_directories(ComTraceAnalysis PUBLIC src)
-target_link_libraries(ComTraceAnalysis PUBLIC ComTraceEtw ComTraceArchiveIO)
+target_link_libraries(ComTraceAnalysis PUBLIC ComTraceEtw ComTraceArchiveIO ComTraceDataModel)
 comtrace_apply_warnings(ComTraceAnalysis)
 
 add_library(ComTraceInspection STATIC
@@ -388,6 +395,11 @@ if(BUILD_TESTING)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/dde_instrumentation_case.cmake"
     )
     set_tests_properties(comtrace_dde_instrumentation PROPERTIES RUN_SERIAL TRUE)
+
+    add_executable(ComTraceAnalysisDocumentTests tests/test_analysis_document.c)
+    target_link_libraries(ComTraceAnalysisDocumentTests PRIVATE ComTraceDataModel)
+    comtrace_apply_warnings(ComTraceAnalysisDocumentTests)
+    add_test(NAME comtrace_analysis_document COMMAND ComTraceAnalysisDocumentTests)
 
     add_executable(ComTraceProcessLifecycleTests
         tests/test_process_lifecycle.c
@@ -873,12 +885,13 @@ endif()
 install(TARGETS ComTrace ComTraceArchive
     RUNTIME DESTINATION .
 )
-install(TARGETS ComTraceLifetimeInstrumentation ComTraceDdeInstrumentation
+install(TARGETS ComTraceLifetimeInstrumentation ComTraceDdeInstrumentation ComTraceDataModel
     ARCHIVE DESTINATION lib
 )
 install(FILES
     include/comtrace_lifetime.h
     include/comtrace_dde.h
+    include/comtrace_analysis.h
     DESTINATION include
 )
 install(FILES README.md LICENSE DESTINATION .)
