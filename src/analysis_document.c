@@ -429,6 +429,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_entity_full(
         if (item.evidence_ids == NULL) {
             free(item.entity_id);
             free(item.type);
+            free_properties(item.identity, item.identity_count);
+            free_properties(item.attributes, item.attribute_count);
             return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
         }
         for (index = 0U; index < entity->evidence_count; ++index) {
@@ -436,6 +438,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_entity_full(
                 free(item.entity_id);
                 free(item.type);
                 free_strings(item.evidence_ids, index);
+                free_properties(item.identity, item.identity_count);
+                free_properties(item.attributes, item.attribute_count);
                 return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
             }
             item.evidence_ids[index] = copy_string(entity->evidence_ids[index]);
@@ -443,6 +447,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_entity_full(
                 free(item.entity_id);
                 free(item.type);
                 free_strings(item.evidence_ids, index);
+                free_properties(item.identity, item.identity_count);
+                free_properties(item.attributes, item.attribute_count);
                 return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
             }
         }
