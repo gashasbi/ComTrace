@@ -68,6 +68,82 @@ static int has_text(const char *value)
     return value != NULL && value[0] != '\0';
 }
 
+
+static int is_one_of(const char *value, const char *const *allowed, size_t count)
+{
+    size_t index;
+    for (index = 0U; index < count; ++index) {
+        if (strcmp(value, allowed[index]) == 0) return 1;
+    }
+    return 0;
+}
+
+static int valid_source_kind(const char *value)
+{
+    static const char *const allowed[] = {
+        "etl", "ctra", "pe", "registry", "runtime_instrumentation", "other"
+    };
+    return is_one_of(value, allowed, sizeof(allowed) / sizeof(allowed[0]));
+}
+
+static int valid_entity_type(const char *value)
+{
+    static const char *const allowed[] = {
+        "process", "thread", "activity", "call", "com_object", "clsid", "iid",
+        "ipid", "rpc_call", "rpc_interface", "dde_conversation", "dde_transaction",
+        "dde_callback", "ole_operation", "binary_module", "registry_activation"
+    };
+    return is_one_of(value, allowed, sizeof(allowed) / sizeof(allowed[0]));
+}
+
+static int valid_relationship_type(const char *value)
+{
+    static const char *const allowed[] = {
+        "process_owns_thread", "process_calls_process", "thread_initiates_call",
+        "call_targets_thread", "thread_has_activity", "activity_related_to",
+        "call_has_activity", "process_owns_object", "process_owns_lifetime_object",
+        "lifetime_object_has_clsid", "lifetime_object_exposes_iid",
+        "lifetime_object_has_activity", "call_uses_object", "object_has_clsid",
+        "object_has_ipid", "ipid_supports_iid", "lifetime_object_maps_to_native_object",
+        "process_owns_rpc_call", "thread_initiates_rpc_call", "rpc_call_has_activity",
+        "rpc_call_uses_interface", "rpc_call_correlates_with_rpc_call",
+        "process_completes_rpc_call", "thread_completes_rpc_call",
+        "process_owns_dde_conversation", "process_owns_dde_transaction",
+        "thread_initiates_dde_transaction", "dde_transaction_in_conversation",
+        "dde_transaction_has_correlation", "dde_transaction_exchanges_with",
+        "dde_conversation_correlates_with", "process_owns_ole_operation",
+        "thread_initiates_ole_operation", "ole_operation_has_activity",
+        "object_exposes_iid", "ole_operation_uses_data_object",
+        "rpc_call_correlates_with_com_call", "process_observes_ole_operation",
+        "thread_completes_ole_operation", "process_owns_dde_callback",
+        "thread_receives_dde_callback", "dde_callback_has_correlation", "other"
+    };
+    return is_one_of(value, allowed, sizeof(allowed) / sizeof(allowed[0]));
+}
+
+static int valid_relationship_state(const char *value)
+{
+    static const char *const allowed[] = {
+        "observed", "inferred", "candidate", "ambiguous"
+    };
+    return is_one_of(value, allowed, sizeof(allowed) / sizeof(allowed[0]));
+}
+
+static int valid_confidence(const char *value)
+{
+    static const char *const allowed[] = { "high", "medium", "low", "unknown" };
+    return is_one_of(value, allowed, sizeof(allowed) / sizeof(allowed[0]));
+}
+
+static int valid_evidence_kind(const char *value)
+{
+    static const char *const allowed[] = {
+        "raw_observation", "decoded_field", "instrumentation_observation",
+        "static_metadata", "correlation_result"
+    };
+    return is_one_of(value, allowed, sizeof(allowed) / sizeof(allowed[0]));
+}
+
 static int contains_id(char *const *ids, size_t count, const char *id)
 {
     size_t index;
@@ -463,6 +539,9 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
     }
 
     for (index = 0U; index < document->source_count; ++index) {
+        if (!valid_source_kind(document->sources[index].kind)) {
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
         for (other_index = index + 1U; other_index < document->source_count; ++other_index) {
             if (strcmp(document->sources[index].source_id,
                 document->sources[other_index].source_id) == 0) {
@@ -474,6 +553,9 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
     for (index = 0U; index < document->entity_count; ++index) {
         const COMTRACE_ANALYSIS_ENTITY *entity = &document->entities[index];
         size_t evidence_index;
+        if (!valid_entity_type(entity->type)) {
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
         for (other_index = index + 1U; other_index < document->entity_count; ++other_index) {
             if (strcmp(entity->entity_id, document->entities[other_index].entity_id) == 0) {
                 return COMTRACE_ANALYSIS_DUPLICATE_ID;
@@ -492,6 +574,9 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
     for (index = 0U; index < document->evidence_count; ++index) {
         const COMTRACE_ANALYSIS_EVIDENCE *evidence = &document->evidence[index];
         size_t reference_index;
+        if (!valid_evidence_kind(evidence->kind)) {
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
         for (other_index = index + 1U; other_index < document->evidence_count; ++other_index) {
             if (strcmp(evidence->evidence_id, document->evidence[other_index].evidence_id) == 0) {
                 return COMTRACE_ANALYSIS_DUPLICATE_ID;
@@ -507,6 +592,11 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
     for (index = 0U; index < document->relationship_count; ++index) {
         const COMTRACE_ANALYSIS_RELATIONSHIP *relationship = &document->relationships[index];
         size_t evidence_index;
+        if (!valid_relationship_type(relationship->type) ||
+            !valid_relationship_state(relationship->state) ||
+            !valid_confidence(relationship->confidence)) {
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
         for (other_index = index + 1U; other_index < document->relationship_count; ++other_index) {
             if (strcmp(relationship->relationship_id,
                 document->relationships[other_index].relationship_id) == 0) {

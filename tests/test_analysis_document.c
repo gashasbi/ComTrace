@@ -117,10 +117,51 @@ static int test_duplicate_ids(void)
     return status == COMTRACE_ANALYSIS_DUPLICATE_ID;
 }
 
+
+static int test_schema_enum_validation(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "source-1", "invalid_kind", NULL };
+    COMTRACE_ANALYSIS_STATUS status;
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_add_source(&document, &source);
+    if (status != COMTRACE_ANALYSIS_SUCCESS) {
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    status = comtrace_analysis_document_validate(&document);
+    comtrace_analysis_document_destroy(&document);
+    return status == COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+}
+
+static int test_serializer_preserves_validation_status(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT first = { "duplicate", "ctra", NULL };
+    COMTRACE_ANALYSIS_SOURCE_INPUT second = { "duplicate", "etl", NULL };
+    char *json = (char *)1;
+    size_t length = 42U;
+    COMTRACE_ANALYSIS_STATUS status;
+
+    comtrace_analysis_document_init(&document);
+    if (comtrace_analysis_document_set_metadata(
+            &document, "document-duplicate", 1LL, "unknown") != COMTRACE_ANALYSIS_SUCCESS ||
+        comtrace_analysis_document_add_source(&document, &first) != COMTRACE_ANALYSIS_SUCCESS ||
+        comtrace_analysis_document_add_source(&document, &second) != COMTRACE_ANALYSIS_SUCCESS) {
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    status = comtrace_analysis_document_to_json(&document, &json, &length);
+    comtrace_analysis_document_destroy(&document);
+    return status == COMTRACE_ANALYSIS_DUPLICATE_ID && json == NULL && length == 0U;
+}
+
 int main(void)
 {
     if (!test_valid_document() || !test_unresolved_source_reference() ||
-        !test_duplicate_ids()) {
+        !test_duplicate_ids() || !test_schema_enum_validation() ||
+        !test_serializer_preserves_validation_status()) {
         fputs("Analysis document tests failed\n", stderr);
         return 1;
     }
