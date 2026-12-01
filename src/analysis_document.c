@@ -477,6 +477,9 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
             }
         }
         for (evidence_index = 0U; evidence_index < entity->evidence_count; ++evidence_index) {
+            if (contains_id(entity->evidence_ids, evidence_index, entity->evidence_ids[evidence_index])) {
+                return COMTRACE_ANALYSIS_DUPLICATE_ID;
+            }
             if (!evidence_exists(document, entity->evidence_ids[evidence_index])) {
                 return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
             }
@@ -512,6 +515,10 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
             return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
         }
         for (evidence_index = 0U; evidence_index < relationship->evidence_count; ++evidence_index) {
+            if (contains_id(relationship->evidence_ids, evidence_index,
+                relationship->evidence_ids[evidence_index])) {
+                return COMTRACE_ANALYSIS_DUPLICATE_ID;
+            }
             if (!evidence_exists(document, relationship->evidence_ids[evidence_index])) {
                 return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
             }
