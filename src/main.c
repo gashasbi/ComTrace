@@ -59,10 +59,73 @@ static const COMTRACE_PROVIDER known_providers[] = {
 
 static void print_usage(const wchar_t *program_name)
 {
-    wprintf(
-        L"Usage: %ls [--help | --version | --self-test | --providers | --capture <seconds> <output.etl> | --inspect <file.etl> [max-events] | --compare <left.etl|ctra> <right.etl|ctra> [--json] | --com-registry [--view 32|64|both] [--json] | --search <file.etl> [--provider <guid>] [--event-id <id>] [--pid <id>] [--tid <id>] [--clsid <guid>] [--iid <guid>] [--oid <value>] [--lifetime-id <value>] [--activity-id <guid>] [--property <name[index]> (--equals <value> | --contains <text> | --greater-than <number> | --greater-or-equal <number> | --less-than <number> | --less-or-equal <number>)] [--com | --ole] [--max-events <n>]]\n",
-        program_name
-    );
+    wprintf(L"ComTrace - investigate COM, OLE, and RPC activity on Windows\n\n");
+    wprintf(L"What would you like to do?\n\n");
+    wprintf(L"Examples below use PowerShell.\n\n");
+
+    wprintf(L"Capture activity\n");
+    wprintf(L"  Record COM/OLE activity to an ETL trace. Use an elevated PowerShell window.\n");
+    wprintf(L"  Duration: 1 to 3600 seconds.\n");
+    wprintf(L"  & \"%ls\" --capture 60 capture.etl\n\n", program_name);
+
+    wprintf(L"Understand a trace\n");
+    wprintf(L"  Summarize events, processes, calls, and activity timelines.\n");
+    wprintf(L"  & \"%ls\" --inspect capture.etl\n", program_name);
+    wprintf(L"  & \"%ls\" --inspect capture.etl 200  (show up to 200 events)\n\n", program_name);
+
+    wprintf(L"Find something in a trace\n");
+    wprintf(L"  Search all events, or narrow results by type, process, provider, or identifier.\n");
+    wprintf(L"  & \"%ls\" --search capture.etl --com --pid 1234\n", program_name);
+    wprintf(L"  & \"%ls\" --search capture.etl --clsid GUID\n", program_name);
+    wprintf(L"  & \"%ls\" --search capture.etl --property Operation --contains Activate\n\n", program_name);
+
+    wprintf(L"Compare two traces\n");
+    wprintf(L"  Show changes between two ETL or CTRA traces. Add --json for structured output.\n");
+    wprintf(L"  & \"%ls\" --compare before.etl after.etl\n", program_name);
+    wprintf(L"  & \"%ls\" --compare before.ctra after.ctra --json\n\n", program_name);
+
+    wprintf(L"Inspect COM registrations\n");
+    wprintf(L"  List registered COM classes and interfaces. The scan is read-only.\n");
+    wprintf(L"  The default scans both 32-bit and 64-bit registry views.\n");
+    wprintf(L"  & \"%ls\" --com-registry\n", program_name);
+    wprintf(L"  & \"%ls\" --com-registry --view 64 --json\n\n", program_name);
+
+    wprintf(L"Create or check an archive\n");
+    wprintf(L"  Convert an ETL trace to a portable CTRA archive, validate it, or recover readable records.\n");
+    wprintf(L"  Run these from the folder containing ComTraceArchive.exe:\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" capture.etl capture.ctra\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" --inspect capture.ctra\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" --recover damaged.ctra\n\n");
+
+    wprintf(L"Search filters (combine as needed)\n");
+    wprintf(L"  --com | --ole                 Keep only COM or OLE events; do not combine them\n");
+    wprintf(L"  --pid <id>  --tid <id>        Filter by process or thread ID\n");
+    wprintf(L"  --provider <guid>             Filter by ETW provider GUID\n");
+    wprintf(L"  --event-id <id>               Filter by event ID\n");
+    wprintf(L"  --clsid <guid>  --iid <guid>  Filter by COM class or interface GUID\n");
+    wprintf(L"  --oid <value>                 Filter by object ID (decimal or 0x hexadecimal)\n");
+    wprintf(L"  --lifetime-id <value>         Filter by lifetime object ID\n");
+    wprintf(L"  --activity-id <guid>          Filter by activity GUID\n");
+    wprintf(L"  --max-events <n>              Limit matches (1 to 10000; default: 100)\n\n");
+
+    wprintf(L"Event property comparisons\n");
+    wprintf(L"  --property <name>             Select an event property; use Name[0] for array items\n");
+    wprintf(L"  Use exactly one comparison with --property:\n");
+    wprintf(L"  --equals <value>              Match an exact value\n");
+    wprintf(L"  --contains <text>             Match text or a byte sequence\n");
+    wprintf(L"  --greater-than <number>       Match a larger numeric value\n");
+    wprintf(L"  --greater-or-equal <number>   Match a numeric value or larger\n");
+    wprintf(L"  --less-than <number>          Match a smaller numeric value\n");
+    wprintf(L"  --less-or-equal <number>      Match a numeric value or smaller\n\n");
+
+    wprintf(L"Other options\n");
+    wprintf(L"  --help                        Show this guide\n");
+    wprintf(L"  --version                     Show program version information\n");
+    wprintf(L"  --providers                   Check registration of known COM/RPC ETW providers\n");
+    wprintf(L"  --self-test                   Run built-in diagnostic checks\n");
+    wprintf(L"\nCapture requires permission to start an ETW session. Existing trace files can be inspected without elevation.\n");
+    wprintf(L"Provider registration does not guarantee that events were emitted or captured.\n");
+    wprintf(L"For step-by-step examples, see docs/USER_GUIDE.md.\n");
 }
 
 static int run_self_test(void)
@@ -771,10 +834,7 @@ static int run_com_registry(int argc, wchar_t **argv)
 int wmain(int argc, wchar_t **argv)
 {
     if (argc == 1) {
-        wprintf(L"ComTrace %hs\n", COMTRACE_VERSION);
-        wprintf(L"Native Windows COM/OLE tracing toolkit\n");
-        wprintf(L"Use --providers to inspect known COM ETW provider registrations.\n");
-        wprintf(L"Use --capture <seconds> <output.etl> to record a trace.\n");
+        print_usage(argv[0]);
         return EXIT_SUCCESS;
     }
 

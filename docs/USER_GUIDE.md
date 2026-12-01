@@ -72,19 +72,33 @@ Select one registry view or emit JSON for automation:
 
 The inventory is read-only. It reports registration metadata, not proof that a server is running or that activation will succeed. Check the partial-scan and truncation counters in JSON output. See [COM Foundation](COM_FOUNDATION.md) for field coverage and limitations.
 
-## Save a portable archive
+## Create and validate a portable archive
 
-Convert ETL to CTRA:
+Use `ComTraceArchive.exe` to convert an ETL trace into a portable CTRA archive. Run these commands from the folder containing the executable:
 
 ```powershell
 .\ComTraceArchive.exe .\capture.etl .\capture.ctra
 ```
 
-Inspect and validate the archive:
+The ETL input is left unchanged. Quote paths that contain spaces.
+
+Strictly validate the complete archive, including its records, completion footer, and CRC-32 checksum when present:
 
 ```powershell
 .\ComTraceArchive.exe --inspect .\capture.ctra
 ```
+
+Inspection is read-only. It reports the number of events read and lost, buffer statistics, trace clock type, pointer size, and checksum status. It fails when the archive is malformed, truncated, incomplete, has trailing data, or has an invalid checksum.
+
+If an archive is damaged or incomplete, use recovery to scan for complete readable records:
+
+```powershell
+.\ComTraceArchive.exe --recover .\damaged.ctra
+```
+
+Recovery is a best-effort, read-only scan. It reports the number of records recovered, the byte offset where scanning stopped, and the reason. It does not repair, rewrite, or create another archive. A successful recovery scan does not mean the original archive is complete or fully valid. Only complete records that pass record validation are reported as recovered.
+
+Run `ComTraceArchive.exe --help` for copyable examples. See [CTRA Format](CTRA_FORMAT.md) for the archive layout, checksum, validation rules, and recovery behavior.
 
 ## Notes
 
