@@ -22,6 +22,7 @@ if(CASE STREQUAL "help")
     )
 
     string(CONCAT combined "${output}" "${error}")
+    string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${combined}")
 
     if(NOT "${result}" STREQUAL "0")
         message(FATAL_ERROR "Help command failed: ${combined}")
@@ -37,7 +38,7 @@ if(CASE STREQUAL "help")
         "does not"
         "docs/CTRA_FORMAT.md"
     )
-        if(NOT combined MATCHES "${required_text}")
+        if(NOT normalized MATCHES "${required_text}")
             message(FATAL_ERROR "Help output is missing '${required_text}': ${combined}")
         endif()
     endforeach()
@@ -52,12 +53,13 @@ elseif(CASE STREQUAL "version")
     )
 
     string(CONCAT combined "${output}" "${error}")
+    string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${combined}")
 
     if(NOT "${result}" STREQUAL "0")
         message(FATAL_ERROR "Version command failed: ${combined}")
     endif()
 
-    if(NOT combined MATCHES "ComTraceArchive 0[.]4[.]0")
+    if(NOT normalized MATCHES "ComTraceArchive 0[.]4[.]0")
         message(FATAL_ERROR "Version output is incorrect: ${combined}")
     endif()
 
@@ -71,12 +73,13 @@ elseif(CASE STREQUAL "no_arguments")
     )
 
     string(CONCAT combined "${output}" "${error}")
+    string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${combined}")
 
     if("${result}" STREQUAL "0")
         message(FATAL_ERROR "No-argument invocation unexpectedly succeeded.")
     endif()
 
-    if(NOT combined MATCHES "Usage: ComTraceArchive")
+    if(NOT normalized MATCHES "Usage: ComTraceArchive")
         message(FATAL_ERROR "Usage output is missing: ${combined}")
     endif()
 
@@ -90,12 +93,13 @@ elseif(CASE STREQUAL "invalid_arguments")
     )
 
     string(CONCAT combined "${output}" "${error}")
+    string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${combined}")
 
     if("${result}" STREQUAL "0")
         message(FATAL_ERROR "Invalid argument unexpectedly succeeded.")
     endif()
 
-    if(NOT combined MATCHES "Usage: ComTraceArchive")
+    if(NOT normalized MATCHES "Usage: ComTraceArchive")
         message(FATAL_ERROR "Usage output is missing: ${combined}")
     endif()
 
@@ -116,6 +120,7 @@ elseif(CASE STREQUAL "missing_input")
     )
 
     string(CONCAT combined "${output}" "${error}")
+    string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${combined}")
 
     if("${result}" STREQUAL "0")
         message(FATAL_ERROR "Missing input unexpectedly succeeded.")
@@ -125,7 +130,7 @@ elseif(CASE STREQUAL "missing_input")
         message(FATAL_ERROR "Missing input created an archive.")
     endif()
 
-    if(NOT combined MATCHES "Unable to access ETL input path")
+    if(NOT normalized MATCHES "Unable to access ETL input path")
         message(FATAL_ERROR "Missing-input diagnostic is incorrect: ${combined}")
     endif()
 
@@ -142,12 +147,13 @@ elseif(CASE STREQUAL "inspect_missing_file")
     )
 
     string(CONCAT combined "${output}" "${error}")
+    string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${combined}")
 
     if("${result}" STREQUAL "0")
         message(FATAL_ERROR "Missing archive unexpectedly passed inspection.")
     endif()
 
-    if(NOT combined MATCHES "Archive open failed")
+    if(NOT normalized MATCHES "Archive open failed")
         message(FATAL_ERROR "Missing-archive diagnostic is incorrect: ${combined}")
     endif()
 
@@ -164,12 +170,13 @@ elseif(CASE STREQUAL "inspect_invalid_file")
     )
 
     string(CONCAT combined "${output}" "${error}")
+    string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${combined}")
 
     if("${result}" STREQUAL "0")
         message(FATAL_ERROR "Invalid archive unexpectedly passed inspection.")
     endif()
 
-    if(NOT combined MATCHES "Archive open failed")
+    if(NOT normalized MATCHES "Archive open failed")
         message(FATAL_ERROR "Invalid-archive diagnostic is incorrect: ${combined}")
     endif()
 
@@ -202,16 +209,17 @@ elseif(CASE STREQUAL "inspect_valid")
     )
 
     string(CONCAT combined "${output}" "${error}")
+    string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${combined}")
 
     if(NOT "${result}" STREQUAL "0")
         message(FATAL_ERROR "Archive inspection failed: ${combined}")
     endif()
 
-    if(NOT combined MATCHES "Archive validation: PASS")
+    if(NOT normalized MATCHES "Archive validation: PASS")
         message(FATAL_ERROR "Archive validation result is missing: ${combined}")
     endif()
 
-    if(NOT combined MATCHES "Checksum: CRC32 valid")
+    if(NOT normalized MATCHES "Checksum: CRC32 valid")
         message(FATAL_ERROR "Valid archive checksum is not reported: ${combined}")
     endif()
 
@@ -244,20 +252,21 @@ elseif(CASE STREQUAL "recover_valid")
     )
 
     string(CONCAT combined "${output}" "${error}")
+    string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${combined}")
 
     if(NOT "${result}" STREQUAL "0")
         message(FATAL_ERROR "Archive recovery failed: ${combined}")
     endif()
 
-    if(NOT combined MATCHES "Records recovered: 1")
+    if(NOT normalized MATCHES "Records recovered: 1")
         message(FATAL_ERROR "Recovered record count is incorrect: ${combined}")
     endif()
 
-    if(NOT combined MATCHES "Stop offset: [0-9]+")
+    if(NOT normalized MATCHES "Stop offset: [0-9]+")
         message(FATAL_ERROR "Recovery stop offset is missing: ${combined}")
     endif()
 
-    if(NOT combined MATCHES "Stop reason: none")
+    if(NOT normalized MATCHES "Stop reason: none")
         message(FATAL_ERROR "Recovery stop reason is incorrect: ${combined}")
     endif()
 else()
