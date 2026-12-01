@@ -79,7 +79,7 @@ elseif(CASE STREQUAL "no_arguments")
         message(FATAL_ERROR "No-argument invocation unexpectedly succeeded.")
     endif()
 
-    if(NOT normalized MATCHES "Usage: ComTraceArchive")
+    if(NOT normalized MATCHES "ComTraceArchive - create and validate portable trace archives")
         message(FATAL_ERROR "Usage output is missing: ${combined}")
     endif()
 
@@ -99,7 +99,7 @@ elseif(CASE STREQUAL "invalid_arguments")
         message(FATAL_ERROR "Invalid argument unexpectedly succeeded.")
     endif()
 
-    if(NOT normalized MATCHES "Usage: ComTraceArchive")
+    if(NOT normalized MATCHES "ComTraceArchive - create and validate portable trace archives")
         message(FATAL_ERROR "Usage output is missing: ${combined}")
     endif()
 
