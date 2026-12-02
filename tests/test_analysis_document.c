@@ -505,7 +505,7 @@ static int test_json_round_trip(void)
         "\"entities\":[{\"entity_id\":\"entity-1\",\"type\":\"process\","
         "\"identity\":{\"pid\":\"42\"},\"attributes\":{\"name\":\"sample\"},"
         "\"evidence_ids\":[\"evidence-1\"]}],"
-        "\"relationships\":[],
+        "\"relationships\":[],"
         "\"evidence\":[{\"evidence_id\":\"evidence-1\",\"kind\":\"raw_observation\","
         "\"source_references\":[{\"source_id\":\"source-1\",\"record_index\":7,"
         "\"timestamp\":{\"value\":456,\"clock_domain\":\"etw_qpc\",\"frequency\":10000000},"
