@@ -757,7 +757,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
         entity.type = "rpc_call";
         entity.evidence_ids = evidence_ids;
         entity.evidence_count = 1U;
-        status = comtrace_analysis_document_add_entity(document, &entity);
+        status = comtrace_analysis_document_add_entity_full(
+            document, &entity, identity, identity_count, attributes, attribute_count);
         if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
     }
 
@@ -792,7 +793,6 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
                 relationship.source_entity_id = source_entity_id;
                 relationship.target_entity_id = target_entity_id;
                 relationship.type = "rpc_call_correlates_with_rpc_call";
-                relationship.state = record->ambiguous_match ? "ambiguous" : "inferred";
                 relationship.confidence = "unknown";
                 relationship.evidence_ids = evidence_ids;
                 relationship.evidence_count = 1U;
