@@ -4,6 +4,85 @@
 #include <stdio.h>
 #include <string.h>
 
+static int test_pe64(void)
+{
+    unsigned char bytes[1024] = { 0 };
+    IMAGE_DOS_HEADER dos;
+    IMAGE_FILE_HEADER file_header;
+    IMAGE_OPTIONAL_HEADER64 optional;
+    IMAGE_SECTION_HEADER section;
+    DWORD signature = IMAGE_NT_SIGNATURE;
+    COMTRACE_PE_IMAGE image;
+    size_t nt = 0x80U;
+    size_t file_header_offset = nt + sizeof(signature);
+    size_t optional_offset = file_header_offset + sizeof(file_header);
+    size_t section_offset = optional_offset + sizeof(optional);
+    COMTRACE_PE_STATUS status;
+
+    memset(&dos, 0, sizeof(dos));
+    dos.e_magic = IMAGE_DOS_SIGNATURE;
+    dos.e_lfanew = (LONG)nt;
+    memcpy(bytes, &dos, sizeof(dos));
+    memset(&file_header, 0, sizeof(file_header));
+    file_header.Machine = IMAGE_FILE_MACHINE_AMD64;
+    file_header.NumberOfSections = 1U;
+    file_header.SizeOfOptionalHeader = sizeof(optional);
+    file_header.Characteristics = IMAGE_FILE_EXECUTABLE_IMAGE;
+    memcpy(bytes + nt, &signature, sizeof(signature));
+    memcpy(bytes + file_header_offset, &file_header, sizeof(file_header));
+
+    memset(&optional, 0, sizeof(optional));
+    optional.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+    optional.ImageBase = 0x140000000ULL;
+    optional.AddressOfEntryPoint = 0x1010U;
+    optional.SizeOfImage = 0x2000U;
+    optional.SizeOfHeaders = 0x200U;
+    optional.NumberOfRvaAndSizes = IMAGE_NUMBEROF_DIRECTORY_ENTRIES;
+    memcpy(bytes + optional_offset, &optional, sizeof(optional));
+
+    memset(&section, 0, sizeof(section));
+    memcpy(section.Name, ".text", 5U);
+    section.Misc.VirtualSize = 0x200U;
+    section.VirtualAddress = 0x1000U;
+    section.SizeOfRawData = 0x200U;
+    section.PointerToRawData = 0x200U;
+    section.Characteristics = IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE;
+    memcpy(bytes + section_offset, &section, sizeof(section));
+
+    status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
+    if (status != COMTRACE_PE_SUCCESS || !image.is_64_bit ||
+        image.machine != IMAGE_FILE_MACHINE_AMD64 ||
+        strcmp(image.architecture, "x64") != 0 ||
+        image.image_base != 0x140000000ULL ||
+        image.section_count_owned != 1U || image.import_count != 0U) {
+        comtrace_pe_image_destroy(&image);
+        return 0;
+    }
+    comtrace_pe_image_destroy(&image);
+    return 1;
+}
+
+static int test_invalid_images(void)
+{
+    unsigned char bytes[sizeof(IMAGE_DOS_HEADER)] = { 0 };
+    IMAGE_DOS_HEADER dos;
+    COMTRACE_PE_IMAGE image;
+    COMTRACE_PE_STATUS status;
+
+    status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
+    if (status != COMTRACE_PE_INVALID_IMAGE) return 0;
+
+    memset(&dos, 0, sizeof(dos));
+    dos.e_magic = IMAGE_DOS_SIGNATURE;
+    dos.e_lfanew = 0x7fffffffL;
+    memcpy(bytes, &dos, sizeof(dos));
+    status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
+    if (status != COMTRACE_PE_INVALID_IMAGE) return 0;
+
+    status = comtrace_pe_inspect_buffer(bytes, sizeof(dos) - 1U, &image);
+    return status == COMTRACE_PE_INVALID_ARGUMENT;
+}
+
 int main(void)
 {
     unsigned char bytes[1024] = { 0 };
@@ -112,6 +191,22 @@ int main(void)
         comtrace_analysis_document_destroy(&document);
     }
     comtrace_pe_image_destroy(&image);
+    {
+        uint32_t ordinal_thunk[2] = { IMAGE_ORDINAL_FLAG32 | 42U, 0U };
+        memcpy(bytes + 0x240U, ordinal_thunk, sizeof(ordinal_thunk));
+        status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
+        if (status != COMTRACE_PE_SUCCESS || image.import_count != 1U ||
+            !image.imports[0].by_ordinal || image.imports[0].ordinal != 42U) {
+            comtrace_pe_image_destroy(&image);
+            fputs("PE ordinal import test failed\\n", stderr);
+            return 1;
+        }
+        comtrace_pe_image_destroy(&image);
+    }
+    if (!test_pe64() || !test_invalid_images()) {
+        fputs("PE64 or malformed image test failed\\n", stderr);
+        return 1;
+    }
     puts("PE inspection test passed");
     return 0;
 }
