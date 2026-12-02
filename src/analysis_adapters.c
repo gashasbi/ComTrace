@@ -1912,7 +1912,7 @@ static COMTRACE_ANALYSIS_STATUS add_comparison_record(
     details.decoder_version = "1";
     details.notes = notes;
     evidence.evidence_id = evidence_id;
-    evidence.kind = "comparison_result";
+    evidence.kind = "correlation_result";
     evidence.source_references = references;
     evidence.source_reference_count = 2U;
     status = comtrace_analysis_document_add_evidence_full(
