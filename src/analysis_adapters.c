@@ -695,45 +695,6 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
         attributes[attribute_count++].value = endpoint;
         attributes[attribute_count].key = "has_start";
         attributes[attribute_count++].value = record->has_start ? "true" : "false";
-        if (record->has_start) {
-            if (!format_unsigned(start, sizeof(start), record->start_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-            attributes[attribute_count].key = "start_timestamp";
-            attributes[attribute_count++].value = start;
-        }
-        attributes[attribute_count].key = "has_stop";
-        attributes[attribute_count++].value = record->has_stop ? "true" : "false";
-        if (record->has_stop) {
-            if (!format_unsigned(stop, sizeof(stop), record->stop_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-            attributes[attribute_count].key = "stop_timestamp";
-            attributes[attribute_count++].value = stop;
-        }
-        if (record->has_duration) {
-            if (!format_unsigned(duration, sizeof(duration), record->duration_ticks)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-            attributes[attribute_count].key = "duration_ticks";
-            attributes[attribute_count++].value = duration;
-        }
-        if (record->has_status) {
-            if (!format_unsigned(status_value, sizeof(status_value), record->status)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-            attributes[attribute_count].key = "status";
-            attributes[attribute_count++].value = status_value;
-            attributes[attribute_count].key = "status_is_failure";
-            attributes[attribute_count++].value = record->status_is_failure ? "true" : "false";
-        }
-        if (record->has_start) {
-            if (!format_unsigned(start, sizeof(start), record->start_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-            attributes[attribute_count].key = "start_timestamp";
-            attributes[attribute_count++].value = start;
-        }
-        if (record->has_completion) {
-            if (!format_unsigned(completion, sizeof(completion), record->completion_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-            attributes[attribute_count].key = "completion_timestamp";
-            attributes[attribute_count++].value = completion;
-        }
-        if (record->has_callback) {
-            if (!format_unsigned(callback, sizeof(callback), record->callback_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-            attributes[attribute_count].key = "callback_timestamp";
-            attributes[attribute_count++].value = callback;
-        }
         attributes[attribute_count].key = "invalid_duration_order";
         attributes[attribute_count++].value = record->invalid_duration_order ? "true" : "false";
         attributes[attribute_count].key = "ambiguous_match";
