@@ -93,7 +93,7 @@ Inspection is read-only. It reports the number of events read and lost, buffer s
 Export every archived event as raw evidence in the central analysis document format:
 
 ```powershell
-.\\ComTraceArchive.exe --inspect .\\capture.ctra --analysis-json
+.\ComTraceArchive.exe --inspect .\\capture.ctra --analysis-json
 ```
 
 The JSON output preserves the CTRA source locator, event sequence, provider and event identity, ETW timestamp and clock frequency, process/thread identifiers, and a bounded hexadecimal preview of each event payload. It is raw event evidence; higher-level COM/OLE/RPC/DDE correlation is performed by the ETL inspection pipeline.

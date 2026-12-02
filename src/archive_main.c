@@ -153,7 +153,7 @@ static int get_archive_clock_frequency(const wchar_t *path, ULONGLONG *frequency
     ZeroMemory(&event, sizeof(event));
     status = comtrace_archive_reader_open(&reader, path);
     if (status != COMTRACE_ARCHIVE_READER_SUCCESS) {
-        fwprintf(stderr, L"Archive open failed. Status: %u Win32 error: %lu.\\n",
+        fwprintf(stderr, L"Archive open failed. Status: %u Win32 error: %lu.\n",
             (unsigned int)status, (unsigned long)reader.win32_error);
         comtrace_archive_reader_close(&reader);
         return EXIT_FAILURE;
@@ -163,7 +163,7 @@ static int get_archive_clock_frequency(const wchar_t *path, ULONGLONG *frequency
         status = comtrace_archive_reader_next(&reader, &event);
         if (status == COMTRACE_ARCHIVE_READER_END) break;
         if (status != COMTRACE_ARCHIVE_READER_SUCCESS) {
-            fwprintf(stderr, L"Archive read failed. Status: %u Win32 error: %lu.\\n",
+            fwprintf(stderr, L"Archive read failed. Status: %u Win32 error: %lu.\n",
                 (unsigned int)status, (unsigned long)reader.win32_error);
             comtrace_archive_event_destroy(&event);
             comtrace_archive_reader_close(&reader);
@@ -200,7 +200,7 @@ static int export_archive_analysis_json(const wchar_t *path)
 
     utf8_path = archive_path_to_utf8(path);
     if (utf8_path == NULL) {
-        fwprintf(stderr, L"Could not convert archive path to UTF-8.\\n");
+        fwprintf(stderr, L"Could not convert archive path to UTF-8.\n");
         goto cleanup;
     }
     if (get_archive_clock_frequency(path, &timestamp_frequency) != EXIT_SUCCESS) {
@@ -218,14 +218,14 @@ static int export_archive_analysis_json(const wchar_t *path)
     if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
         analysis_status = comtrace_analysis_document_add_source(&document, &source);
     if (analysis_status != COMTRACE_ANALYSIS_SUCCESS) {
-        fwprintf(stderr, L"Could not initialize CTRA analysis document (status=%u).\\n",
+        fwprintf(stderr, L"Could not initialize CTRA analysis document (status=%u).\n",
             (unsigned int)analysis_status);
         goto cleanup;
     }
 
     reader_status = comtrace_archive_reader_open(&reader, path);
     if (reader_status != COMTRACE_ARCHIVE_READER_SUCCESS) {
-        fwprintf(stderr, L"Archive open failed. Status: %u Win32 error: %lu.\\n",
+        fwprintf(stderr, L"Archive open failed. Status: %u Win32 error: %lu.\n",
             (unsigned int)reader_status, (unsigned long)reader.win32_error);
         goto cleanup;
     }
@@ -235,7 +235,7 @@ static int export_archive_analysis_json(const wchar_t *path)
         reader_status = comtrace_archive_reader_next(&reader, &event);
         if (reader_status == COMTRACE_ARCHIVE_READER_END) break;
         if (reader_status != COMTRACE_ARCHIVE_READER_SUCCESS) {
-            fwprintf(stderr, L"Archive read failed. Status: %u Win32 error: %lu.\\n",
+            fwprintf(stderr, L"Archive read failed. Status: %u Win32 error: %lu.\n",
                 (unsigned int)reader_status, (unsigned long)reader.win32_error);
             goto cleanup;
         }
@@ -245,7 +245,7 @@ static int export_archive_analysis_json(const wchar_t *path)
             reader.records_read, timestamp_frequency);
         comtrace_archive_event_destroy(&event);
         if (analysis_status != COMTRACE_ANALYSIS_SUCCESS) {
-            fwprintf(stderr, L"Could not add CTRA event evidence (status=%u).\\n",
+            fwprintf(stderr, L"Could not add CTRA event evidence (status=%u).\n",
                 (unsigned int)analysis_status);
             goto cleanup;
         }
@@ -258,12 +258,12 @@ static int export_archive_analysis_json(const wchar_t *path)
     if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
         analysis_status = comtrace_analysis_document_to_json(&document, &json, &json_length);
     if (analysis_status != COMTRACE_ANALYSIS_SUCCESS) {
-        fwprintf(stderr, L"Could not create CTRA analysis document (status=%u).\\n",
+        fwprintf(stderr, L"Could not create CTRA analysis document (status=%u).\n",
             (unsigned int)analysis_status);
         goto cleanup;
     }
-    if (fwrite(json, 1U, json_length, stdout) != json_length || fputc('\\n', stdout) == EOF) {
-        fwprintf(stderr, L"Failed to write CTRA analysis JSON.\\n");
+    if (fwrite(json, 1U, json_length, stdout) != json_length || fputc('\n', stdout) == EOF) {
+        fwprintf(stderr, L"Failed to write CTRA analysis JSON.\n");
         goto cleanup;
     }
     result = EXIT_SUCCESS;
