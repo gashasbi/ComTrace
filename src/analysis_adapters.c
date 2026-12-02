@@ -37,7 +37,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_process_lifecycle(
         char end_timestamp[32];
         char trace_end_timestamp[32];
         COMTRACE_ANALYSIS_PROPERTY_INPUT identity[2];
-        COMTRACE_ANALYSIS_PROPERTY_INPUT attributes[4];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT attributes[5];
         size_t attribute_count = 0U;
         COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
         COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence;

@@ -10,7 +10,6 @@ int main(void)
     COMTRACE_PROCESS_LIFECYCLE_CATALOG catalog;
     COMTRACE_PROCESS_EVENT event;
     COMTRACE_ANALYSIS_STATUS status;
-    const COMTRACE_ANALYSIS_ENTITY *entity;
     char *json = NULL;
     size_t json_length = 0U;
 
@@ -36,7 +35,7 @@ int main(void)
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_document_to_json(&document, &json, &json_length);
 
-    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL ||
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
         strstr(json, "\"process_id\":\"4242\"") == NULL ||
         strstr(json, "\"parent_process_id\":\"1000\"") == NULL) {
         comtrace_analysis_json_free(json);
