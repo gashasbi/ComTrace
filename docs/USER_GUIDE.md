@@ -80,9 +80,9 @@ Select one registry view or emit JSON for automation:
 
 Export the same registry inventory through the versioned central analysis document:
 
-\`\`\`powershell
+```powershell
 .\ComTrace.exe --com-registry --view both --analysis-json
-\`\`\`
+```
 
 The inventory is read-only. It reports registration metadata, not proof that a server is running or that activation will succeed. Check the partial-scan and truncation counters in JSON output. See [COM Foundation](COM_FOUNDATION.md) for field coverage and limitations.
 
