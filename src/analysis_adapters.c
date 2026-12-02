@@ -734,6 +734,21 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
             attributes[attribute_count].key = "status_is_failure";
             attributes[attribute_count++].value = record->status_is_failure ? "true" : "false";
         }
+        if (record->has_start) {
+            if (!format_unsigned(start, sizeof(start), record->start_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "start_timestamp";
+            attributes[attribute_count++].value = start;
+        }
+        if (record->has_completion) {
+            if (!format_unsigned(completion, sizeof(completion), record->completion_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "completion_timestamp";
+            attributes[attribute_count++].value = completion;
+        }
+        if (record->has_callback) {
+            if (!format_unsigned(callback, sizeof(callback), record->callback_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "callback_timestamp";
+            attributes[attribute_count++].value = callback;
+        }
         attributes[attribute_count].key = "invalid_duration_order";
         attributes[attribute_count++].value = record->invalid_duration_order ? "true" : "false";
         attributes[attribute_count].key = "ambiguous_match";
@@ -1122,14 +1137,16 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
 
     for (index = 0U; index < timeline->exchange_count; ++index) {
         const COMTRACE_DDE_EXCHANGE *exchange = &timeline->exchanges[index];
-        char relationship_id[64], source_entity_id[64], target_entity_id[64], evidence_id[80];
+        char relationship_id[64], source_entity_id[64], target_entity_id[64], evidence_id[80], correlation[32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT attributes[1];
         const char *evidence_ids[1];
         COMTRACE_ANALYSIS_RELATIONSHIP_INPUT relationship;
         int a, b, c, d;
         COMTRACE_ANALYSIS_STATUS status;
         if (exchange->client_record_index >= timeline->record_count ||
             exchange->server_record_index >= timeline->record_count ||
-            exchange->client_record_index == exchange->server_record_index)
+            exchange->client_record_index == exchange->server_record_index ||
+            !format_unsigned(correlation, sizeof(correlation), exchange->transaction_correlation_id))
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         a = snprintf(relationship_id, sizeof(relationship_id), "dde-exchange-%zu", index);
         b = snprintf(source_entity_id, sizeof(source_entity_id), "dde-record-%zu", exchange->client_record_index);
@@ -1148,8 +1165,10 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
         relationship.confidence = "unknown";
         relationship.evidence_ids = evidence_ids;
         relationship.evidence_count = 1U;
-        relationship.attributes = NULL;
-        relationship.attribute_count = 0U;
+        attributes[0].key = "transaction_correlation_id";
+        attributes[0].value = correlation;
+        relationship.attributes = attributes;
+        relationship.attribute_count = 1U;
         status = comtrace_analysis_document_add_relationship(document, &relationship);
         if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
     }
