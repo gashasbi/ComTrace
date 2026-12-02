@@ -62,8 +62,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_raw_event_record(
     if (payload_length > 64U) payload_length = 64U;
     memcpy(raw_value, "hex:", 4U);
     for (index = 0U; index < payload_length; ++index) {
-        raw_value[4U + index * 2U] = hex[record->UserData[index] >> 4U];
-        raw_value[5U + index * 2U] = hex[record->UserData[index] & 0x0fU];
+        raw_value[4U + index * 2U] = hex[((const BYTE *)record->UserData)[index] >> 4U];
+        raw_value[5U + index * 2U] = hex[((const BYTE *)record->UserData)[index] & 0x0fU];
     }
     raw_value[4U + payload_length * 2U] = '\0';
     if (record->UserDataLength > payload_length)
