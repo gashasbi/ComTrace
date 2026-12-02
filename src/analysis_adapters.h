@@ -16,6 +16,12 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_process_lifecycle(
     const char *source_id
 );
 
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_lifetime_analysis(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_COM_LIFETIME_ANALYSIS *analysis,
+    const char *source_id
+);
+
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_relationship_graph(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_RELATIONSHIP_GRAPH *graph,

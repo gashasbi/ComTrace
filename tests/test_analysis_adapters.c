@@ -8,6 +8,61 @@
 
 
 
+
+static int test_lifetime_analysis_adapter(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "lifetime-source", "runtime_instrumentation", "lifetime.etl" };
+    COMTRACE_COM_LIFETIME_ANALYSIS analysis;
+    COMTRACE_LIFETIME_EVENT event;
+    COMTRACE_ANALYSIS_STATUS status;
+    char *json = NULL;
+    size_t json_length = 0U;
+    memset(&event, 0, sizeof(event));
+    comtrace_analysis_document_init(&document);
+    comtrace_lifetime_analysis_init(&analysis);
+    event.type = COMTRACE_LIFETIME_EVENT_CREATED;
+    event.process_id = 100U;
+    event.object_instance_id = 200ULL;
+    event.timestamp = 1000ULL;
+    event.has_class_id = TRUE;
+    event.class_id.Data1 = 0x12345678UL;
+    event.has_interface_id = TRUE;
+    event.interface_id.Data1 = 0x87654321UL;
+    event.has_initial_reference_count = TRUE;
+    event.initial_reference_count = 1U;
+    if (comtrace_lifetime_analysis_add_event(&analysis, &event, NULL) != COMTRACE_LIFETIME_SUCCESS)
+        goto failure;
+    event.type = COMTRACE_LIFETIME_EVENT_NATIVE_IDENTITY_BOUND;
+    event.timestamp = 1100ULL;
+    event.has_native_object_id = TRUE;
+    event.native_object_id = 300ULL;
+    event.has_native_ipid = TRUE;
+    event.native_ipid.Data1 = 0xABCDEF01UL;
+    if (comtrace_lifetime_analysis_add_event(&analysis, &event, NULL) != COMTRACE_LIFETIME_SUCCESS)
+        goto failure;
+    status = comtrace_analysis_document_set_metadata(&document, "lifetime-adapter-test", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_lifetime_analysis(&document, &analysis, "lifetime-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
+        strstr(json, "\"lifetime_object_has_clsid\"") == NULL ||
+        strstr(json, "\"lifetime_object_exposes_iid\"") == NULL ||
+        strstr(json, "\"object_has_ipid\"") == NULL) {
+        comtrace_analysis_json_free(json);
+        goto failure;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_lifetime_analysis_destroy(&analysis);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+failure:
+    comtrace_lifetime_analysis_destroy(&analysis);
+    comtrace_analysis_document_destroy(&document);
+    return 0;
+}
+
 static int test_dde_timeline_adapter(void)
 {
     COMTRACE_ANALYSIS_DOCUMENT document;
@@ -282,6 +337,10 @@ int main(void)
     comtrace_analysis_json_free(json);
     comtrace_process_lifecycle_catalog_destroy(&catalog);
     comtrace_analysis_document_destroy(&document);
+    if (!test_lifetime_analysis_adapter()) {
+        fputs("COM lifetime adapter test failed\\n", stderr);
+        return 1;
+    }
     if (!test_dde_timeline_adapter()) {
         fputs("DDE timeline adapter test failed\\n", stderr);
         return 1;

@@ -1135,3 +1135,299 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
     }
     return COMTRACE_ANALYSIS_SUCCESS;
 }
+
+static COMTRACE_ANALYSIS_STATUS add_adapter_guid_entity(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const char *entity_id,
+    const char *type,
+    const char *identity_key,
+    const GUID *guid,
+    const char *evidence_id)
+{
+    char guid_text[40];
+    COMTRACE_ANALYSIS_PROPERTY_INPUT identity[1];
+    COMTRACE_ANALYSIS_ENTITY_INPUT entity;
+    const char *evidence_ids[1];
+    if (!format_guid(guid_text, sizeof(guid_text), guid)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    identity[0].key = identity_key;
+    identity[0].value = guid_text;
+    evidence_ids[0] = evidence_id;
+    entity.entity_id = entity_id;
+    entity.type = type;
+    entity.evidence_ids = evidence_ids;
+    entity.evidence_count = 1U;
+    return comtrace_analysis_document_add_entity_full(document, &entity, identity, 1U, NULL, 0U);
+}
+
+static COMTRACE_ANALYSIS_STATUS add_adapter_relationship(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const char *relationship_id,
+    const char *source_entity_id,
+    const char *target_entity_id,
+    const char *type,
+    const char *evidence_id)
+{
+    COMTRACE_ANALYSIS_RELATIONSHIP_INPUT relationship;
+    const char *evidence_ids[1];
+    evidence_ids[0] = evidence_id;
+    relationship.relationship_id = relationship_id;
+    relationship.source_entity_id = source_entity_id;
+    relationship.target_entity_id = target_entity_id;
+    relationship.type = type;
+    relationship.state = "observed";
+    relationship.confidence = "high";
+    relationship.evidence_ids = evidence_ids;
+    relationship.evidence_count = 1U;
+    relationship.attributes = NULL;
+    relationship.attribute_count = 0U;
+    return comtrace_analysis_document_add_relationship(document, &relationship);
+}
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_lifetime_analysis(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_COM_LIFETIME_ANALYSIS *analysis,
+    const char *source_id)
+{
+    size_t index;
+    if (document == NULL || analysis == NULL || source_id == NULL || source_id[0] == '\0' ||
+        (analysis->record_count != 0U && analysis->records == NULL))
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+    for (index = 0U; index < analysis->record_count; ++index) {
+        const COMTRACE_LIFETIME_RECORD *record = &analysis->records[index];
+        char object_id[64], evidence_id[80], process_id[32], object_instance[32], generation[32];
+        char instrumentation_id[40], created[32], destroyed[32], initial_refs[32], last_refs[32];
+        char create_count[32], add_ref_count[32], release_count[32], destroy_count[32];
+        char release_zero_count[32], observation_count[32], first_seen[32], last_seen[32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[4], attributes[12];
+        size_t identity_count = 0U, attribute_count = 0U, ordinal = 0U;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT reference_details;
+        COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT evidence_details;
+        COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence;
+        COMTRACE_ANALYSIS_ENTITY_INPUT object;
+        const char *evidence_ids[1];
+        COMTRACE_ANALYSIS_STATUS status;
+        int count;
+
+        count = snprintf(object_id, sizeof(object_id), "lifetime-object-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(object_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(evidence_id, sizeof(evidence_id), "lifetime-evidence-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(evidence_id) ||
+            !format_unsigned(process_id, sizeof(process_id), record->process_id) ||
+            !format_unsigned(object_instance, sizeof(object_instance), record->object_instance_id))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        identity[identity_count].key = "process_id";
+        identity[identity_count++].value = process_id;
+        identity[identity_count].key = "object_instance_id";
+        identity[identity_count++].value = object_instance;
+        if (record->has_process_generation) {
+            if (!format_unsigned(generation, sizeof(generation), record->process_generation)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "process_generation";
+            identity[identity_count++].value = generation;
+        }
+        if (record->has_instrumentation_id) {
+            if (!format_guid(instrumentation_id, sizeof(instrumentation_id), &record->instrumentation_id))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "instrumentation_id";
+            identity[identity_count++].value = instrumentation_id;
+        }
+
+        if (record->has_created) {
+            if (!format_unsigned(created, sizeof(created), record->created_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "created_timestamp";
+            attributes[attribute_count++].value = created;
+        }
+        if (record->has_destroyed) {
+            if (!format_unsigned(destroyed, sizeof(destroyed), record->destroyed_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "destroyed_timestamp";
+            attributes[attribute_count++].value = destroyed;
+        }
+        if (record->has_initial_reference_count) {
+            if (!format_unsigned(initial_refs, sizeof(initial_refs), record->initial_reference_count)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "initial_reference_count";
+            attributes[attribute_count++].value = initial_refs;
+        }
+        if (record->has_last_reference_count_result) {
+            if (!format_unsigned(last_refs, sizeof(last_refs), record->last_reference_count_result)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "last_reference_count_result";
+            attributes[attribute_count++].value = last_refs;
+        }
+        if (!format_unsigned(create_count, sizeof(create_count), record->create_events) ||
+            !format_unsigned(add_ref_count, sizeof(add_ref_count), record->add_ref_events) ||
+            !format_unsigned(release_count, sizeof(release_count), record->release_events) ||
+            !format_unsigned(destroy_count, sizeof(destroy_count), record->destroy_events) ||
+            !format_unsigned(release_zero_count, sizeof(release_zero_count), record->release_zero_results) ||
+            !format_unsigned(observation_count, sizeof(observation_count), record->observation_count) ||
+            !format_unsigned(first_seen, sizeof(first_seen), record->first_seen_timestamp) ||
+            !format_unsigned(last_seen, sizeof(last_seen), record->last_seen_timestamp))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        attributes[attribute_count].key = "create_events";
+        attributes[attribute_count++].value = create_count;
+        attributes[attribute_count].key = "add_ref_events";
+        attributes[attribute_count++].value = add_ref_count;
+        attributes[attribute_count].key = "release_events";
+        attributes[attribute_count++].value = release_count;
+        attributes[attribute_count].key = "destroy_events";
+        attributes[attribute_count++].value = destroy_count;
+        attributes[attribute_count].key = "release_zero_results";
+        attributes[attribute_count++].value = release_zero_count;
+        attributes[attribute_count].key = "observation_count";
+        attributes[attribute_count++].value = observation_count;
+        attributes[attribute_count].key = "first_seen_timestamp";
+        attributes[attribute_count++].value = first_seen;
+        attributes[attribute_count].key = "last_seen_timestamp";
+        attributes[attribute_count++].value = last_seen;
+
+        reference.source_id = source_id;
+        memset(&reference_details, 0, sizeof(reference_details));
+        reference_details.has_record_index = 1;
+        reference_details.record_index = (unsigned long long)index;
+        if (record->observation_count != 0ULL && record->first_seen_timestamp <= (ULONGLONG)LLONG_MAX) {
+            reference_details.has_timestamp = 1;
+            reference_details.timestamp_value = (long long)record->first_seen_timestamp;
+            reference_details.timestamp_clock_domain = "etw_qpc";
+        }
+        evidence_details.observed_value = "COM lifetime observation";
+        evidence_details.decoder_name = "ComTrace.LifetimeAnalysis";
+        evidence_details.decoder_version = "1";
+        evidence_details.notes = "Aggregated COM object lifetime record";
+        evidence.evidence_id = evidence_id;
+        evidence.kind = "instrumentation_observation";
+        evidence.source_references = &reference;
+        evidence.source_reference_count = 1U;
+        status = comtrace_analysis_document_add_evidence_full(
+            document, &evidence, &reference_details, &evidence_details);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+
+        evidence_ids[0] = evidence_id;
+        object.entity_id = object_id;
+        object.type = "com_object";
+        object.evidence_ids = evidence_ids;
+        object.evidence_count = 1U;
+        status = comtrace_analysis_document_add_entity_full(
+            document, &object, identity, identity_count, attributes, attribute_count);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+
+        if (record->has_class_id) {
+            char related_id[80], relationship_id[96];
+            int a = snprintf(related_id, sizeof(related_id), "lifetime-clsid-%zu", index);
+            int b = snprintf(relationship_id, sizeof(relationship_id), "lifetime-clsid-edge-%zu", index);
+            if (a < 0 || (size_t)a >= sizeof(related_id) || b < 0 ||
+                (size_t)b >= sizeof(relationship_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            status = add_adapter_guid_entity(document, related_id, "clsid", "clsid",
+                &record->class_id, evidence_id);
+            if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+            status = add_adapter_relationship(document, relationship_id, object_id,
+                related_id, "lifetime_object_has_clsid", evidence_id);
+            if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        }
+
+        for (size_t item = 0U; item < record->interface_id_count; ++item) {
+            char related_id[80], relationship_id[96];
+            int a = snprintf(related_id, sizeof(related_id), "lifetime-iid-%zu-%zu", index, item);
+            int b = snprintf(relationship_id, sizeof(relationship_id), "lifetime-iid-edge-%zu-%zu", index, item);
+            if (a < 0 || (size_t)a >= sizeof(related_id) || b < 0 ||
+                (size_t)b >= sizeof(relationship_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            status = add_adapter_guid_entity(document, related_id, "iid", "iid",
+                &record->interface_ids[item].interface_id, evidence_id);
+            if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+            status = add_adapter_relationship(document, relationship_id, object_id,
+                related_id, "lifetime_object_exposes_iid", evidence_id);
+            if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        }
+        if (record->has_interface_id) {
+            int found = 0;
+            for (size_t item = 0U; item < record->interface_id_count; ++item) {
+                if (memcmp(&record->interface_ids[item].interface_id, &record->interface_id, sizeof(GUID)) == 0)
+                    found = 1;
+            }
+            if (!found) {
+                char related_id[80], relationship_id[96];
+                int a = snprintf(related_id, sizeof(related_id), "lifetime-iid-%zu-primary", index);
+                int b = snprintf(relationship_id, sizeof(relationship_id), "lifetime-iid-edge-%zu-primary", index);
+                if (a < 0 || (size_t)a >= sizeof(related_id) || b < 0 ||
+                    (size_t)b >= sizeof(relationship_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+                status = add_adapter_guid_entity(document, related_id, "iid", "iid",
+                    &record->interface_id, evidence_id);
+                if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+                status = add_adapter_relationship(document, relationship_id, object_id,
+                    related_id, "lifetime_object_exposes_iid", evidence_id);
+                if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+            }
+        }
+
+        for (size_t item = 0U; item < record->native_identity_count; ++item) {
+            const COMTRACE_LIFETIME_NATIVE_IDENTITY *native = &record->native_identities[item];
+            if (native->has_native_ipid) {
+                char related_id[80], relationship_id[96];
+                int a = snprintf(related_id, sizeof(related_id), "lifetime-ipid-%zu-%zu", index, item);
+                int b = snprintf(relationship_id, sizeof(relationship_id), "lifetime-ipid-edge-%zu-%zu", index, item);
+                if (a < 0 || (size_t)a >= sizeof(related_id) || b < 0 ||
+                    (size_t)b >= sizeof(relationship_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+                status = add_adapter_guid_entity(document, related_id, "ipid", "ipid",
+                    &native->native_ipid, evidence_id);
+                if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+                status = add_adapter_relationship(document, relationship_id, object_id,
+                    related_id, "object_has_ipid", evidence_id);
+                if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+            }
+            if (native->has_interface_id) {
+                char related_id[80], relationship_id[96];
+                int a = snprintf(related_id, sizeof(related_id), "lifetime-native-iid-%zu-%zu", index, item);
+                int b = snprintf(relationship_id, sizeof(relationship_id), "lifetime-native-iid-edge-%zu-%zu", index, item);
+                if (a < 0 || (size_t)a >= sizeof(related_id) || b < 0 ||
+                    (size_t)b >= sizeof(relationship_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+                status = add_adapter_guid_entity(document, related_id, "iid", "iid",
+                    &native->interface_id, evidence_id);
+                if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+                status = add_adapter_relationship(document, relationship_id, object_id,
+                    related_id, "lifetime_object_exposes_iid", evidence_id);
+                if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+            }
+        }
+
+        for (size_t item = 0U; item < record->activity_id_count; ++item) {
+            const COMTRACE_LIFETIME_ACTIVITY_ID *activity = &record->activity_ids[item];
+            if (activity->has_activity_id) {
+                char related_id[80], relationship_id[96];
+                int a = snprintf(related_id, sizeof(related_id), "lifetime-activity-%zu-%zu", index, item);
+                int b = snprintf(relationship_id, sizeof(relationship_id), "lifetime-activity-edge-%zu-%zu", index, item);
+                if (a < 0 || (size_t)a >= sizeof(related_id) || b < 0 ||
+                    (size_t)b >= sizeof(relationship_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+                status = add_adapter_guid_entity(document, related_id, "activity", "activity_id",
+                    &activity->activity_id, evidence_id);
+                if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+                status = add_adapter_relationship(document, relationship_id, object_id,
+                    related_id, "lifetime_object_has_activity", evidence_id);
+                if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+            }
+        }
+
+        if (record->has_native_object_id) {
+            char related_id[80], relationship_id[96], native_id[32];
+            COMTRACE_ANALYSIS_PROPERTY_INPUT native_identity[1];
+            COMTRACE_ANALYSIS_ENTITY_INPUT native_object;
+            int a = snprintf(related_id, sizeof(related_id), "lifetime-native-object-%zu", index);
+            int b = snprintf(relationship_id, sizeof(relationship_id), "lifetime-native-object-edge-%zu", index);
+            if (a < 0 || (size_t)a >= sizeof(related_id) || b < 0 ||
+                (size_t)b >= sizeof(relationship_id) ||
+                !format_unsigned(native_id, sizeof(native_id), record->native_object_id))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            native_identity[0].key = "native_object_id";
+            native_identity[0].value = native_id;
+            native_object.entity_id = related_id;
+            native_object.type = "com_object";
+            native_object.evidence_ids = evidence_ids;
+            native_object.evidence_count = 1U;
+            status = comtrace_analysis_document_add_entity_full(
+                document, &native_object, native_identity, 1U, NULL, 0U);
+            if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+            status = add_adapter_relationship(document, relationship_id, object_id,
+                related_id, "lifetime_object_maps_to_native_object", evidence_id);
+            if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        }
+        ++ordinal;
+    }
+    return COMTRACE_ANALYSIS_SUCCESS;
+}

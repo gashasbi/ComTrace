@@ -137,7 +137,7 @@ A conforming document must also satisfy these cross-record rules, which JSON Sch
 | COM registry catalog | CLSID/IID static metadata with hive, registry view, source path, and bounded field values | Keep HKCU/HKLM and 32/64-bit views distinct; mark partial scans and truncated values; do not treat registration as proof of activation. |
 | `COMTRACE_PROCESS_LIFECYCLE_CATALOG` | Process entities with trace-local generations | Retain unresolved generation as unknown. |
 | COM/RPC/OLE/DDE timeline records | Operation/call/conversation entities and candidate/observed relationships | Preserve match type, unmatched state, invalid duration order, and ambiguity flags. |
-| `COMTRACE_LIFETIME_RECORD` | Instrumented COM object entity plus lifecycle evidence | Preserve instrumentation namespace, object instance ID, process generation, interface/native identity arrays, and counters. |
+| `COMTRACE_LIFETIME_RECORD` | COM object entity, CLSID/IID/IPID/activity entities, native-object mapping, and lifecycle evidence | Preserve instrumentation namespace, object instance ID, process generation, interface/native identity arrays, timestamps, and counters. The lifetime-analysis adapter exports these records and relationships. |
 | `COMTRACE_RELATIONSHIP_GRAPH` | Entity and relationship records | Preserve node identity keys, edge types, and evidence-backed links; do not infer causality from graph adjacency. |
 | `COMTRACE_TRACE_COMPARISON` | Comparison result referencing two source documents | Keep comparison summaries separate from source observations. |
 | CTRA reader output | Source artifact plus event evidence | Preserve CTRA version and record index; do not rewrite existing archives to embed analysis. |
