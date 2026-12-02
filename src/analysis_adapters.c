@@ -1844,7 +1844,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
 
         attributes[0].key = "import_kind";
-        attributes[0].value = "static_import_table";
+        attributes[0].value = item->is_delay_import ? "delay_import_table" : "static_import_table";
         attributes[1].key = "by_ordinal";
         attributes[1].value = item->by_ordinal ? "true" : "false";
         import_reference.source_id = source_id;

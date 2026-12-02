@@ -60,7 +60,8 @@ static COMTRACE_PE_STATUS append_import(
     const char *module_name,
     const char *symbol_name,
     uint16_t ordinal,
-    int by_ordinal)
+    int by_ordinal,
+    int is_delay_import)
 {
     COMTRACE_PE_IMPORT *next;
     size_t count = image->import_count;
@@ -83,6 +84,7 @@ static COMTRACE_PE_STATUS append_import(
     }
     image->imports[count].ordinal = ordinal;
     image->imports[count].by_ordinal = by_ordinal;
+    image->imports[count].is_delay_import = is_delay_import;
     image->import_count = count + 1U;
     return COMTRACE_PE_SUCCESS;
 }
@@ -162,7 +164,141 @@ static COMTRACE_PE_STATUS parse_imports(
                 }
             }
             {
-                COMTRACE_PE_STATUS status = append_import(image, module_name, symbol_name, ordinal, by_ordinal);
+                COMTRACE_PE_STATUS status = append_import(image, module_name, symbol_name, ordinal, by_ordinal, 0);
+                free(symbol_name);
+                if (status != COMTRACE_PE_SUCCESS) {
+                    free(module_name);
+                    return status;
+                }
+            }
+        }
+        free(module_name);
+        if (thunk_index == 65536U) return COMTRACE_PE_INVALID_IMAGE;
+    }
+    return COMTRACE_PE_INVALID_IMAGE;
+}
+
+
+typedef struct {
+    uint32_t attributes;
+    uint32_t name;
+    uint32_t module_handle;
+    uint32_t import_address_table;
+    uint32_t import_name_table;
+    uint32_t bound_import_address_table;
+    uint32_t unload_import_address_table;
+    uint32_t timestamp;
+} COMTRACE_PE_DELAY_IMPORT_DESCRIPTOR;
+
+static int delay_address_to_rva(
+    uint64_t value,
+    int rva_based,
+    uint64_t image_base,
+    uint32_t *rva)
+{
+    uint64_t converted;
+    if (value == 0ULL) {
+        *rva = 0U;
+        return 1;
+    }
+    if (rva_based) converted = value;
+    else {
+        if (value < image_base) return 0;
+        converted = value - image_base;
+    }
+    if (converted > UINT32_MAX) return 0;
+    *rva = (uint32_t)converted;
+    return 1;
+}
+
+static COMTRACE_PE_STATUS parse_delay_imports(
+    const unsigned char *data,
+    size_t size,
+    COMTRACE_PE_IMAGE *image,
+    uint32_t directory_rva,
+    uint32_t directory_size)
+{
+    size_t descriptor_offset;
+    size_t descriptor_count;
+    size_t descriptor_index;
+    if (directory_rva == 0U && directory_size == 0U) return COMTRACE_PE_SUCCESS;
+    if (directory_rva == 0U ||
+        directory_size < sizeof(COMTRACE_PE_DELAY_IMPORT_DESCRIPTOR) ||
+        directory_size % sizeof(COMTRACE_PE_DELAY_IMPORT_DESCRIPTOR) != 0U)
+        return COMTRACE_PE_INVALID_IMAGE;
+    if (!rva_to_offset(image, directory_rva,
+        sizeof(COMTRACE_PE_DELAY_IMPORT_DESCRIPTOR), size, &descriptor_offset))
+        return COMTRACE_PE_INVALID_IMAGE;
+    descriptor_count = directory_size / sizeof(COMTRACE_PE_DELAY_IMPORT_DESCRIPTOR);
+
+    for (descriptor_index = 0U; descriptor_index < descriptor_count; ++descriptor_index) {
+        COMTRACE_PE_DELAY_IMPORT_DESCRIPTOR descriptor;
+        size_t current = descriptor_offset + descriptor_index * sizeof(descriptor);
+        size_t name_offset;
+        uint32_t name_rva, thunk_rva;
+        int rva_based;
+        char *module_name;
+        size_t thunk_index;
+        if (!range_valid(size, current, sizeof(descriptor))) return COMTRACE_PE_INVALID_IMAGE;
+        memcpy(&descriptor, data + current, sizeof(descriptor));
+        if (descriptor.attributes == 0U && descriptor.name == 0U &&
+            descriptor.module_handle == 0U && descriptor.import_address_table == 0U &&
+            descriptor.import_name_table == 0U && descriptor.bound_import_address_table == 0U &&
+            descriptor.unload_import_address_table == 0U && descriptor.timestamp == 0U)
+            return COMTRACE_PE_SUCCESS;
+        rva_based = (descriptor.attributes & 1U) != 0U;
+        if (!delay_address_to_rva(descriptor.name, rva_based, image->image_base, &name_rva) ||
+            !delay_address_to_rva(
+                descriptor.import_name_table != 0U ?
+                    descriptor.import_name_table : descriptor.import_address_table,
+                rva_based, image->image_base, &thunk_rva) ||
+            name_rva == 0U || thunk_rva == 0U ||
+            !rva_to_offset(image, name_rva, 1U, size, &name_offset))
+            return COMTRACE_PE_INVALID_IMAGE;
+        module_name = copy_ascii_string(data, size, name_offset);
+        if (module_name == NULL) return COMTRACE_PE_INVALID_IMAGE;
+
+        for (thunk_index = 0U; thunk_index < 65536U; ++thunk_index) {
+            size_t thunk_offset;
+            uint64_t thunk_value = 0ULL;
+            uint64_t ordinal_flag = image->is_64_bit ? IMAGE_ORDINAL_FLAG64 : IMAGE_ORDINAL_FLAG32;
+            size_t thunk_size = image->is_64_bit ? sizeof(uint64_t) : sizeof(uint32_t);
+            uint64_t thunk_entry_rva = (uint64_t)thunk_rva + (uint64_t)thunk_index * thunk_size;
+            int by_ordinal;
+            uint16_t ordinal = 0U;
+            char *symbol_name = NULL;
+            if (thunk_entry_rva > UINT32_MAX ||
+                !rva_to_offset(image, (uint32_t)thunk_entry_rva, thunk_size, size, &thunk_offset)) {
+                free(module_name);
+                return COMTRACE_PE_INVALID_IMAGE;
+            }
+            if (image->is_64_bit) memcpy(&thunk_value, data + thunk_offset, sizeof(uint64_t));
+            else {
+                uint32_t value32;
+                memcpy(&value32, data + thunk_offset, sizeof(value32));
+                thunk_value = value32;
+            }
+            if (thunk_value == 0ULL) break;
+            by_ordinal = (thunk_value & ordinal_flag) != 0ULL;
+            if (by_ordinal) ordinal = (uint16_t)(thunk_value & 0xffffU);
+            else {
+                uint32_t import_name_rva;
+                size_t import_name_offset;
+                if (!delay_address_to_rva(thunk_value, rva_based, image->image_base, &import_name_rva) ||
+                    !rva_to_offset(image, import_name_rva, sizeof(uint16_t) + 1U,
+                        size, &import_name_offset)) {
+                    free(module_name);
+                    return COMTRACE_PE_INVALID_IMAGE;
+                }
+                symbol_name = copy_ascii_string(data, size, import_name_offset + sizeof(uint16_t));
+                if (symbol_name == NULL) {
+                    free(module_name);
+                    return COMTRACE_PE_INVALID_IMAGE;
+                }
+            }
+            {
+                COMTRACE_PE_STATUS status = append_import(
+                    image, module_name, symbol_name, ordinal, by_ordinal, 1);
                 free(symbol_name);
                 if (status != COMTRACE_PE_SUCCESS) {
                     free(module_name);
@@ -204,6 +340,7 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
     size_t section_offset;
     size_t section_bytes;
     uint32_t import_rva = 0U, import_size = 0U;
+    uint32_t delay_import_rva = 0U, delay_import_size = 0U;
     size_t index;
     COMTRACE_PE_STATUS status;
 
@@ -249,6 +386,14 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
             {
                 import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
                 import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size;
+            }
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT) {
+                delay_import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress;
+                delay_import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].Size;
+            }
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT) {
+                delay_import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress;
+                delay_import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].Size;
             }
             strcpy_s(image->architecture, sizeof(image->architecture),
                 file_header.Machine == IMAGE_FILE_MACHINE_I386 ? "x86" : "unknown");
@@ -299,6 +444,8 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
     }
 
     status = parse_imports(data, size, image, import_rva, import_size);
+    if (status == COMTRACE_PE_SUCCESS)
+        status = parse_delay_imports(data, size, image, delay_import_rva, delay_import_size);
     if (status != COMTRACE_PE_SUCCESS) {
         comtrace_pe_image_destroy(image);
         return status;

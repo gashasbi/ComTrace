@@ -28,6 +28,7 @@ typedef struct {
     char *symbol_name;
     uint16_t ordinal;
     int by_ordinal;
+    int is_delay_import;
 } COMTRACE_PE_IMPORT;
 
 typedef struct {

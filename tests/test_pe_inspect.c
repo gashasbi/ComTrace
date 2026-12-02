@@ -4,6 +4,17 @@
 #include <stdio.h>
 #include <string.h>
 
+typedef struct {
+    uint32_t attributes;
+    uint32_t name;
+    uint32_t module_handle;
+    uint32_t import_address_table;
+    uint32_t import_name_table;
+    uint32_t bound_import_address_table;
+    uint32_t unload_import_address_table;
+    uint32_t timestamp;
+} TEST_DELAY_IMPORT_DESCRIPTOR;
+
 static int test_pe64(void)
 {
     unsigned char bytes[1024] = { 0 };
@@ -122,6 +133,8 @@ int main(void)
     optional.NumberOfRvaAndSizes = IMAGE_NUMBEROF_DIRECTORY_ENTRIES;
     optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress = 0x1000U;
     optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size = sizeof(IMAGE_IMPORT_DESCRIPTOR) * 2U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress = 0x10A0U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].Size = sizeof(TEST_DELAY_IMPORT_DESCRIPTOR) * 2U;
     memcpy(bytes + optional_offset, &optional, sizeof(optional));
 
     memset(&section, 0, sizeof(section));
@@ -142,12 +155,28 @@ int main(void)
     memcpy(bytes + 0x240U, thunk, sizeof(thunk));
     memcpy(bytes + 0x280U, &hint, sizeof(hint));
     memcpy(bytes + 0x282U, "CreateFileW", sizeof("CreateFileW"));
+    {
+        TEST_DELAY_IMPORT_DESCRIPTOR delay;
+        uint32_t delay_thunk[2] = { 0x1100U, 0U };
+        memset(&delay, 0, sizeof(delay));
+        delay.attributes = 1U;
+        delay.name = 0x10D0U;
+        delay.import_address_table = 0x10F0U;
+        delay.import_name_table = 0x10E0U;
+        memcpy(bytes + 0x2A0U, &delay, sizeof(delay));
+        memcpy(bytes + 0x2D0U, "USER32.dll", sizeof("USER32.dll"));
+        memcpy(bytes + 0x2E0U, delay_thunk, sizeof(delay_thunk));
+        memcpy(bytes + 0x300U, &hint, sizeof(hint));
+        memcpy(bytes + 0x302U, "MessageBoxW", sizeof("MessageBoxW"));
+    }
 
     status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
     if (status != COMTRACE_PE_SUCCESS || image.machine != IMAGE_FILE_MACHINE_I386 ||
         strcmp(image.architecture, "x86") != 0 || image.section_count_owned != 1U ||
-        image.import_count != 1U || strcmp(image.imports[0].module_name, "KERNEL32.dll") != 0 ||
-        strcmp(image.imports[0].symbol_name, "CreateFileW") != 0) {
+        image.import_count != 2U || strcmp(image.imports[0].module_name, "KERNEL32.dll") != 0 ||
+        strcmp(image.imports[0].symbol_name, "CreateFileW") != 0 ||
+        strcmp(image.imports[1].module_name, "USER32.dll") != 0 ||
+        !image.imports[1].is_delay_import || strcmp(image.imports[1].symbol_name, "MessageBoxW") != 0) {
         fprintf(stderr, "status=%d machine=%u arch=%s sections=%zu imports=%zu module=%s symbol=%s\\n",
             (int)status, (unsigned int)image.machine, image.architecture,
             image.section_count_owned, image.import_count,
@@ -180,7 +209,9 @@ int main(void)
             strstr(json, "binary_module_contains_section") == NULL ||
             strstr(json, ".rdata") == NULL ||
             strstr(json, "static_import_table") == NULL ||
-            strstr(json, "CreateFileW") == NULL) {
+            strstr(json, "delay_import_table") == NULL ||
+            strstr(json, "CreateFileW") == NULL ||
+            strstr(json, "MessageBoxW") == NULL) {
             comtrace_analysis_json_free(json);
             comtrace_analysis_document_destroy(&document);
             comtrace_pe_image_destroy(&image);
@@ -195,8 +226,9 @@ int main(void)
         uint32_t ordinal_thunk[2] = { IMAGE_ORDINAL_FLAG32 | 42U, 0U };
         memcpy(bytes + 0x240U, ordinal_thunk, sizeof(ordinal_thunk));
         status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
-        if (status != COMTRACE_PE_SUCCESS || image.import_count != 1U ||
-            !image.imports[0].by_ordinal || image.imports[0].ordinal != 42U) {
+        if (status != COMTRACE_PE_SUCCESS || image.import_count != 2U ||
+            !image.imports[0].by_ordinal || image.imports[0].ordinal != 42U ||
+            !image.imports[1].is_delay_import) {
             comtrace_pe_image_destroy(&image);
             fputs("PE ordinal import test failed\\n", stderr);
             return 1;
