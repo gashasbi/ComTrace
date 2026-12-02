@@ -536,7 +536,7 @@ static int test_json_rejects_malformed_input(void)
 {
     static const char *const invalid[] = {
         "{\"schema_id\":\"comtrace.analysis\",\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
-        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"bad\\\\q\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"bad\\q\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
         "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]} trailing",
         "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":01,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
         "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":\"1\",\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
