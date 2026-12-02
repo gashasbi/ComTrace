@@ -797,7 +797,7 @@ static int run_trace_comparison(
             free(left_utf8);
             free(right_utf8);
             comtrace_trace_comparison_destroy(&comparison);
-            fwprintf(stderr, L"Could not convert trace paths to UTF-8.\\n");
+            fwprintf(stderr, L"Could not convert trace paths to UTF-8.\n");
             return EXIT_FAILURE;
         }
         comtrace_analysis_document_init(&document);
@@ -824,7 +824,7 @@ static int run_trace_comparison(
                 &document, &json, &json_length);
         if (analysis_status == COMTRACE_ANALYSIS_SUCCESS) {
             if (fwrite(json, 1U, json_length, stdout) == json_length &&
-                fputc('\\n', stdout) != EOF) {
+                fputc('\n', stdout) != EOF) {
                 comtrace_analysis_json_free(json);
                 comtrace_analysis_document_destroy(&document);
                 free(left_utf8);
@@ -832,9 +832,9 @@ static int run_trace_comparison(
                 comtrace_trace_comparison_destroy(&comparison);
                 return EXIT_SUCCESS;
             }
-            fwprintf(stderr, L"Failed to write analysis JSON.\\n");
+            fwprintf(stderr, L"Failed to write analysis JSON.\n");
         } else {
-            fwprintf(stderr, L"Could not create analysis document (status=%u).\\n",
+            fwprintf(stderr, L"Could not create analysis document (status=%u).\n",
                 (unsigned int)analysis_status);
         }
         comtrace_analysis_json_free(json);
