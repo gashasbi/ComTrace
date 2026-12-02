@@ -99,7 +99,8 @@ static void print_usage(const wchar_t *program_name)
     wprintf(L"  List registered COM classes and interfaces. The scan is read-only.\n");
     wprintf(L"  The default scans both 32-bit and 64-bit registry views.\n");
     wprintf(L"  & \"%ls\" --com-registry\n", program_name);
-    wprintf(L"  & \"%ls\" --com-registry --view 64 --json\n\n", program_name);
+    wprintf(L"  & \"%ls\" --com-registry --view 64 --json\n", program_name);
+    wprintf(L"  & \"%ls\" --com-registry --view both --analysis-json\n\n", program_name);
 
     wprintf(L"Create or check an archive\n");
     wprintf(L"  Convert an ETL trace to a portable CTRA archive, validate it, or recover readable records.\n");
@@ -989,21 +990,73 @@ cleanup:
     return result;
 }
 
+
+static int write_registry_analysis_json(const COMTRACE_COM_REGISTRY_CATALOG *catalog)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source;
+    COMTRACE_ANALYSIS_STATUS analysis_status;
+    FILETIME file_time;
+    ULARGE_INTEGER timestamp;
+    char *json = NULL;
+    size_t json_length = 0U;
+    int result = EXIT_FAILURE;
+
+    comtrace_analysis_document_init(&document);
+    GetSystemTimeAsFileTime(&file_time);
+    timestamp.LowPart = file_time.dwLowDateTime;
+    timestamp.HighPart = file_time.dwHighDateTime;
+    analysis_status = comtrace_analysis_document_set_metadata(
+        &document, "com-registry-inspection", (long long)timestamp.QuadPart, "file_time");
+    source.source_id = "registry-source";
+    source.kind = "registry";
+    source.locator = "Windows COM registry";
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+        analysis_status = comtrace_analysis_document_add_source(&document, &source);
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+        analysis_status = comtrace_analysis_add_registry_catalog(
+            &document, catalog, source.source_id);
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+        analysis_status = comtrace_analysis_document_validate(&document);
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+        analysis_status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS) {
+        if (fwrite(json, 1U, json_length, stdout) == json_length &&
+            fputc('\n', stdout) != EOF) result = EXIT_SUCCESS;
+        else fwprintf(stderr, L"Failed to write COM registry analysis JSON.\n");
+    } else {
+        fwprintf(stderr, L"Could not create COM registry analysis document (status=%u).\n",
+            (unsigned int)analysis_status);
+    }
+
+    comtrace_analysis_json_free(json);
+    comtrace_analysis_document_destroy(&document);
+    return result;
+}
+
 static int run_com_registry(int argc, wchar_t **argv)
 {
     COMTRACE_COM_REGISTRY_CATALOG catalog;
     COMTRACE_COM_REGISTRY_STATUS status;
     ULONG views = COMTRACE_COM_REGISTRY_VIEW_BOTH;
     int json_output = 0;
+    int analysis_json_output = 0;
     int index;
 
     for (index = 2; index < argc; ++index) {
         if (wcscmp(argv[index], L"--json") == 0) {
-            if (json_output) {
+            if (json_output || analysis_json_output) {
                 print_usage(argv[0]);
                 return EXIT_FAILURE;
             }
             json_output = 1;
+        } else if (wcscmp(argv[index], L"--analysis-json") == 0) {
+            if (json_output || analysis_json_output) {
+                print_usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+            analysis_json_output = 1;
         } else if (wcscmp(argv[index], L"--view") == 0 && index + 1 < argc) {
             ++index;
             if (wcscmp(argv[index], L"32") == 0) {
@@ -1031,6 +1084,14 @@ static int run_com_registry(int argc, wchar_t **argv)
         return EXIT_FAILURE;
     }
 
+    if (analysis_json_output) {
+        int export_result = write_registry_analysis_json(&catalog);
+        if (status == COMTRACE_COM_REGISTRY_PARTIAL) {
+            fwprintf(stderr, L"Warning: COM registry inventory is partial; inspect registry_errors and truncated_values.\n");
+        }
+        comtrace_com_registry_catalog_destroy(&catalog);
+        return export_result;
+    }
     if (json_output) {
         comtrace_com_registry_catalog_write_json(&catalog);
     } else {
