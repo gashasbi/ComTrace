@@ -772,8 +772,13 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
             target_index = record->correlated_record_index;
             if (target_index >= timeline->record_count || target_index == index)
                 return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-            if (index < target_index) {
-                int a = snprintf(relationship_id, sizeof(relationship_id), "rpc-correlation-%zu-%zu", index, target_index);
+            {
+                int reciprocal = timeline->records[target_index].has_correlated_record &&
+                    timeline->records[target_index].correlated_record_index == index;
+                if (!reciprocal || index < target_index) {
+                int a = snprintf(relationship_id, sizeof(relationship_id), "rpc-correlation-%zu-%zu",
+                    index < target_index ? index : target_index,
+                    index < target_index ? target_index : index);
                 int b = snprintf(source_entity_id, sizeof(source_entity_id), "rpc-call-%zu", index);
                 int c = snprintf(target_entity_id, sizeof(target_entity_id), "rpc-call-%zu", target_index);
                 char evidence_id[80];
@@ -793,9 +798,36 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
                 relationship.evidence_count = 1U;
                 relationship.attributes = NULL;
                 relationship.attribute_count = 0U;
+                relationship.state = (record->ambiguous_match ||
+                    timeline->records[target_index].ambiguous_match) ? "ambiguous" : "inferred";
                 status = comtrace_analysis_document_add_relationship(document, &relationship);
                 if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+                }
             }
+        }
+        if (record->has_com_operation) {
+            int a = snprintf(relationship_id, sizeof(relationship_id), "rpc-com-correlation-%zu", index);
+            int b = snprintf(source_entity_id, sizeof(source_entity_id), "rpc-call-%zu", index);
+            int c = snprintf(target_entity_id, sizeof(target_entity_id), "com-call-%zu", record->com_operation_index);
+            char evidence_id[80];
+            int d = snprintf(evidence_id, sizeof(evidence_id), "rpc-call-evidence-%zu", index);
+            if (a < 0 || (size_t)a >= sizeof(relationship_id) || b < 0 ||
+                (size_t)b >= sizeof(source_entity_id) || c < 0 ||
+                (size_t)c >= sizeof(target_entity_id) || d < 0 ||
+                (size_t)d >= sizeof(evidence_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            evidence_ids[0] = evidence_id;
+            relationship.relationship_id = relationship_id;
+            relationship.source_entity_id = source_entity_id;
+            relationship.target_entity_id = target_entity_id;
+            relationship.type = "rpc_call_correlates_with_com_call";
+            relationship.state = record->com_operation_match_ambiguous ? "ambiguous" : "inferred";
+            relationship.confidence = "unknown";
+            relationship.evidence_ids = evidence_ids;
+            relationship.evidence_count = 1U;
+            relationship.attributes = NULL;
+            relationship.attribute_count = 0U;
+            status = comtrace_analysis_document_add_relationship(document, &relationship);
+            if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
         }
     }
     return COMTRACE_ANALYSIS_SUCCESS;
