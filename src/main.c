@@ -74,7 +74,8 @@ static void print_usage(const wchar_t *program_name)
     wprintf(L"Understand a trace\n");
     wprintf(L"  Summarize events, processes, calls, and activity timelines.\n");
     wprintf(L"  & \"%ls\" --inspect capture.etl\n", program_name);
-    wprintf(L"  & \"%ls\" --inspect capture.etl 200  (show up to 200 events)\n\n", program_name);
+    wprintf(L"  & \"%ls\" --inspect capture.etl 200  (show up to 200 events)\n", program_name);
+    wprintf(L"  & \"%ls\" --inspect capture.etl --analysis-json  (export the analysis document)\n\n", program_name);
 
     wprintf(L"Find something in a trace\n");
     wprintf(L"  Search all events, or narrow results by type, process, provider, or identifier.\n");
@@ -1080,6 +1081,8 @@ int wmain(int argc, wchar_t **argv)
     }
 
     if ((argc == 3 || argc == 4) && wcscmp(argv[1], L"--inspect") == 0) {
+        if (argc == 4 && wcscmp(argv[3], L"--analysis-json") == 0)
+            return comtrace_inspect_etl_analysis_json(argv[2]);
         return comtrace_inspect_etl(argv[2], argc == 4 ? argv[3] : L"100");
     }
     if (argc == 4 && wcscmp(argv[1], L"--capture") == 0) {

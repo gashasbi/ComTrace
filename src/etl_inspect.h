@@ -52,6 +52,8 @@ int comtrace_inspect_etl(
     const wchar_t *limit_text
 );
 
+int comtrace_inspect_etl_analysis_json(const wchar_t *etl_path);
+
 int comtrace_search_etl(
     const wchar_t *etl_path,
     const COMTRACE_ETL_FILTERS *filters

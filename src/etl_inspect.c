@@ -33,6 +33,8 @@
 #include "dde_timeline.h"
 #include "process_lifecycle.h"
 #include "com_lifetime_analysis.h"
+#include "analysis_adapters.h"
+#include "comtrace_analysis.h"
 
 #define MAX_SAMPLE_EVENTS 10000UL
 
@@ -66,6 +68,11 @@ typedef struct {
     COMTRACE_LIFETIME_STATUS lifetime_status;
     ULONGLONG lifetime_decode_failures;
     ULONGLONG trace_frequency;
+    BOOL analysis_json;
+    BOOL analysis_document_initialized;
+    COMTRACE_ANALYSIS_DOCUMENT analysis_document;
+    COMTRACE_ANALYSIS_STATUS analysis_status;
+    char *analysis_source_path;
 } ETL_INSPECT_CONTEXT;
 
 static void print_guid(const GUID *guid)
@@ -4512,6 +4519,20 @@ static VOID WINAPI inspect_event_callback(PEVENT_RECORD event_record)
         add_com_lifetime_analysis_event(context, event_record);
     }
 
+    if (context->analysis_json) {
+        context->analysis_status = comtrace_analysis_add_raw_event_record(
+            &context->analysis_document,
+            event_record,
+            "etl-source",
+            context->total_events,
+            context->trace_frequency
+        );
+        if (context->analysis_status != COMTRACE_ANALYSIS_SUCCESS) {
+            ++context->processing_failures;
+        }
+        return;
+    }
+
     if (context->sampled_events >= context->sample_limit) {
         return;
     }
@@ -4574,12 +4595,92 @@ static void destroy_inspect_context(ETL_INSPECT_CONTEXT *context)
     comtrace_timeline_destroy(&context->timeline);
     comtrace_lifetime_analysis_destroy(&context->lifetime_analysis);
     comtrace_event_catalog_destroy(&context->event_catalog);
+    if (context->analysis_document_initialized) {
+        comtrace_analysis_document_destroy(&context->analysis_document);
+    }
+    free(context->analysis_source_path);
+}
+
+static char *etl_path_to_utf8(const wchar_t *path)
+{
+    int required;
+    char *value;
+
+    if (path == NULL) return NULL;
+    required = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1, NULL, 0, NULL, NULL);
+    if (required <= 0) return NULL;
+    value = (char *)malloc((size_t)required);
+    if (value == NULL) return NULL;
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1, value, required, NULL, NULL) != required) {
+        free(value);
+        return NULL;
+    }
+    return value;
+}
+
+static COMTRACE_ANALYSIS_STATUS build_etl_analysis_document(ETL_INSPECT_CONTEXT *context)
+{
+    COMTRACE_ANALYSIS_STATUS status;
+
+    status = comtrace_analysis_add_process_lifecycle(
+        &context->analysis_document, &context->process_lifecycle, "etl-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_lifetime_analysis(
+            &context->analysis_document, &context->lifetime_analysis, "etl-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_rpc_endpoint_catalog(
+            &context->analysis_document, &context->rpc_endpoint_catalog,
+            "etl-source", context->trace_frequency);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_com_timeline(
+            &context->analysis_document, &context->timeline, "etl-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_ole_timeline(
+            &context->analysis_document, &context->ole_timeline, "etl-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_rpc_timeline(
+            &context->analysis_document, &context->rpc_timeline, "etl-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_dde_timeline(
+            &context->analysis_document, &context->dde_timeline, "etl-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_relationship_graph(
+            &context->analysis_document, &context->relationship_graph, "etl-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_validate(&context->analysis_document);
+    return status;
+}
+
+static int write_etl_analysis_json(ETL_INSPECT_CONTEXT *context)
+{
+    COMTRACE_ANALYSIS_STATUS status;
+    char *json = NULL;
+    size_t json_length = 0U;
+
+    status = build_etl_analysis_document(context);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_to_json(
+            &context->analysis_document, &json, &json_length);
+    if (status != COMTRACE_ANALYSIS_SUCCESS) {
+        fwprintf(stderr, L"Could not create ETL analysis document (status=%u).\n",
+            (unsigned int)status);
+        comtrace_analysis_json_free(json);
+        return EXIT_FAILURE;
+    }
+    if (fwrite(json, 1U, json_length, stdout) != json_length || fputc('\n', stdout) == EOF) {
+        fwprintf(stderr, L"Failed to write ETL analysis JSON.\n");
+        comtrace_analysis_json_free(json);
+        return EXIT_FAILURE;
+    }
+    comtrace_analysis_json_free(json);
+    return EXIT_SUCCESS;
 }
 
 static int inspect_etl_internal(
     const wchar_t *etl_path,
     const wchar_t *limit_text,
-    const COMTRACE_ETL_FILTERS *filters
+    const COMTRACE_ETL_FILTERS *filters,
+    BOOL analysis_json
 )
 {
     ETL_INSPECT_CONTEXT context;
@@ -4593,6 +4694,8 @@ static int inspect_etl_internal(
     int result = EXIT_FAILURE;
 
     ZeroMemory(&context, sizeof(context));
+    context.analysis_json = analysis_json;
+    context.analysis_status = COMTRACE_ANALYSIS_SUCCESS;
 
     if (etl_path == NULL || etl_path[0] == L'\0') {
         fwprintf(stderr, L"An ETL input path is required.\n");
@@ -4617,6 +4720,38 @@ static int inspect_etl_internal(
     comtrace_process_lifecycle_catalog_init(&context.process_lifecycle);
     comtrace_lifetime_analysis_init(&context.lifetime_analysis);
     context.lifetime_status = COMTRACE_LIFETIME_SUCCESS;
+
+    if (context.analysis_json) {
+        COMTRACE_ANALYSIS_SOURCE_INPUT source;
+        FILETIME file_time;
+        ULARGE_INTEGER timestamp;
+
+        context.analysis_source_path = etl_path_to_utf8(etl_path);
+        if (context.analysis_source_path == NULL) {
+            fwprintf(stderr, L"Could not convert ETL path to UTF-8.\n");
+            destroy_inspect_context(&context);
+            return EXIT_FAILURE;
+        }
+        comtrace_analysis_document_init(&context.analysis_document);
+        context.analysis_document_initialized = TRUE;
+        GetSystemTimeAsFileTime(&file_time);
+        timestamp.LowPart = file_time.dwLowDateTime;
+        timestamp.HighPart = file_time.dwHighDateTime;
+        context.analysis_status = comtrace_analysis_document_set_metadata(
+            &context.analysis_document, "etl-inspection", (long long)timestamp.QuadPart, "file_time");
+        source.source_id = "etl-source";
+        source.kind = "etl";
+        source.locator = context.analysis_source_path;
+        if (context.analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            context.analysis_status = comtrace_analysis_document_add_source(
+                &context.analysis_document, &source);
+        if (context.analysis_status != COMTRACE_ANALYSIS_SUCCESS) {
+            fwprintf(stderr, L"Could not initialize ETL analysis document (status=%u).\n",
+                (unsigned int)context.analysis_status);
+            destroy_inspect_context(&context);
+            return EXIT_FAILURE;
+        }
+    }
 
     if (filters != NULL) {
         context.has_filters = TRUE;
@@ -4684,11 +4819,13 @@ static int inspect_etl_internal(
         return EXIT_FAILURE;
     }
 
-    wprintf(L"ComTrace 0.2.0\n");
-    wprintf(L"%ls\n", context.has_filters ? L"ETL search" : L"ETL inspection");
-    wprintf(L"Input: %ls\n", etl_path);
-    wprintf(L"Sample limit: %lu\n\n", (unsigned long)context.sample_limit);
-    wprintf(L"Event samples:\n");
+    if (!context.analysis_json) {
+        wprintf(L"ComTrace 0.2.0\n");
+        wprintf(L"%ls\n", context.has_filters ? L"ETL search" : L"ETL inspection");
+        wprintf(L"Input: %ls\n", etl_path);
+        wprintf(L"Sample limit: %lu\n\n", (unsigned long)context.sample_limit);
+        wprintf(L"Event samples:\n");
+    }
 
     process_status = ProcessTrace(&trace_handle, 1U, NULL, NULL);
     close_status = CloseTrace(trace_handle);
@@ -4739,19 +4876,22 @@ static int inspect_etl_internal(
             ) != COMTRACE_GRAPH_SUCCESS) {
             context.graph_status = COMTRACE_GRAPH_ALLOCATION_FAILED;
         }
-        print_com_timeline_summary(&context);
-        print_ole_timeline_summary(&context);
-        print_rpc_timeline_summary(&context);
-        print_rpc_endpoint_summary(&context);
-        print_dde_timeline_summary(&context);
-        print_com_lifetime_summary(&context);
-        print_relationship_graph_summary(&context.relationship_graph);
-        print_process_lifecycle_summary(
-            &context.process_lifecycle,
-            context.process_lifecycle_failures
-        );
+        if (!context.analysis_json) {
+            print_com_timeline_summary(&context);
+            print_ole_timeline_summary(&context);
+            print_rpc_timeline_summary(&context);
+            print_rpc_endpoint_summary(&context);
+            print_dde_timeline_summary(&context);
+            print_com_lifetime_summary(&context);
+            print_relationship_graph_summary(&context.relationship_graph);
+            print_process_lifecycle_summary(
+                &context.process_lifecycle,
+                context.process_lifecycle_failures
+            );
+        }
     }
 
+    if (!context.analysis_json) {
     wprintf(L"\nEvent summary\n");
     wprintf(
         L"Events processed: %llu\n",
@@ -4801,6 +4941,7 @@ static int inspect_etl_internal(
             (unsigned long long)kind->descriptor.Keyword,
             (unsigned long long)kind->count
         );
+    }
     }
     result = EXIT_SUCCESS;
 
@@ -4875,6 +5016,10 @@ static int inspect_etl_internal(
         result = EXIT_FAILURE;
     }
 
+    if (context.analysis_json && result == EXIT_SUCCESS) {
+        result = write_etl_analysis_json(&context);
+    }
+
     destroy_inspect_context(&context);
 
     return result;
@@ -4885,7 +5030,7 @@ int comtrace_inspect_etl(
     const wchar_t *limit_text
 )
 {
-    return inspect_etl_internal(etl_path, limit_text, NULL);
+    return inspect_etl_internal(etl_path, limit_text, NULL, FALSE);
 }
 
 int comtrace_search_etl(
@@ -4897,5 +5042,10 @@ int comtrace_search_etl(
         return EXIT_FAILURE;
     }
 
-    return inspect_etl_internal(etl_path, NULL, filters);
+    return inspect_etl_internal(etl_path, NULL, filters, FALSE);
+}
+
+int comtrace_inspect_etl_analysis_json(const wchar_t *etl_path)
+{
+    return inspect_etl_internal(etl_path, L"100", NULL, TRUE);
 }
