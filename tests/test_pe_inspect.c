@@ -1,4 +1,5 @@
 #include "pe_inspect.h"
+#include "analysis_adapters.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -77,6 +78,36 @@ int main(void)
         comtrace_pe_image_destroy(&image);
         fputs("PE inspection test failed\n", stderr);
         return 1;
+    }
+    {
+        COMTRACE_ANALYSIS_DOCUMENT document;
+        COMTRACE_ANALYSIS_SOURCE_INPUT source = { "pe-source", "pe", "fixture.exe" };
+        COMTRACE_ANALYSIS_STATUS analysis_status;
+        char *json = NULL;
+        size_t json_length = 0U;
+        comtrace_analysis_document_init(&document);
+        analysis_status = comtrace_analysis_document_set_metadata(
+            &document, "pe-adapter-test", 1LL, "system_time");
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_add_source(&document, &source);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_add_pe_image(&document, &image, "fixture.exe", "pe-source");
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_validate(&document);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+        if (analysis_status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
+            strstr(json, "binary_module_has_import") == NULL ||
+            strstr(json, "static_import_table") == NULL ||
+            strstr(json, "CreateFileW") == NULL) {
+            comtrace_analysis_json_free(json);
+            comtrace_analysis_document_destroy(&document);
+            comtrace_pe_image_destroy(&image);
+            fputs("PE analysis adapter test failed\\n", stderr);
+            return 1;
+        }
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
     }
     comtrace_pe_image_destroy(&image);
     puts("PE inspection test passed");

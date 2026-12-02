@@ -4,4 +4,6 @@ ComTrace's PE reader validates the DOS and NT headers, supports PE32 and PE32+, 
 
 Static imports are declarations in the image's import table. They are not proof that a module was loaded in a particular process. Runtime module loads must remain separate observations backed by ETW or another runtime source.
 
+PE data can be exported into the central analysis model as a `binary_module` with `binary_import` entities and evidence-backed `binary_module_has_import` relationships. Each import is explicitly marked `static_import_table`; it is not treated as a runtime module-load observation.
+
 The current reader does not execute images and does not resolve forwarded exports, delay-load imports, bound imports, API-set redirection, relocation results, or runtime loader state. A malformed or unsupported image is rejected rather than partially interpreted as a valid image. The parser API accepts an in-memory buffer for deterministic tests and a file path for normal use.

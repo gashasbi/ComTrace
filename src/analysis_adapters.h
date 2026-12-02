@@ -6,6 +6,7 @@
 #include "relationship_graph.h"
 #include "com_timeline.h"
 #include "com_registry_catalog.h"
+#include "pe_inspect.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,6 +27,13 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_lifetime_analysis(
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_registry_catalog(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_COM_REGISTRY_CATALOG *catalog,
+    const char *source_id
+);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_PE_IMAGE *image,
+    const char *module_name,
     const char *source_id
 );
 
