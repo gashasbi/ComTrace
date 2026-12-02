@@ -168,6 +168,7 @@ typedef struct {
     long long created_at_frequency;
     int has_created_at_frequency;
     int has_metadata;
+    char *extensions_json;
     COMTRACE_ANALYSIS_SOURCE *sources;
     size_t source_count;
     size_t source_capacity;

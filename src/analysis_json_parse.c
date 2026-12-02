@@ -26,6 +26,8 @@ typedef struct JSON_NODE {
     char **keys;
     size_t count;
     size_t capacity;
+    size_t start;
+    size_t end;
 } JSON_NODE;
 
 typedef struct {
@@ -329,31 +331,34 @@ static JSON_NODE *parse_number(JSON_PARSER *parser)
 
 static JSON_NODE *parse_value(JSON_PARSER *parser, unsigned int depth)
 {
-    JSON_NODE *node;
+    JSON_NODE *node = NULL;
+    size_t start = parser->position;
     if (depth > JSON_MAX_DEPTH || parser->position >= parser->length) return NULL;
     switch (parser->data[parser->position]) {
-    case '{': return parse_object(parser, depth);
-    case '[': return parse_array(parser, depth);
+    case '{': node = parse_object(parser, depth); break;
+    case '[': node = parse_array(parser, depth); break;
     case '"':
         node = new_node(parser, JSON_STRING);
         if (node == NULL) return NULL;
         node->text = parse_string(parser);
         if (node->text == NULL) { node_destroy(node); return NULL; }
-        return node;
+        break;
     case 't':
         if (parser->length - parser->position < 4U || memcmp(parser->data + parser->position, "true", 4U) != 0) return NULL;
-        parser->position += 4U; node = new_node(parser, JSON_BOOLEAN); if (node != NULL) node->boolean_value = 1; return node;
+        parser->position += 4U; node = new_node(parser, JSON_BOOLEAN); if (node != NULL) node->boolean_value = 1; break;
     case 'f':
         if (parser->length - parser->position < 5U || memcmp(parser->data + parser->position, "false", 5U) != 0) return NULL;
-        parser->position += 5U; return new_node(parser, JSON_BOOLEAN);
+        parser->position += 5U; node = new_node(parser, JSON_BOOLEAN); break;
     case 'n':
         if (parser->length - parser->position < 4U || memcmp(parser->data + parser->position, "null", 4U) != 0) return NULL;
-        parser->position += 4U; return new_node(parser, JSON_NULL);
+        parser->position += 4U; node = new_node(parser, JSON_NULL); break;
     default:
         if (parser->data[parser->position] == '-' ||
-            (parser->data[parser->position] >= '0' && parser->data[parser->position] <= '9')) return parse_number(parser);
-        return NULL;
+            (parser->data[parser->position] >= '0' && parser->data[parser->position] <= '9')) node = parse_number(parser);
+        break;
     }
+    if (node != NULL) { node->start = start; node->end = parser->position; }
+    return node;
 }
 
 static JSON_NODE *member(const JSON_NODE *object, const char *key)
@@ -656,7 +661,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_from_json(
     size_t length,
     COMTRACE_ANALYSIS_DOCUMENT *document)
 {
-    static const char *const root_allowed[] = { "schema_id", "schema_version", "document_id", "created_at", "sources", "entities", "relationships", "evidence" };
+    static const char *const root_allowed[] = { "schema_id", "schema_version", "document_id", "created_at", "sources", "entities", "relationships", "evidence", "extensions" };
     static const char *const created_allowed[] = { "value", "clock_domain", "frequency" };
     JSON_PARSER parser;
     JSON_NODE *root = NULL, *created;
@@ -693,6 +698,16 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_from_json(
         !get_required_string(created, "clock_domain", &clock_domain)) goto cleanup;
     if (member(created, "frequency") != NULL &&
         !signed_value(member(created, "frequency"), &created_frequency)) goto cleanup;
+    if (member(root, "extensions") != NULL) {
+        JSON_NODE *extensions = member(root, "extensions");
+        size_t extension_length;
+        if (extensions->type != JSON_OBJECT || extensions->end < extensions->start) goto cleanup;
+        extension_length = extensions->end - extensions->start;
+        parsed.extensions_json = (char *)malloc(extension_length + 1U);
+        if (parsed.extensions_json == NULL) { status = COMTRACE_ANALYSIS_ALLOCATION_FAILED; goto cleanup_parsed; }
+        memcpy(parsed.extensions_json, json + extensions->start, extension_length);
+        parsed.extensions_json[extension_length] = '\0';
+    }
     if (member(root, "sources") == NULL || member(root, "sources")->type != JSON_ARRAY ||
         member(root, "entities") == NULL || member(root, "entities")->type != JSON_ARRAY ||
         member(root, "relationships") == NULL || member(root, "relationships")->type != JSON_ARRAY ||
@@ -723,8 +738,31 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_from_json(
     else status = result < 0 ? COMTRACE_ANALYSIS_ALLOCATION_FAILED : COMTRACE_ANALYSIS_INVALID_ARGUMENT;
     if (status == COMTRACE_ANALYSIS_SUCCESS) *document = parsed;
     else comtrace_analysis_document_destroy(&parsed);
+    goto cleanup;
 
+cleanup_parsed:
+    comtrace_analysis_document_destroy(&parsed);
 cleanup:
     node_destroy(root);
     return status;
+}
+
+int comtrace_analysis_json_validate_object(const char *json)
+{
+    JSON_PARSER parser;
+    JSON_NODE *root;
+    size_t length;
+    int valid;
+    if (json == NULL) return 0;
+    length = strlen(json);
+    if (length == 0U || length > JSON_MAX_LENGTH) return 0;
+    memset(&parser, 0, sizeof(parser));
+    parser.data = (const unsigned char *)json;
+    parser.length = length;
+    skip_space(&parser);
+    root = parse_value(&parser, 0U);
+    skip_space(&parser);
+    valid = root != NULL && root->type == JSON_OBJECT && parser.position == parser.length;
+    node_destroy(root);
+    return valid;
 }

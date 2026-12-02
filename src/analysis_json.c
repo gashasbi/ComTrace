@@ -309,7 +309,11 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_to_json(
         if (index != 0U && !append_text(&buffer, ",")) goto allocation_failure;
         if (!append_evidence(&buffer, &document->evidence[index])) goto allocation_failure;
     }
-    if (!append_text(&buffer, "]}")) goto allocation_failure;
+    if (!append_text(&buffer, "]")) goto allocation_failure;
+    if (document->extensions_json != NULL &&
+        (!append_text(&buffer, ",\"extensions\":") ||
+         !append_text(&buffer, document->extensions_json))) goto allocation_failure;
+    if (!append_text(&buffer, "}")) goto allocation_failure;
     *json_out = buffer.data;
     *length_out = buffer.length;
     return COMTRACE_ANALYSIS_SUCCESS;

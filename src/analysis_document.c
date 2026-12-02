@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+int comtrace_analysis_json_validate_object(const char *json);
+
 static char *copy_string(const char *value)
 {
     size_t length;
@@ -253,6 +255,7 @@ void comtrace_analysis_document_destroy(COMTRACE_ANALYSIS_DOCUMENT *document)
 
     free(document->document_id);
     free(document->created_at_clock_domain);
+    free(document->extensions_json);
 
     for (index = 0U; index < document->source_count; ++index) {
         free(document->sources[index].source_id);
@@ -892,6 +895,10 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
         (document->entity_count != 0U && document->entities == NULL) ||
         (document->evidence_count != 0U && document->evidence == NULL) ||
         (document->relationship_count != 0U && document->relationships == NULL)) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+    if (document->extensions_json != NULL &&
+        !comtrace_analysis_json_validate_object(document->extensions_json)) {
         return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
     }
     if (document->has_metadata &&
