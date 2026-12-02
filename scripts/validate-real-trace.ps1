@@ -418,7 +418,7 @@ Write-Host "Exporting ETL analysis JSON."
 $analysisJsonOutput = Invoke-NativeCommand -Executable $ComTraceExe -Arguments @("--inspect", $EtlPath, "--analysis-json") -Description "ETL analysis JSON export" -TimeoutSeconds $InspectionTimeoutSeconds
 Set-Content -LiteralPath $analysisJsonPath -Value $analysisJsonOutput -Encoding UTF8
 try {
-    $analysisDocument = $analysisJsonOutput | ConvertFrom-Json -AsHashtable -Depth 100
+    $analysisDocument = $analysisJsonOutput | ConvertFrom-Json
 }
 catch {
     throw "ETL analysis JSON could not be parsed: $($_.Exception.Message)"
