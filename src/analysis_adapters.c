@@ -574,3 +574,339 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_com_timeline(
     }
     return COMTRACE_ANALYSIS_SUCCESS;
 }
+
+static const char *rpc_match_type_name(COMTRACE_RPC_TIMELINE_MATCH_TYPE type)
+{
+    switch (type) {
+    case COMTRACE_RPC_TIMELINE_MATCH_NONE: return "none";
+    case COMTRACE_RPC_TIMELINE_MATCH_ACTIVITY_ID: return "activity_id";
+    case COMTRACE_RPC_TIMELINE_MATCH_RELATED_ACTIVITY_ID: return "related_activity_id";
+    case COMTRACE_RPC_TIMELINE_MATCH_PROCESS_THREAD: return "process_thread";
+    default: return "unknown";
+    }
+}
+
+static const char *rpc_role_name(COMTRACE_RPC_ROLE role)
+{
+    switch (role) {
+    case COMTRACE_RPC_ROLE_CLIENT: return "client";
+    case COMTRACE_RPC_ROLE_SERVER: return "server";
+    case COMTRACE_RPC_ROLE_FUNCTION: return "function";
+    default: return "unknown";
+    }
+}
+
+static const char *rpc_location_name(COMTRACE_RPC_LOCATION location)
+{
+    switch (location) {
+    case COMTRACE_RPC_LOCATION_LOCAL: return "local";
+    case COMTRACE_RPC_LOCATION_NETWORK: return "network";
+    default: return "unknown";
+    }
+}
+
+static const char *ole_match_type_name(COMTRACE_OLE_TIMELINE_MATCH_TYPE type)
+{
+    switch (type) {
+    case COMTRACE_OLE_TIMELINE_MATCH_NONE: return "none";
+    case COMTRACE_OLE_TIMELINE_MATCH_ACTIVITY_ID: return "activity_id";
+    case COMTRACE_OLE_TIMELINE_MATCH_PROCESS_THREAD: return "process_thread";
+    case COMTRACE_OLE_TIMELINE_MATCH_RELATED_ACTIVITY_ID: return "related_activity_id";
+    default: return "unknown";
+    }
+}
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_RPC_TIMELINE *timeline,
+    const char *source_id)
+{
+    size_t index;
+    if (document == NULL || timeline == NULL || source_id == NULL || source_id[0] == '\0' ||
+        (timeline->record_count != 0U && timeline->records == NULL))
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+    for (index = 0U; index < timeline->record_count; ++index) {
+        const COMTRACE_RPC_TIMELINE_RECORD *record = &timeline->records[index];
+        char entity_id[64], evidence_id[80], operation[256], protocol[256], address[512], endpoint[512];
+        char pid[32], tid[32], procedure[32], status_value[32], interface_id[40], activity[40], related_activity[40];
+        char start[32], stop[32], duration[32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[6], attributes[18];
+        size_t identity_count = 0U, attribute_count = 0U;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT reference_details;
+        COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT evidence_details;
+        COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence;
+        COMTRACE_ANALYSIS_ENTITY_INPUT entity;
+        const char *evidence_ids[1];
+        COMTRACE_ANALYSIS_STATUS status;
+        int count;
+
+        count = snprintf(entity_id, sizeof(entity_id), "rpc-call-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(entity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(evidence_id, sizeof(evidence_id), "rpc-call-evidence-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(evidence_id) ||
+            !wide_to_utf8(record->operation, operation, sizeof(operation)) ||
+            !wide_to_utf8(record->protocol, protocol, sizeof(protocol)) ||
+            !wide_to_utf8(record->network_address, address, sizeof(address)) ||
+            !wide_to_utf8(record->endpoint, endpoint, sizeof(endpoint)))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+        if (!format_unsigned(pid, sizeof(pid), record->process_id) ||
+            !format_unsigned(tid, sizeof(tid), record->thread_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        identity[identity_count].key = "process_id";
+        identity[identity_count++].value = pid;
+        identity[identity_count].key = "thread_id";
+        identity[identity_count++].value = tid;
+        if (record->has_interface_uuid) {
+            if (!format_guid(interface_id, sizeof(interface_id), &record->interface_uuid)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "interface_uuid";
+            identity[identity_count++].value = interface_id;
+        }
+        if (record->has_procedure_number) {
+            if (!format_unsigned(procedure, sizeof(procedure), record->procedure_number)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "procedure_number";
+            identity[identity_count++].value = procedure;
+        }
+        if (record->has_activity_id) {
+            if (!format_guid(activity, sizeof(activity), &record->activity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "activity_id";
+            identity[identity_count++].value = activity;
+        }
+        if (record->has_related_activity_id) {
+            if (!format_guid(related_activity, sizeof(related_activity), &record->related_activity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "related_activity_id";
+            identity[identity_count++].value = related_activity;
+        }
+
+        attributes[attribute_count].key = "operation";
+        attributes[attribute_count++].value = operation;
+        attributes[attribute_count].key = "match_type";
+        attributes[attribute_count++].value = rpc_match_type_name(record->match_type);
+        attributes[attribute_count].key = "role";
+        attributes[attribute_count++].value = rpc_role_name(record->role);
+        attributes[attribute_count].key = "location";
+        attributes[attribute_count++].value = rpc_location_name(record->location);
+        attributes[attribute_count].key = "protocol";
+        attributes[attribute_count++].value = protocol;
+        attributes[attribute_count].key = "network_address";
+        attributes[attribute_count++].value = address;
+        attributes[attribute_count].key = "endpoint";
+        attributes[attribute_count++].value = endpoint;
+        attributes[attribute_count].key = "has_start";
+        attributes[attribute_count++].value = record->has_start ? "true" : "false";
+        if (record->has_start) {
+            if (!format_unsigned(start, sizeof(start), record->start_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "start_timestamp";
+            attributes[attribute_count++].value = start;
+        }
+        attributes[attribute_count].key = "has_stop";
+        attributes[attribute_count++].value = record->has_stop ? "true" : "false";
+        if (record->has_stop) {
+            if (!format_unsigned(stop, sizeof(stop), record->stop_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "stop_timestamp";
+            attributes[attribute_count++].value = stop;
+        }
+        if (record->has_duration) {
+            if (!format_unsigned(duration, sizeof(duration), record->duration_ticks)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "duration_ticks";
+            attributes[attribute_count++].value = duration;
+        }
+        if (record->has_status) {
+            if (!format_unsigned(status_value, sizeof(status_value), record->status)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "status";
+            attributes[attribute_count++].value = status_value;
+            attributes[attribute_count].key = "status_is_failure";
+            attributes[attribute_count++].value = record->status_is_failure ? "true" : "false";
+        }
+        attributes[attribute_count].key = "invalid_duration_order";
+        attributes[attribute_count++].value = record->invalid_duration_order ? "true" : "false";
+        attributes[attribute_count].key = "ambiguous_match";
+        attributes[attribute_count++].value = record->ambiguous_match ? "true" : "false";
+        attributes[attribute_count].key = "endpoint_match_ambiguous";
+        attributes[attribute_count++].value = record->endpoint_match_ambiguous ? "true" : "false";
+        attributes[attribute_count].key = "com_operation_match_ambiguous";
+        attributes[attribute_count++].value = record->com_operation_match_ambiguous ? "true" : "false";
+
+        reference.source_id = source_id;
+        memset(&reference_details, 0, sizeof(reference_details));
+        reference_details.has_record_index = 1;
+        reference_details.record_index = (unsigned long long)index;
+        reference_details.has_timestamp = record->has_start || record->has_stop;
+        if (reference_details.has_timestamp) {
+            ULONGLONG timestamp = record->has_start ? record->start_timestamp : record->stop_timestamp;
+            if (timestamp > (ULONGLONG)LLONG_MAX) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            reference_details.timestamp_value = (long long)timestamp;
+            reference_details.timestamp_clock_domain = "etw_qpc";
+        }
+        reference_details.raw_value = operation;
+        evidence_details.observed_value = operation;
+        evidence_details.decoder_name = "ComTrace.RpcTimeline";
+        evidence_details.decoder_version = "1";
+        evidence_details.notes = record->invalid_duration_order ? "RPC timeline contains invalid duration order" :
+            (record->ambiguous_match ? "RPC timeline match is ambiguous" : "RPC timeline record");
+        evidence.evidence_id = evidence_id;
+        evidence.kind = "decoded_field";
+        evidence.source_references = &reference;
+        evidence.source_reference_count = 1U;
+        status = comtrace_analysis_document_add_evidence_full(document, &evidence,
+            &reference_details, &evidence_details);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        evidence_ids[0] = evidence_id;
+        entity.entity_id = entity_id;
+        entity.type = "rpc_call";
+        entity.evidence_ids = evidence_ids;
+        entity.evidence_count = 1U;
+        status = comtrace_analysis_document_add_entity(document, &entity);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+
+    for (index = 0U; index < timeline->record_count; ++index) {
+        const COMTRACE_RPC_TIMELINE_RECORD *record = &timeline->records[index];
+        size_t target_index;
+        char relationship_id[80], source_entity_id[64], target_entity_id[64];
+        const char *evidence_ids[1];
+        COMTRACE_ANALYSIS_RELATIONSHIP_INPUT relationship;
+        COMTRACE_ANALYSIS_STATUS status;
+        if (record->has_correlated_record) {
+            target_index = record->correlated_record_index;
+            if (target_index >= timeline->record_count || target_index == index)
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            if (index < target_index) {
+                int a = snprintf(relationship_id, sizeof(relationship_id), "rpc-correlation-%zu-%zu", index, target_index);
+                int b = snprintf(source_entity_id, sizeof(source_entity_id), "rpc-call-%zu", index);
+                int c = snprintf(target_entity_id, sizeof(target_entity_id), "rpc-call-%zu", target_index);
+                char evidence_id[80];
+                int d = snprintf(evidence_id, sizeof(evidence_id), "rpc-call-evidence-%zu", index);
+                if (a < 0 || (size_t)a >= sizeof(relationship_id) || b < 0 ||
+                    (size_t)b >= sizeof(source_entity_id) || c < 0 ||
+                    (size_t)c >= sizeof(target_entity_id) || d < 0 ||
+                    (size_t)d >= sizeof(evidence_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+                evidence_ids[0] = evidence_id;
+                relationship.relationship_id = relationship_id;
+                relationship.source_entity_id = source_entity_id;
+                relationship.target_entity_id = target_entity_id;
+                relationship.type = "rpc_call_correlates_with_rpc_call";
+                relationship.state = record->ambiguous_match ? "ambiguous" : "inferred";
+                relationship.confidence = "unknown";
+                relationship.evidence_ids = evidence_ids;
+                relationship.evidence_count = 1U;
+                relationship.attributes = NULL;
+                relationship.attribute_count = 0U;
+                status = comtrace_analysis_document_add_relationship(document, &relationship);
+                if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+            }
+        }
+    }
+    return COMTRACE_ANALYSIS_SUCCESS;
+}
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_ole_timeline(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_OLE_TIMELINE *timeline,
+    const char *source_id)
+{
+    size_t index;
+    if (document == NULL || timeline == NULL || source_id == NULL || source_id[0] == '\0' ||
+        (timeline->record_count != 0U && timeline->records == NULL))
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+    for (index = 0U; index < timeline->record_count; ++index) {
+        const COMTRACE_OLE_TIMELINE_RECORD *record = &timeline->records[index];
+        char entity_id[64], evidence_id[80], operation[512];
+        char pid[32], tid[32], activity[40], related_activity[40], start[32], stop[32], duration[32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[4], attributes[10];
+        size_t identity_count = 0U, attribute_count = 0U;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT reference_details;
+        COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT evidence_details;
+        COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence;
+        COMTRACE_ANALYSIS_ENTITY_INPUT entity;
+        const char *evidence_ids[1];
+        COMTRACE_ANALYSIS_STATUS status;
+        int count;
+        count = snprintf(entity_id, sizeof(entity_id), "ole-operation-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(entity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(evidence_id, sizeof(evidence_id), "ole-operation-evidence-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(evidence_id) ||
+            !wide_to_utf8(record->operation, operation, sizeof(operation)) ||
+            !format_unsigned(pid, sizeof(pid), record->process_id) ||
+            !format_unsigned(tid, sizeof(tid), record->thread_id))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        identity[identity_count].key = "process_id";
+        identity[identity_count++].value = pid;
+        identity[identity_count].key = "thread_id";
+        identity[identity_count++].value = tid;
+        if (record->has_activity_id) {
+            if (!format_guid(activity, sizeof(activity), &record->activity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "activity_id";
+            identity[identity_count++].value = activity;
+        }
+        if (record->has_related_activity_id) {
+            if (!format_guid(related_activity, sizeof(related_activity), &record->related_activity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "related_activity_id";
+            identity[identity_count++].value = related_activity;
+        }
+        attributes[attribute_count].key = "operation";
+        attributes[attribute_count++].value = operation;
+        attributes[attribute_count].key = "match_type";
+        attributes[attribute_count++].value = ole_match_type_name(record->match_type);
+        attributes[attribute_count].key = "has_start";
+        attributes[attribute_count++].value = record->has_start ? "true" : "false";
+        if (record->has_start) {
+            if (!format_unsigned(start, sizeof(start), record->start_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "start_timestamp";
+            attributes[attribute_count++].value = start;
+        }
+        attributes[attribute_count].key = "has_stop";
+        attributes[attribute_count++].value = record->has_stop ? "true" : "false";
+        if (record->has_stop) {
+            if (!format_unsigned(stop, sizeof(stop), record->stop_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "stop_timestamp";
+            attributes[attribute_count++].value = stop;
+        }
+        if (record->has_duration) {
+            if (!format_unsigned(duration, sizeof(duration), record->duration_ticks)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "duration_ticks";
+            attributes[attribute_count++].value = duration;
+        }
+        attributes[attribute_count].key = "invalid_duration_order";
+        attributes[attribute_count++].value = record->invalid_duration_order ? "true" : "false";
+        attributes[attribute_count].key = "ambiguous_match";
+        attributes[attribute_count++].value = record->ambiguous_match ? "true" : "false";
+
+        reference.source_id = source_id;
+        memset(&reference_details, 0, sizeof(reference_details));
+        reference_details.has_record_index = 1;
+        reference_details.record_index = (unsigned long long)index;
+        reference_details.has_timestamp = record->has_start || record->has_stop;
+        if (reference_details.has_timestamp) {
+            ULONGLONG timestamp = record->has_start ? record->start_timestamp : record->stop_timestamp;
+            if (timestamp > (ULONGLONG)LLONG_MAX) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            reference_details.timestamp_value = (long long)timestamp;
+            reference_details.timestamp_clock_domain = "etw_qpc";
+        }
+        reference_details.raw_value = operation;
+        evidence_details.observed_value = operation;
+        evidence_details.decoder_name = "ComTrace.OleTimeline";
+        evidence_details.decoder_version = "1";
+        evidence_details.notes = record->invalid_duration_order ? "OLE timeline contains invalid duration order" :
+            (record->ambiguous_match ? "OLE timeline match is ambiguous" : "OLE timeline record");
+        evidence.evidence_id = evidence_id;
+        evidence.kind = "decoded_field";
+        evidence.source_references = &reference;
+        evidence.source_reference_count = 1U;
+        status = comtrace_analysis_document_add_evidence_full(document, &evidence,
+            &reference_details, &evidence_details);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        evidence_ids[0] = evidence_id;
+        entity.entity_id = entity_id;
+        entity.type = "ole_operation";
+        entity.evidence_ids = evidence_ids;
+        entity.evidence_count = 1U;
+        status = comtrace_analysis_document_add_entity_full(
+            document, &entity, identity, identity_count, NULL, 0U);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+    return COMTRACE_ANALYSIS_SUCCESS;
+}

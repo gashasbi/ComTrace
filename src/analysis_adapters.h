@@ -28,6 +28,18 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_com_timeline(
     const char *source_id
 );
 
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_RPC_TIMELINE *timeline,
+    const char *source_id
+);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_ole_timeline(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_OLE_TIMELINE *timeline,
+    const char *source_id
+);
+
 #ifdef __cplusplus
 }
 #endif

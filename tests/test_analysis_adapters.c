@@ -6,6 +6,73 @@
 
 
 
+
+static int test_rpc_and_ole_timeline_adapters(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "timeline-source", "etl", "timeline.etl" };
+    COMTRACE_RPC_TIMELINE rpc;
+    COMTRACE_RPC_TIMELINE_EVENT rpc_event;
+    COMTRACE_OLE_TIMELINE ole;
+    COMTRACE_OLE_TIMELINE_EVENT ole_event;
+    COMTRACE_ANALYSIS_STATUS status;
+    char *json = NULL;
+    size_t json_length = 0U;
+    comtrace_analysis_document_init(&document);
+    comtrace_rpc_timeline_init(&rpc);
+    comtrace_ole_timeline_init(&ole);
+    memset(&rpc_event, 0, sizeof(rpc_event));
+    rpc_event.operation = L"RpcClientCall";
+    rpc_event.phase = COMTRACE_RPC_TIMELINE_PHASE_START;
+    rpc_event.process_id = 10U;
+    rpc_event.thread_id = 20U;
+    rpc_event.timestamp = 500ULL;
+    rpc_event.protocol = L"ncalrpc";
+    rpc_event.endpoint = L"epmapper";
+    if (comtrace_rpc_timeline_add_event(&rpc, &rpc_event) != COMTRACE_RPC_TIMELINE_SUCCESS)
+        goto failure;
+    rpc_event.phase = COMTRACE_RPC_TIMELINE_PHASE_STOP;
+    rpc_event.timestamp = 700ULL;
+    if (comtrace_rpc_timeline_add_event(&rpc, &rpc_event) != COMTRACE_RPC_TIMELINE_SUCCESS)
+        goto failure;
+
+    memset(&ole_event, 0, sizeof(ole_event));
+    ole_event.operation = L"GetData";
+    ole_event.phase = COMTRACE_OLE_TIMELINE_PHASE_START;
+    ole_event.process_id = 10U;
+    ole_event.thread_id = 20U;
+    ole_event.timestamp = 800ULL;
+    if (comtrace_ole_timeline_add_event(&ole, &ole_event) != COMTRACE_OLE_TIMELINE_SUCCESS)
+        goto failure;
+    ole_event.phase = COMTRACE_OLE_TIMELINE_PHASE_STOP;
+    ole_event.timestamp = 900ULL;
+    if (comtrace_ole_timeline_add_event(&ole, &ole_event) != COMTRACE_OLE_TIMELINE_SUCCESS)
+        goto failure;
+
+    status = comtrace_analysis_document_set_metadata(&document, "rpc-ole-adapter-test", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_rpc_timeline(&document, &rpc, "timeline-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_ole_timeline(&document, &ole, "timeline-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
+        strstr(json, "\"RpcClientCall\"") == NULL || strstr(json, "\"GetData\"") == NULL) {
+        comtrace_analysis_json_free(json);
+        goto failure;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_rpc_timeline_destroy(&rpc);
+    comtrace_ole_timeline_destroy(&ole);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+
+failure:
+    comtrace_rpc_timeline_destroy(&rpc);
+    comtrace_ole_timeline_destroy(&ole);
+    comtrace_analysis_document_destroy(&document);
+    return 0;
+}
+
 static int test_com_timeline_adapter(void)
 {
     COMTRACE_ANALYSIS_DOCUMENT document;
@@ -163,6 +230,10 @@ int main(void)
     comtrace_analysis_json_free(json);
     comtrace_process_lifecycle_catalog_destroy(&catalog);
     comtrace_analysis_document_destroy(&document);
+    if (!test_rpc_and_ole_timeline_adapters()) {
+        fputs("RPC/OLE timeline adapter test failed\\n", stderr);
+        return 1;
+    }
     if (!test_com_timeline_adapter()) {
         fputs("COM timeline adapter test failed\\n", stderr);
         return 1;
