@@ -1,5 +1,6 @@
 #include "comtrace_analysis.h"
 
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -387,8 +388,9 @@ static int signed_value(const JSON_NODE *node, long long *value)
     long long parsed;
     if (node == NULL || node->type != JSON_NUMBER || node->text == NULL ||
         strchr(node->text, '.') != NULL || strchr(node->text, 'e') != NULL || strchr(node->text, 'E') != NULL) return 0;
-    parsed = _strtoi64(node->text, &end, 10);
-    if (*end != '\0') return 0;
+    errno = 0;
+    parsed = strtoll(node->text, &end, 10);
+    if (errno == ERANGE || *end != '\0') return 0;
     *value = parsed;
     return 1;
 }
@@ -399,8 +401,9 @@ static int unsigned_value(const JSON_NODE *node, unsigned long long *value)
     unsigned long long parsed;
     if (node == NULL || node->type != JSON_NUMBER || node->text == NULL || node->text[0] == '-' ||
         strchr(node->text, '.') != NULL || strchr(node->text, 'e') != NULL || strchr(node->text, 'E') != NULL) return 0;
-    parsed = _strtoui64(node->text, &end, 10);
-    if (*end != '\0') return 0;
+    errno = 0;
+    parsed = strtoull(node->text, &end, 10);
+    if (errno == ERANGE || *end != '\0') return 0;
     *value = parsed;
     return 1;
 }

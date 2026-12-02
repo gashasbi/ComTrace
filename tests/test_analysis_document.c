@@ -494,9 +494,79 @@ static int test_validate_metadata_and_provenance(void)
     return status == COMTRACE_ANALYSIS_INVALID_ARGUMENT;
 }
 
+
+static int test_json_round_trip(void)
+{
+    static const char json[] =
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,"
+        "\"document_id\":\"roundtrip\",\"created_at\":{\"value\":123,\"clock_domain\":\"system_time\"},"
+        "\"sources\":[{\"source_id\":\"source-1\",\"kind\":\"ctra\",\"locator\":\"trace.ctra\","
+        "\"metadata\":{\"machine\":\"x64\"}}],"
+        "\"entities\":[{\"entity_id\":\"entity-1\",\"type\":\"process\","
+        "\"identity\":{\"pid\":\"42\"},\"attributes\":{\"name\":\"sample\"},"
+        "\"evidence_ids\":[\"evidence-1\"]}],"
+        "\"relationships\":[],"
+        "\"evidence\":[{\"evidence_id\":\"evidence-1\",\"kind\":\"raw_observation\","
+        "\"source_references\":[{\"source_id\":\"source-1\",\"record_index\":7,"
+        "\"timestamp\":{\"value\":456,\"clock_domain\":\"etw_qpc\",\"frequency\":10000000},"
+        "\"raw_value\":\"value\"}],\"observed_value\":\"observed\","
+        "\"decoder\":{\"name\":\"test\",\"version\":\"1\"},\"notes\":\"round trip\"}]}";
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    char *serialized = NULL;
+    size_t serialized_length = 0U;
+    COMTRACE_ANALYSIS_STATUS status;
+    int passed = 0;
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_from_json(json, sizeof(json) - 1U, &document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS &&
+        comtrace_analysis_document_validate(&document) == COMTRACE_ANALYSIS_SUCCESS &&
+        document.source_count == 1U && document.entity_count == 1U &&
+        document.evidence_count == 1U) {
+        status = comtrace_analysis_document_to_json(&document, &serialized, &serialized_length);
+        if (status == COMTRACE_ANALYSIS_SUCCESS && serialized_length == sizeof(json) - 1U &&
+            strcmp(serialized, json) == 0) passed = 1;
+    }
+    comtrace_analysis_json_free(serialized);
+    comtrace_analysis_document_destroy(&document);
+    return passed;
+}
+
+static int test_json_rejects_malformed_input(void)
+{
+    static const char *const invalid[] = {
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"bad\\\\q\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]} trailing",
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":01,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":\"1\",\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"extra\":true,\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1.5,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":{},\"entities\":[],\"relationships\":[],\"evidence\":[]}",
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[],}"
+    };
+    size_t index;
+    for (index = 0U; index < sizeof(invalid) / sizeof(invalid[0]); ++index) {
+        COMTRACE_ANALYSIS_DOCUMENT document;
+        COMTRACE_ANALYSIS_STATUS status;
+        comtrace_analysis_document_init(&document);
+        status = comtrace_analysis_document_from_json(invalid[index], strlen(invalid[index]), &document);
+        if (status != COMTRACE_ANALYSIS_INVALID_ARGUMENT || document.has_metadata ||
+            document.source_count != 0U || document.entity_count != 0U ||
+            document.evidence_count != 0U || document.relationship_count != 0U) {
+            comtrace_analysis_document_destroy(&document);
+            return 0;
+        }
+        comtrace_analysis_document_destroy(&document);
+    }
+    return 1;
+}
+
 int main(void)
 {
     if (!test_valid_document()) { fputs("test_valid_document failed\\n", stderr); return 1; }
+    if (!test_json_round_trip()) { fputs("test_json_round_trip failed\\n", stderr); return 1; }
+    if (!test_json_rejects_malformed_input()) { fputs("test_json_rejects_malformed_input failed\\n", stderr); return 1; }
     if (!test_unresolved_source_reference()) { fputs("test_unresolved_source_reference failed\\n", stderr); return 1; }
     if (!test_duplicate_ids()) { fputs("test_duplicate_ids failed\\n", stderr); return 1; }
     if (!test_schema_enum_validation()) { fputs("test_schema_enum_validation failed\\n", stderr); return 1; }
