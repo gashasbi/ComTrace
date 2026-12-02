@@ -216,6 +216,12 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_to_json(
 
 void comtrace_analysis_json_free(char *json);
 
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_from_json(
+    const char *json,
+    size_t length,
+    COMTRACE_ANALYSIS_DOCUMENT *document
+);
+
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_source(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_ANALYSIS_SOURCE_INPUT *source

@@ -61,7 +61,7 @@ target_include_directories(ComTraceArchiveIO PUBLIC src)
 target_link_libraries(ComTraceArchiveIO PUBLIC Advapi32)
 comtrace_apply_warnings(ComTraceArchiveIO)
 
-add_library(ComTraceDataModel STATIC src/analysis_document.c src/analysis_json.c)
+add_library(ComTraceDataModel STATIC src/analysis_document.c src/analysis_json.c src/analysis_json_parse.c)
 target_include_directories(ComTraceDataModel PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
