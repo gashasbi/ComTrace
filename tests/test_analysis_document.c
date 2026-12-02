@@ -544,7 +544,9 @@ static int test_json_rejects_malformed_input(void)
         "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"extra\":true,\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
         "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1.5,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
         "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":{},\"entities\":[],\"relationships\":[],\"evidence\":[]}",
-        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[],}"
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[],}",
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[{\"source_id\":\"s\",\"kind\":\"ctra\",\"metadata\":{\"nested\":true}}],\"entities\":[],\"relationships\":[],\"evidence\":[]}",
+        "{\"schema_id\":\"comtrace.analysis\",\"schema_version\":1,\"document_id\":\"x\",\"created_at\":{\"value\":1,\"clock_domain\":\"system_time\"},\"sources\":[],\"entities\":[],\"relationships\":[],\"evidence\":[],\"extensions\":[]}"
     };
     size_t index;
     for (index = 0U; index < sizeof(invalid) / sizeof(invalid[0]); ++index) {
