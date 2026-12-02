@@ -145,7 +145,7 @@ A conforming document must also satisfy these cross-record rules, which JSON Sch
 ## Incremental migration plan
 
 1. Implement schema validation and a small model library with ownership-safe entity, relationship, and evidence insertion.
-2. Add adapters first for process lifecycle and COM identity, with round-trip JSON fixtures and source-reference assertions.
+2. Process lifecycle records are now exportable as process entities with generation-aware identity, parent-process metadata, and source-backed evidence. COM identity and timeline/graph adapters remain to be implemented and tested.
 3. Add timeline adapters while preserving unmatched and ambiguous outcomes.
 4. Add graph export as a view over model entities/relationships; retain the current graph API until output equivalence tests pass.
 5. Extend the COM registry inventory and adapt its records into the shared analysis model only when stable source references and provenance are available.

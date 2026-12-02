@@ -70,6 +70,7 @@ comtrace_apply_warnings(ComTraceDataModel)
 
 add_library(ComTraceAnalysis STATIC
     src/com_lifetime_analysis.c
+    src/analysis_adapters.c
     src/process_lifecycle.c
     src/com_timeline.c
     src/relationship_graph.c
@@ -400,6 +401,11 @@ if(BUILD_TESTING)
     target_link_libraries(ComTraceAnalysisDocumentTests PRIVATE ComTraceDataModel)
     comtrace_apply_warnings(ComTraceAnalysisDocumentTests)
     add_test(NAME comtrace_analysis_document COMMAND ComTraceAnalysisDocumentTests)
+
+    add_executable(ComTraceAnalysisAdapterTests tests/test_analysis_adapters.c)
+    target_link_libraries(ComTraceAnalysisAdapterTests PRIVATE ComTraceAnalysis)
+    comtrace_apply_warnings(ComTraceAnalysisAdapterTests)
+    add_test(NAME comtrace_analysis_adapters COMMAND ComTraceAnalysisAdapterTests)
 
     add_executable(ComTraceProcessLifecycleTests
         tests/test_process_lifecycle.c
