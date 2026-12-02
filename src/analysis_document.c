@@ -91,7 +91,7 @@ static int valid_entity_type(const char *value)
     static const char *const allowed[] = {
         "process", "thread", "activity", "call", "com_object", "clsid", "iid",
         "ipid", "rpc_call", "rpc_interface", "dde_conversation", "dde_transaction",
-        "dde_callback", "ole_operation", "binary_module", "binary_import", "registry_activation"
+        "dde_callback", "ole_operation", "binary_module", "binary_import", "binary_section", "registry_activation"
     };
     return is_one_of(value, allowed, sizeof(allowed) / sizeof(allowed[0]));
 }
@@ -116,7 +116,7 @@ static int valid_relationship_type(const char *value)
         "object_exposes_iid", "ole_operation_uses_data_object",
         "rpc_call_correlates_with_com_call", "process_observes_ole_operation",
         "thread_completes_ole_operation", "process_owns_dde_callback",
-        "thread_receives_dde_callback", "dde_callback_has_correlation", "binary_module_has_import", "other"
+        "thread_receives_dde_callback", "dde_callback_has_correlation", "binary_module_has_import", "binary_module_contains_section", "other"
     };
     return is_one_of(value, allowed, sizeof(allowed) / sizeof(allowed[0]));
 }

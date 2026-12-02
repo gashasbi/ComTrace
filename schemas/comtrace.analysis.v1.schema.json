@@ -220,6 +220,7 @@
             "ole_operation",
             "binary_module",
             "binary_import",
+            "binary_section",
             "registry_activation"
           ]
         },
@@ -307,6 +308,7 @@
             "thread_receives_dde_callback",
             "dde_callback_has_correlation",
             "binary_module_has_import",
+            "binary_module_contains_section",
             "other"
           ]
         },

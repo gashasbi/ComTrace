@@ -1728,6 +1728,76 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
         image_attributes, attribute_count);
     if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
 
+    for (index = 0U; index < image->section_count_owned; ++index) {
+        const COMTRACE_PE_SECTION *section = &image->sections[index];
+        char section_entity_id[96], section_evidence_id[112], relationship_id[112];
+        char virtual_address[32], raw_offset[32], virtual_size[32], raw_size[32], section_characteristics[32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[3], attributes[3];
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT section_reference;
+        COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT section_evidence_details;
+        COMTRACE_ANALYSIS_EVIDENCE_INPUT section_evidence;
+        COMTRACE_ANALYSIS_ENTITY_INPUT section_entity;
+        const char *section_evidence_ids[1];
+        COMTRACE_ANALYSIS_RELATIONSHIP_INPUT section_relationship;
+        int x, y, z;
+        x = snprintf(section_entity_id, sizeof(section_entity_id), "pe-section-%zu-%zu", image_index, index);
+        y = snprintf(section_evidence_id, sizeof(section_evidence_id), "pe-section-evidence-%zu-%zu", image_index, index);
+        z = snprintf(relationship_id, sizeof(relationship_id), "pe-section-link-%zu-%zu", image_index, index);
+        if (x < 0 || (size_t)x >= sizeof(section_entity_id) ||
+            y < 0 || (size_t)y >= sizeof(section_evidence_id) ||
+            z < 0 || (size_t)z >= sizeof(relationship_id) ||
+            !format_unsigned(virtual_address, sizeof(virtual_address), section->virtual_address) ||
+            !format_unsigned(raw_offset, sizeof(raw_offset), section->raw_offset) ||
+            !format_unsigned(virtual_size, sizeof(virtual_size), section->virtual_size) ||
+            !format_unsigned(raw_size, sizeof(raw_size), section->raw_size) ||
+            !format_unsigned(section_characteristics, sizeof(section_characteristics), section->characteristics))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        identity[0].key = "name";
+        identity[0].value = section->name;
+        identity[1].key = "virtual_address";
+        identity[1].value = virtual_address;
+        identity[2].key = "raw_offset";
+        identity[2].value = raw_offset;
+        attributes[0].key = "virtual_size";
+        attributes[0].value = virtual_size;
+        attributes[1].key = "raw_size";
+        attributes[1].value = raw_size;
+        attributes[2].key = "characteristics";
+        attributes[2].value = section_characteristics;
+        section_reference.source_id = source_id;
+        section_evidence_details.observed_value = section->name;
+        section_evidence_details.decoder_name = "ComTrace.PE";
+        section_evidence_details.decoder_version = "1";
+        section_evidence_details.notes = "Static PE section header metadata";
+        section_evidence.evidence_id = section_evidence_id;
+        section_evidence.kind = "static_metadata";
+        section_evidence.source_references = &section_reference;
+        section_evidence.source_reference_count = 1U;
+        status = comtrace_analysis_document_add_evidence_full(
+            document, &section_evidence, NULL, &section_evidence_details);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        section_evidence_ids[0] = section_evidence_id;
+        section_entity.entity_id = section_entity_id;
+        section_entity.type = "binary_section";
+        section_entity.evidence_ids = section_evidence_ids;
+        section_entity.evidence_count = 1U;
+        status = comtrace_analysis_document_add_entity_full(
+            document, &section_entity, identity, 3U, attributes, 3U);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        section_relationship.relationship_id = relationship_id;
+        section_relationship.source_entity_id = image_id;
+        section_relationship.target_entity_id = section_entity_id;
+        section_relationship.type = "binary_module_contains_section";
+        section_relationship.state = "observed";
+        section_relationship.confidence = "high";
+        section_relationship.evidence_ids = section_evidence_ids;
+        section_relationship.evidence_count = 1U;
+        section_relationship.attributes = NULL;
+        section_relationship.attribute_count = 0U;
+        status = comtrace_analysis_document_add_relationship(document, &section_relationship);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+
     for (index = 0U; index < image->import_count; ++index) {
         const COMTRACE_PE_IMPORT *item = &image->imports[index];
         char import_entity_id[96], import_evidence_id[112], relationship_id[112];
