@@ -884,6 +884,21 @@ if(BUILD_TESTING)
     )
     set_tests_properties(comtrace_search_cli_arguments PROPERTIES TIMEOUT 120)
 
+    add_test(
+        NAME comtrace_pe_cli_self_inspection_json
+        COMMAND $<TARGET_FILE:ComTrace> --inspect-pe $<TARGET_FILE:ComTrace> --json
+    )
+    set_tests_properties(comtrace_pe_cli_self_inspection_json PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"schema_id\":\"comtrace.analysis\""
+    )
+    add_test(
+        NAME comtrace_pe_cli_self_inspection_text
+        COMMAND $<TARGET_FILE:ComTrace> --inspect-pe $<TARGET_FILE:ComTrace>
+    )
+    set_tests_properties(comtrace_pe_cli_self_inspection_text PROPERTIES
+        PASS_REGULAR_EXPRESSION "PE image:"
+    )
+
     foreach(target
         ComTraceArchiveWriterTests
         ComTraceArchiveEtlTests
