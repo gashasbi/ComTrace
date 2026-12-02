@@ -110,3 +110,287 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_process_lifecycle(
     }
     return COMTRACE_ANALYSIS_SUCCESS;
 }
+
+static const char *graph_node_entity_type(COMTRACE_GRAPH_NODE_TYPE type)
+{
+    switch (type) {
+    case COMTRACE_GRAPH_NODE_PROCESS: return "process";
+    case COMTRACE_GRAPH_NODE_THREAD: return "thread";
+    case COMTRACE_GRAPH_NODE_ACTIVITY:
+    case COMTRACE_GRAPH_NODE_DDE_CONVERSATION_CORRELATION:
+    case COMTRACE_GRAPH_NODE_DDE_TRANSACTION_CORRELATION: return "activity";
+    case COMTRACE_GRAPH_NODE_CALL: return "call";
+    case COMTRACE_GRAPH_NODE_COM_OBJECT:
+    case COMTRACE_GRAPH_NODE_COM_LIFETIME_OBJECT: return "com_object";
+    case COMTRACE_GRAPH_NODE_CLSID: return "clsid";
+    case COMTRACE_GRAPH_NODE_IID: return "iid";
+    case COMTRACE_GRAPH_NODE_IPID: return "ipid";
+    case COMTRACE_GRAPH_NODE_RPC_CALL: return "rpc_call";
+    case COMTRACE_GRAPH_NODE_RPC_INTERFACE: return "rpc_interface";
+    case COMTRACE_GRAPH_NODE_DDE_CONVERSATION: return "dde_conversation";
+    case COMTRACE_GRAPH_NODE_DDE_TRANSACTION: return "dde_transaction";
+    case COMTRACE_GRAPH_NODE_DDE_CALLBACK: return "dde_callback";
+    case COMTRACE_GRAPH_NODE_OLE_OPERATION: return "ole_operation";
+    default: return NULL;
+    }
+}
+
+static const char *graph_node_type_name(COMTRACE_GRAPH_NODE_TYPE type)
+{
+    switch (type) {
+    case COMTRACE_GRAPH_NODE_PROCESS: return "process";
+    case COMTRACE_GRAPH_NODE_THREAD: return "thread";
+    case COMTRACE_GRAPH_NODE_ACTIVITY: return "activity";
+    case COMTRACE_GRAPH_NODE_CALL: return "call";
+    case COMTRACE_GRAPH_NODE_COM_OBJECT: return "com_object";
+    case COMTRACE_GRAPH_NODE_COM_LIFETIME_OBJECT: return "com_lifetime_object";
+    case COMTRACE_GRAPH_NODE_CLSID: return "clsid";
+    case COMTRACE_GRAPH_NODE_IID: return "iid";
+    case COMTRACE_GRAPH_NODE_IPID: return "ipid";
+    case COMTRACE_GRAPH_NODE_RPC_CALL: return "rpc_call";
+    case COMTRACE_GRAPH_NODE_RPC_INTERFACE: return "rpc_interface";
+    case COMTRACE_GRAPH_NODE_DDE_CONVERSATION: return "dde_conversation";
+    case COMTRACE_GRAPH_NODE_DDE_TRANSACTION: return "dde_transaction";
+    case COMTRACE_GRAPH_NODE_DDE_CONVERSATION_CORRELATION: return "dde_conversation_correlation";
+    case COMTRACE_GRAPH_NODE_DDE_TRANSACTION_CORRELATION: return "dde_transaction_correlation";
+    case COMTRACE_GRAPH_NODE_OLE_OPERATION: return "ole_operation";
+    case COMTRACE_GRAPH_NODE_DDE_CALLBACK: return "dde_callback";
+    default: return NULL;
+    }
+}
+
+static const char *graph_edge_relationship_type(COMTRACE_GRAPH_EDGE_TYPE type)
+{
+    switch (type) {
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_THREAD: return "process_owns_thread";
+    case COMTRACE_GRAPH_EDGE_PROCESS_CALLS_PROCESS: return "process_calls_process";
+    case COMTRACE_GRAPH_EDGE_THREAD_INITIATES_CALL: return "thread_initiates_call";
+    case COMTRACE_GRAPH_EDGE_CALL_TARGETS_THREAD: return "call_targets_thread";
+    case COMTRACE_GRAPH_EDGE_THREAD_HAS_ACTIVITY: return "thread_has_activity";
+    case COMTRACE_GRAPH_EDGE_ACTIVITY_RELATED_TO: return "activity_related_to";
+    case COMTRACE_GRAPH_EDGE_CALL_HAS_ACTIVITY: return "call_has_activity";
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_OBJECT: return "process_owns_object";
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_LIFETIME_OBJECT: return "process_owns_lifetime_object";
+    case COMTRACE_GRAPH_EDGE_LIFETIME_OBJECT_HAS_CLSID: return "lifetime_object_has_clsid";
+    case COMTRACE_GRAPH_EDGE_LIFETIME_OBJECT_EXPOSES_IID: return "lifetime_object_exposes_iid";
+    case COMTRACE_GRAPH_EDGE_LIFETIME_OBJECT_HAS_ACTIVITY: return "lifetime_object_has_activity";
+    case COMTRACE_GRAPH_EDGE_CALL_USES_OBJECT: return "call_uses_object";
+    case COMTRACE_GRAPH_EDGE_OBJECT_HAS_CLSID: return "object_has_clsid";
+    case COMTRACE_GRAPH_EDGE_OBJECT_HAS_IPID: return "object_has_ipid";
+    case COMTRACE_GRAPH_EDGE_IPID_SUPPORTS_IID: return "ipid_supports_iid";
+    case COMTRACE_GRAPH_EDGE_LIFETIME_OBJECT_MAPS_TO_NATIVE_OBJECT: return "lifetime_object_maps_to_native_object";
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_RPC_CALL: return "process_owns_rpc_call";
+    case COMTRACE_GRAPH_EDGE_THREAD_INITIATES_RPC_CALL: return "thread_initiates_rpc_call";
+    case COMTRACE_GRAPH_EDGE_RPC_CALL_HAS_ACTIVITY: return "rpc_call_has_activity";
+    case COMTRACE_GRAPH_EDGE_RPC_CALL_USES_INTERFACE: return "rpc_call_uses_interface";
+    case COMTRACE_GRAPH_EDGE_RPC_CALL_CORRELATES_WITH_RPC_CALL: return "rpc_call_correlates_with_rpc_call";
+    case COMTRACE_GRAPH_EDGE_PROCESS_COMPLETES_RPC_CALL: return "process_completes_rpc_call";
+    case COMTRACE_GRAPH_EDGE_THREAD_COMPLETES_RPC_CALL: return "thread_completes_rpc_call";
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_DDE_CONVERSATION: return "process_owns_dde_conversation";
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_DDE_TRANSACTION: return "process_owns_dde_transaction";
+    case COMTRACE_GRAPH_EDGE_THREAD_INITIATES_DDE_TRANSACTION: return "thread_initiates_dde_transaction";
+    case COMTRACE_GRAPH_EDGE_DDE_TRANSACTION_IN_CONVERSATION: return "dde_transaction_in_conversation";
+    case COMTRACE_GRAPH_EDGE_DDE_TRANSACTION_HAS_CORRELATION: return "dde_transaction_has_correlation";
+    case COMTRACE_GRAPH_EDGE_DDE_TRANSACTION_EXCHANGES_WITH: return "dde_transaction_exchanges_with";
+    case COMTRACE_GRAPH_EDGE_DDE_CONVERSATION_CORRELATES_WITH: return "dde_conversation_correlates_with";
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_OLE_OPERATION: return "process_owns_ole_operation";
+    case COMTRACE_GRAPH_EDGE_THREAD_INITIATES_OLE_OPERATION: return "thread_initiates_ole_operation";
+    case COMTRACE_GRAPH_EDGE_OLE_OPERATION_HAS_ACTIVITY: return "ole_operation_has_activity";
+    case COMTRACE_GRAPH_EDGE_OBJECT_EXPOSES_IID: return "object_exposes_iid";
+    case COMTRACE_GRAPH_EDGE_OLE_OPERATION_USES_DATA_OBJECT: return "ole_operation_uses_data_object";
+    case COMTRACE_GRAPH_EDGE_RPC_CALL_CORRELATES_WITH_COM_CALL: return "rpc_call_correlates_with_com_call";
+    case COMTRACE_GRAPH_EDGE_PROCESS_OBSERVES_OLE_OPERATION: return "process_observes_ole_operation";
+    case COMTRACE_GRAPH_EDGE_THREAD_COMPLETES_OLE_OPERATION: return "thread_completes_ole_operation";
+    case COMTRACE_GRAPH_EDGE_PROCESS_OWNS_DDE_CALLBACK: return "process_owns_dde_callback";
+    case COMTRACE_GRAPH_EDGE_THREAD_RECEIVES_DDE_CALLBACK: return "thread_receives_dde_callback";
+    case COMTRACE_GRAPH_EDGE_DDE_CALLBACK_HAS_CORRELATION: return "dde_callback_has_correlation";
+    default: return NULL;
+    }
+}
+
+static int format_guid(char *buffer, size_t capacity, const GUID *guid)
+{
+    int count = snprintf(buffer, capacity,
+        "%08lX-%04hX-%04hX-%02X%02X-%02X%02X%02X%02X%02X%02X",
+        (unsigned long)guid->Data1, (unsigned short)guid->Data2,
+        (unsigned short)guid->Data3, (unsigned int)guid->Data4[0],
+        (unsigned int)guid->Data4[1], (unsigned int)guid->Data4[2],
+        (unsigned int)guid->Data4[3], (unsigned int)guid->Data4[4],
+        (unsigned int)guid->Data4[5], (unsigned int)guid->Data4[6],
+        (unsigned int)guid->Data4[7]);
+    return count == 36 && (size_t)count < capacity;
+}
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_relationship_graph(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_RELATIONSHIP_GRAPH *graph,
+    const char *source_id)
+{
+    size_t index;
+    if (document == NULL || graph == NULL || source_id == NULL || source_id[0] == '\0' ||
+        (graph->node_count != 0U && graph->nodes == NULL) ||
+        (graph->edge_count != 0U && graph->edges == NULL)) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+
+    for (index = 0U; index < graph->node_count; ++index) {
+        const COMTRACE_GRAPH_NODE *node = &graph->nodes[index];
+        const char *entity_type = graph_node_entity_type(node->type);
+        const char *node_type_name = graph_node_type_name(node->type);
+        char entity_id[64];
+        char evidence_id[80];
+        char process_id[32], thread_id[32], generation[32], value[32];
+        char guid[40], related_guid[40], label[512], observation_count[32];
+        char first_seen[32], last_seen[32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[6];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT attributes[8];
+        size_t identity_count = 0U, attribute_count = 0U;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
+        COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence;
+        const char *evidence_ids[1];
+        COMTRACE_ANALYSIS_ENTITY_INPUT entity;
+        int count;
+        int converted;
+
+        if (entity_type == NULL || node_type_name == NULL) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(entity_id, sizeof(entity_id), "graph-node-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(entity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(evidence_id, sizeof(evidence_id), "graph-node-evidence-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(evidence_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+        if (node->process_id != 0U) {
+            if (!format_unsigned(process_id, sizeof(process_id), node->process_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "process_id";
+            identity[identity_count++].value = process_id;
+        }
+        if (node->thread_id != 0U) {
+            if (!format_unsigned(thread_id, sizeof(thread_id), node->thread_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "thread_id";
+            identity[identity_count++].value = thread_id;
+        }
+        if (node->has_process_generation) {
+            if (!format_unsigned(generation, sizeof(generation), node->process_generation)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "process_generation";
+            identity[identity_count++].value = generation;
+        }
+        if (node->has_guid) {
+            if (!format_guid(guid, sizeof(guid), &node->guid)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "guid";
+            identity[identity_count++].value = guid;
+        }
+        if (node->has_related_guid) {
+            if (!format_guid(related_guid, sizeof(related_guid), &node->related_guid)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "related_guid";
+            identity[identity_count++].value = related_guid;
+        }
+        if (node->value != 0ULL) {
+            if (!format_unsigned(value, sizeof(value), node->value)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "value";
+            identity[identity_count++].value = value;
+        }
+
+        attributes[attribute_count].key = "graph_node_type";
+        attributes[attribute_count++].value = node_type_name;
+        if (node->label[0] != L'\0') {
+            converted = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, node->label, -1,
+                label, (int)sizeof(label), NULL, NULL);
+            if (converted <= 0) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "label";
+            attributes[attribute_count++].value = label;
+        }
+        if (!format_unsigned(observation_count, sizeof(observation_count), node->observation_count))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        attributes[attribute_count].key = "observation_count";
+        attributes[attribute_count++].value = observation_count;
+        if (node->has_observed_timestamp) {
+            if (!format_signed(first_seen, sizeof(first_seen), node->first_seen_timestamp) ||
+                !format_signed(last_seen, sizeof(last_seen), node->last_seen_timestamp))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "first_seen_timestamp";
+            attributes[attribute_count++].value = first_seen;
+            attributes[attribute_count].key = "last_seen_timestamp";
+            attributes[attribute_count++].value = last_seen;
+        }
+        attributes[attribute_count].key = "ambiguous_guid";
+        attributes[attribute_count++].value = node->has_ambiguous_guid ? "true" : "false";
+        attributes[attribute_count].key = "ambiguous_related_guid";
+        attributes[attribute_count++].value = node->has_ambiguous_related_guid ? "true" : "false";
+        attributes[attribute_count].key = "has_data_object_iid";
+        attributes[attribute_count++].value = node->has_data_object_iid ? "true" : "false";
+
+        reference.source_id = source_id;
+        evidence_ids[0] = evidence_id;
+        evidence.evidence_id = evidence_id;
+        evidence.kind = "correlation_result";
+        evidence.source_references = &reference;
+        evidence.source_reference_count = 1U;
+        {
+            COMTRACE_ANALYSIS_STATUS status = comtrace_analysis_document_add_evidence(document, &evidence);
+            if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        }
+        entity.entity_id = entity_id;
+        entity.type = entity_type;
+        entity.evidence_ids = evidence_ids;
+        entity.evidence_count = 1U;
+        {
+            COMTRACE_ANALYSIS_STATUS status = comtrace_analysis_document_add_entity_full(
+                document, &entity, identity, identity_count, attributes, attribute_count);
+            if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        }
+    }
+
+    for (index = 0U; index < graph->edge_count; ++index) {
+        const COMTRACE_GRAPH_EDGE *edge = &graph->edges[index];
+        const char *relationship_type = graph_edge_relationship_type(edge->type);
+        char relationship_id[64];
+        char evidence_id[80];
+        char source_entity_id[64];
+        char target_entity_id[64];
+        char edge_type_name[32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT attributes[1];
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
+        COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence;
+        COMTRACE_ANALYSIS_RELATIONSHIP_INPUT relationship;
+        const char *evidence_ids[1];
+        int count;
+        COMTRACE_ANALYSIS_STATUS status;
+
+        if (relationship_type == NULL || edge->source_index >= graph->node_count ||
+            edge->target_index >= graph->node_count) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(relationship_id, sizeof(relationship_id), "graph-edge-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(relationship_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(evidence_id, sizeof(evidence_id), "graph-edge-evidence-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(evidence_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(source_entity_id, sizeof(source_entity_id), "graph-node-%zu", edge->source_index);
+        if (count < 0 || (size_t)count >= sizeof(source_entity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(target_entity_id, sizeof(target_entity_id), "graph-node-%zu", edge->target_index);
+        if (count < 0 || (size_t)count >= sizeof(target_entity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(edge_type_name, sizeof(edge_type_name), "%d", (int)edge->type);
+        if (count < 0 || (size_t)count >= sizeof(edge_type_name)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+        reference.source_id = source_id;
+        evidence.evidence_id = evidence_id;
+        evidence.kind = "correlation_result";
+        evidence.source_references = &reference;
+        evidence.source_reference_count = 1U;
+        status = comtrace_analysis_document_add_evidence(document, &evidence);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+
+        attributes[0].key = "graph_edge_type";
+        attributes[0].value = edge_type_name;
+        evidence_ids[0] = evidence_id;
+        relationship.relationship_id = relationship_id;
+        relationship.source_entity_id = source_entity_id;
+        relationship.target_entity_id = target_entity_id;
+        relationship.type = relationship_type;
+        relationship.state = "inferred";
+        relationship.confidence = "unknown";
+        relationship.evidence_ids = evidence_ids;
+        relationship.evidence_count = 1U;
+        relationship.attributes = attributes;
+        relationship.attribute_count = 1U;
+        status = comtrace_analysis_document_add_relationship(document, &relationship);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+    return COMTRACE_ANALYSIS_SUCCESS;
+}

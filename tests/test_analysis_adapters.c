@@ -3,6 +3,63 @@
 #include <stdio.h>
 #include <string.h>
 
+
+static int test_relationship_graph_adapter(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "graph-source", "ctra", "graph.ctra" };
+    COMTRACE_RELATIONSHIP_GRAPH graph;
+    char *json = NULL;
+    size_t json_length = 0U;
+    COMTRACE_ANALYSIS_STATUS status;
+    memset(&graph, 0, sizeof(graph));
+    graph.nodes = (COMTRACE_GRAPH_NODE *)calloc(2U, sizeof(*graph.nodes));
+    graph.edges = (COMTRACE_GRAPH_EDGE *)calloc(1U, sizeof(*graph.edges));
+    if (graph.nodes == NULL || graph.edges == NULL) {
+        free(graph.nodes);
+        free(graph.edges);
+        return 0;
+    }
+    graph.node_count = 2U;
+    graph.edge_count = 1U;
+    graph.nodes[0].type = COMTRACE_GRAPH_NODE_PROCESS;
+    graph.nodes[0].process_id = 100U;
+    graph.nodes[0].observation_count = 3U;
+    graph.nodes[0].label[0] = L'P';
+    graph.nodes[0].label[1] = L'1';
+    graph.nodes[1].type = COMTRACE_GRAPH_NODE_PROCESS;
+    graph.nodes[1].process_id = 200U;
+    graph.nodes[1].observation_count = 2U;
+    graph.edges[0].type = COMTRACE_GRAPH_EDGE_PROCESS_CALLS_PROCESS;
+    graph.edges[0].source_index = 0U;
+    graph.edges[0].target_index = 1U;
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_set_metadata(&document, "graph-adapter-test", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_relationship_graph(&document, &graph, "graph-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
+        strstr(json, "\"process_calls_process\"") == NULL ||
+        strstr(json, "\"graph_node_type\":\"process\"") == NULL) {
+        comtrace_analysis_json_free(json);
+        free(graph.nodes);
+        free(graph.edges);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
+    free(graph.nodes);
+    free(graph.edges);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+}
+
 int main(void)
 {
     COMTRACE_ANALYSIS_DOCUMENT document;
@@ -48,6 +105,10 @@ int main(void)
     comtrace_analysis_json_free(json);
     comtrace_process_lifecycle_catalog_destroy(&catalog);
     comtrace_analysis_document_destroy(&document);
-    puts("Process lifecycle adapter test passed");
+    if (!test_relationship_graph_adapter()) {
+        fputs("Relationship graph adapter test failed\\n", stderr);
+        return 1;
+    }
+    puts("Analysis adapter tests passed");
     return 0;
 }
