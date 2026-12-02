@@ -139,7 +139,7 @@ static int valid_evidence_kind(const char *value)
 {
     static const char *const allowed[] = {
         "raw_observation", "decoded_field", "instrumentation_observation",
-        "static_metadata", "correlation_result"
+        "static_metadata", "correlation_result", "comparison_result"
     };
     return is_one_of(value, allowed, sizeof(allowed) / sizeof(allowed[0]));
 }

@@ -366,7 +366,8 @@
             "decoded_field",
             "instrumentation_observation",
             "static_metadata",
-            "correlation_result"
+            "correlation_result",
+            "comparison_result"
           ]
         },
         "source_references": {

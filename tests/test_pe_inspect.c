@@ -203,7 +203,7 @@ int main(void)
         strcmp(image.exports[0].name, "CoCreateInstance") != 0 ||
         image.exports[1].forwarder == NULL ||
         strcmp(image.exports[1].forwarder, "OLE32.CoCreateInstance") != 0) {
-        fprintf(stderr, "status=%d machine=%u arch=%s sections=%zu imports=%zu module=%s symbol=%s\\n",
+        fprintf(stderr, "status=%d machine=%u arch=%s sections=%zu imports=%zu module=%s symbol=%s\n",
             (int)status, (unsigned int)image.machine, image.architecture,
             image.section_count_owned, image.import_count,
             image.import_count != 0U ? image.imports[0].module_name : "(none)",
@@ -244,7 +244,7 @@ int main(void)
             comtrace_analysis_json_free(json);
             comtrace_analysis_document_destroy(&document);
             comtrace_pe_image_destroy(&image);
-            fputs("PE analysis adapter test failed\\n", stderr);
+            fputs("PE analysis adapter test failed\n", stderr);
             return 1;
         }
         comtrace_analysis_json_free(json);

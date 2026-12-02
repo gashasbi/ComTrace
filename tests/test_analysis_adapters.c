@@ -476,7 +476,7 @@ int main(void)
         return 1;
     }
     if (!test_trace_comparison_adapter()) {
-        fputs("Trace comparison adapter test failed\\n", stderr);
+        fputs("Trace comparison adapter test failed\n", stderr);
         return 1;
     }
     if (!test_relationship_graph_adapter()) {

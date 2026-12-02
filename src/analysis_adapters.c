@@ -96,7 +96,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_process_lifecycle(
         reference.source_id = source_id;
         evidence_ids[0] = evidence_id;
         evidence.evidence_id = evidence_id;
-        evidence.kind = "correlation_result";
+        evidence.kind = "comparison_result";
         evidence.source_references = &reference;
         evidence.source_reference_count = 1U;
         status = comtrace_analysis_document_add_evidence(document, &evidence);
@@ -1643,7 +1643,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
     char machine[32], image_base[32], entry_point[32], size_of_image[32];
     char size_of_headers[32], checksum[32], characteristics[32], timestamp[32];
     char section_count[32], import_count[32], export_count[32];
-    COMTRACE_ANALYSIS_PROPERTY_INPUT image_identity[5], image_attributes[7];
+    COMTRACE_ANALYSIS_PROPERTY_INPUT image_identity[5], image_attributes[8];
     size_t identity_count = 0U, attribute_count = 0U;
     COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
     COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT evidence_details;

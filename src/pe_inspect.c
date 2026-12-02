@@ -258,6 +258,7 @@ static COMTRACE_PE_STATUS read_export_forwarder(
     size_t offset;
     uint64_t directory_end = (uint64_t)export_rva + export_size;
     *forwarder = NULL;
+    if (function_rva >= image->size_of_image) return COMTRACE_PE_INVALID_IMAGE;
     if ((uint64_t)function_rva < export_rva || (uint64_t)function_rva >= directory_end)
         return COMTRACE_PE_SUCCESS;
     if (!rva_to_offset(image, function_rva, 1U, size, &offset))
@@ -286,7 +287,6 @@ static COMTRACE_PE_STATUS parse_exports(
         return COMTRACE_PE_INVALID_IMAGE;
     memcpy(&directory, data + directory_offset, sizeof(directory));
     if (directory.NumberOfFunctions > 65536U || directory.NumberOfNames > 65536U ||
-        directory.NumberOfNames > directory.NumberOfFunctions ||
         (directory.NumberOfFunctions != 0U && directory.AddressOfFunctions == 0U) ||
         (directory.NumberOfNames != 0U &&
          (directory.AddressOfNames == 0U || directory.AddressOfNameOrdinals == 0U)))
@@ -561,11 +561,6 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
                 export_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
             }
 
-            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_EXPORT) {
-                export_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
-                export_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
-            }
-
             if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT) {
                 delay_import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress;
                 delay_import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].Size;
@@ -586,6 +581,10 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
             {
                 import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
                 import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size;
+            }
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_EXPORT) {
+                export_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
+                export_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
             }
             if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT) {
                 delay_import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress;
