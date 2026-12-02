@@ -850,45 +850,55 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_relationship(
     return COMTRACE_ANALYSIS_SUCCESS;
 }
 
-static int source_exists(const COMTRACE_ANALYSIS_DOCUMENT *document, const char *id)
+
+static int compare_string_pointers(const void *left, const void *right)
 {
-    size_t index;
-    for (index = 0U; index < document->source_count; ++index) {
-        if (strcmp(document->sources[index].source_id, id) == 0) {
-            return 1;
-        }
+    const char *left_value = *(const char *const *)left;
+    const char *right_value = *(const char *const *)right;
+    return strcmp(left_value, right_value);
+}
+
+static int sorted_string_contains(
+    const char *const *values,
+    size_t count,
+    const char *value
+)
+{
+    size_t low = 0U;
+    size_t high = count;
+
+    while (low < high) {
+        size_t middle = low + (high - low) / 2U;
+        int comparison = strcmp(values[middle], value);
+        if (comparison == 0) return 1;
+        if (comparison < 0) low = middle + 1U;
+        else high = middle;
     }
     return 0;
 }
 
-static int entity_exists(const COMTRACE_ANALYSIS_DOCUMENT *document, const char *id)
+static int sorted_strings_have_duplicates(const char *const *values, size_t count)
 {
     size_t index;
-    for (index = 0U; index < document->entity_count; ++index) {
-        if (strcmp(document->entities[index].entity_id, id) == 0) {
-            return 1;
-        }
+    for (index = 1U; index < count; ++index) {
+        if (strcmp(values[index - 1U], values[index]) == 0) return 1;
     }
     return 0;
 }
 
-static int evidence_exists(const COMTRACE_ANALYSIS_DOCUMENT *document, const char *id)
-{
-    size_t index;
-    for (index = 0U; index < document->evidence_count; ++index) {
-        if (strcmp(document->evidence[index].evidence_id, id) == 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
     const COMTRACE_ANALYSIS_DOCUMENT *document
 )
 {
+    const char **source_ids = NULL;
+    const char **entity_ids = NULL;
+    const char **evidence_ids = NULL;
+    const char **relationship_ids = NULL;
     size_t index;
-    size_t other_index;
+    size_t evidence_index;
+    size_t reference_index;
+    COMTRACE_ANALYSIS_STATUS status = COMTRACE_ANALYSIS_SUCCESS;
 
     if (document == NULL ||
         (document->source_count != 0U && document->sources == NULL) ||
@@ -913,76 +923,123 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
         return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
     }
 
+    if (document->source_count > SIZE_MAX / sizeof(*source_ids) ||
+        document->entity_count > SIZE_MAX / sizeof(*entity_ids) ||
+        document->evidence_count > SIZE_MAX / sizeof(*evidence_ids) ||
+        document->relationship_count > SIZE_MAX / sizeof(*relationship_ids)) {
+        return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
+    }
+    if (document->source_count != 0U) source_ids = (const char **)malloc(document->source_count * sizeof(*source_ids));
+    if (document->entity_count != 0U) entity_ids = (const char **)malloc(document->entity_count * sizeof(*entity_ids));
+    if (document->evidence_count != 0U) evidence_ids = (const char **)malloc(document->evidence_count * sizeof(*evidence_ids));
+    if (document->relationship_count != 0U) relationship_ids = (const char **)malloc(document->relationship_count * sizeof(*relationship_ids));
+    if ((document->source_count != 0U && source_ids == NULL) ||
+        (document->entity_count != 0U && entity_ids == NULL) ||
+        (document->evidence_count != 0U && evidence_ids == NULL) ||
+        (document->relationship_count != 0U && relationship_ids == NULL)) {
+        status = COMTRACE_ANALYSIS_ALLOCATION_FAILED;
+        goto cleanup;
+    }
+
+    for (index = 0U; index < document->source_count; ++index) {
+        source_ids[index] = document->sources[index].source_id;
+        if (!has_text(source_ids[index])) {
+            status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            goto cleanup;
+        }
+    }
+    for (index = 0U; index < document->entity_count; ++index) {
+        entity_ids[index] = document->entities[index].entity_id;
+        if (!has_text(entity_ids[index])) {
+            status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            goto cleanup;
+        }
+    }
+    for (index = 0U; index < document->evidence_count; ++index) {
+        evidence_ids[index] = document->evidence[index].evidence_id;
+        if (!has_text(evidence_ids[index])) {
+            status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            goto cleanup;
+        }
+    }
+    for (index = 0U; index < document->relationship_count; ++index) {
+        relationship_ids[index] = document->relationships[index].relationship_id;
+        if (!has_text(relationship_ids[index])) {
+            status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            goto cleanup;
+        }
+    }
+
+    if (document->source_count > 1U)
+        qsort(source_ids, document->source_count, sizeof(*source_ids), compare_string_pointers);
+    if (document->entity_count > 1U)
+        qsort(entity_ids, document->entity_count, sizeof(*entity_ids), compare_string_pointers);
+    if (document->evidence_count > 1U)
+        qsort(evidence_ids, document->evidence_count, sizeof(*evidence_ids), compare_string_pointers);
+    if (document->relationship_count > 1U)
+        qsort(relationship_ids, document->relationship_count, sizeof(*relationship_ids), compare_string_pointers);
+
+    if (sorted_strings_have_duplicates(source_ids, document->source_count) ||
+        sorted_strings_have_duplicates(entity_ids, document->entity_count) ||
+        sorted_strings_have_duplicates(evidence_ids, document->evidence_count) ||
+        sorted_strings_have_duplicates(relationship_ids, document->relationship_count)) {
+        status = COMTRACE_ANALYSIS_DUPLICATE_ID;
+        goto cleanup;
+    }
+
     for (index = 0U; index < document->source_count; ++index) {
         static const char *const architectures[] = { "x86", "x64", "arm64", "unknown" };
-        if (!valid_source_kind(document->sources[index].kind) ||
-            ((document->sources[index].content_hash_algorithm == NULL) !=
-             (document->sources[index].content_hash_value == NULL)) ||
-            (document->sources[index].content_hash_algorithm != NULL &&
-             (!has_text(document->sources[index].content_hash_algorithm) ||
-              !has_text(document->sources[index].content_hash_value))) ||
-            (document->sources[index].architecture != NULL &&
-             !is_one_of(document->sources[index].architecture, architectures,
-                 sizeof(architectures) / sizeof(architectures[0])))) {
-            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        const COMTRACE_ANALYSIS_SOURCE *source = &document->sources[index];
+        if (!valid_source_kind(source->kind) ||
+            ((source->content_hash_algorithm == NULL) != (source->content_hash_value == NULL)) ||
+            (source->content_hash_algorithm != NULL &&
+             (!has_text(source->content_hash_algorithm) || !has_text(source->content_hash_value))) ||
+            (source->architecture != NULL &&
+             !is_one_of(source->architecture, architectures, sizeof(architectures) / sizeof(architectures[0]))) ||
+            !has_text(source->kind)) {
+            status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            goto cleanup;
         }
-        {
-            COMTRACE_ANALYSIS_STATUS property_status = validate_properties(
-                document->sources[index].metadata, document->sources[index].metadata_count);
-            if (property_status != COMTRACE_ANALYSIS_SUCCESS) return property_status;
-        }
-        if (!has_text(document->sources[index].source_id) ||
-            !has_text(document->sources[index].kind)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-        for (other_index = index + 1U; other_index < document->source_count; ++other_index) {
-            if (strcmp(document->sources[index].source_id,
-                document->sources[other_index].source_id) == 0) {
-                return COMTRACE_ANALYSIS_DUPLICATE_ID;
-            }
-        }
+        status = validate_properties(source->metadata, source->metadata_count);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) goto cleanup;
     }
 
     for (index = 0U; index < document->entity_count; ++index) {
         const COMTRACE_ANALYSIS_ENTITY *entity = &document->entities[index];
-        size_t evidence_index;
-        COMTRACE_ANALYSIS_STATUS property_status;
-        if (!has_text(entity->entity_id) || !valid_entity_type(entity->type)) {
-            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        if (!valid_entity_type(entity->type) ||
+            (entity->evidence_count != 0U && entity->evidence_ids == NULL)) {
+            status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            goto cleanup;
         }
-        property_status = validate_properties(entity->identity, entity->identity_count);
-        if (property_status != COMTRACE_ANALYSIS_SUCCESS) return property_status;
-        property_status = validate_properties(entity->attributes, entity->attribute_count);
-        if (property_status != COMTRACE_ANALYSIS_SUCCESS) return property_status;
-        if (entity->evidence_count != 0U && entity->evidence_ids == NULL)
-            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-        for (other_index = index + 1U; other_index < document->entity_count; ++other_index) {
-            if (strcmp(entity->entity_id, document->entities[other_index].entity_id) == 0) {
-                return COMTRACE_ANALYSIS_DUPLICATE_ID;
-            }
-        }
+        status = validate_properties(entity->identity, entity->identity_count);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) goto cleanup;
+        status = validate_properties(entity->attributes, entity->attribute_count);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) goto cleanup;
         for (evidence_index = 0U; evidence_index < entity->evidence_count; ++evidence_index) {
-            if (contains_id(entity->evidence_ids, evidence_index, entity->evidence_ids[evidence_index])) {
-                return COMTRACE_ANALYSIS_DUPLICATE_ID;
+            if (!has_text(entity->evidence_ids[evidence_index])) {
+                status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+                goto cleanup;
             }
-            if (!evidence_exists(document, entity->evidence_ids[evidence_index])) {
-                return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+            if (contains_id(entity->evidence_ids, evidence_index, entity->evidence_ids[evidence_index])) {
+                status = COMTRACE_ANALYSIS_DUPLICATE_ID;
+                goto cleanup;
+            }
+            if (!sorted_string_contains(evidence_ids, document->evidence_count, entity->evidence_ids[evidence_index])) {
+                status = COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+                goto cleanup;
             }
         }
     }
 
     for (index = 0U; index < document->evidence_count; ++index) {
         const COMTRACE_ANALYSIS_EVIDENCE *evidence = &document->evidence[index];
-        size_t reference_index;
-        if (!has_text(evidence->evidence_id) || !valid_evidence_kind(evidence->kind) ||
+        if (!valid_evidence_kind(evidence->kind) ||
             evidence->source_reference_count == 0U || evidence->source_references == NULL ||
             ((evidence->decoder_name == NULL) != (evidence->decoder_version == NULL)) ||
             (evidence->decoder_name != NULL &&
              (!has_text(evidence->decoder_name) || !has_text(evidence->decoder_version)))) {
-            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-        }
-        for (other_index = index + 1U; other_index < document->evidence_count; ++other_index) {
-            if (strcmp(evidence->evidence_id, document->evidence[other_index].evidence_id) == 0) {
-                return COMTRACE_ANALYSIS_DUPLICATE_ID;
-            }
+            status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            goto cleanup;
         }
         for (reference_index = 0U; reference_index < evidence->source_reference_count; ++reference_index) {
             const COMTRACE_ANALYSIS_SOURCE_REFERENCE *reference = &evidence->source_references[reference_index];
@@ -998,51 +1055,57 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
                 (!reference->has_timestamp &&
                  (reference->has_timestamp_frequency || reference->timestamp_clock_domain != NULL ||
                   reference->timestamp_frequency != 0LL))) {
-                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+                status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+                goto cleanup;
             }
-            if (!source_exists(document, reference->source_id)) {
-                return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+            if (!sorted_string_contains(source_ids, document->source_count, reference->source_id)) {
+                status = COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+                goto cleanup;
             }
         }
     }
 
     for (index = 0U; index < document->relationship_count; ++index) {
         const COMTRACE_ANALYSIS_RELATIONSHIP *relationship = &document->relationships[index];
-        size_t evidence_index;
-        COMTRACE_ANALYSIS_STATUS property_status;
-        if (!has_text(relationship->relationship_id) ||
-            !has_text(relationship->source_entity_id) ||
+        if (!has_text(relationship->source_entity_id) ||
             !has_text(relationship->target_entity_id) ||
             !valid_relationship_type(relationship->type) ||
             !valid_relationship_state(relationship->state) ||
             !valid_confidence(relationship->confidence) ||
             relationship->evidence_count == 0U || relationship->evidence_ids == NULL) {
-            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            goto cleanup;
         }
-        property_status = validate_properties(relationship->attributes, relationship->attribute_count);
-        if (property_status != COMTRACE_ANALYSIS_SUCCESS) return property_status;
-        for (other_index = index + 1U; other_index < document->relationship_count; ++other_index) {
-            if (strcmp(relationship->relationship_id,
-                document->relationships[other_index].relationship_id) == 0) {
-                return COMTRACE_ANALYSIS_DUPLICATE_ID;
-            }
-        }
-        if (!entity_exists(document, relationship->source_entity_id) ||
-            !entity_exists(document, relationship->target_entity_id)) {
-            return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+        status = validate_properties(relationship->attributes, relationship->attribute_count);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) goto cleanup;
+        if (!sorted_string_contains(entity_ids, document->entity_count, relationship->source_entity_id) ||
+            !sorted_string_contains(entity_ids, document->entity_count, relationship->target_entity_id)) {
+            status = COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+            goto cleanup;
         }
         for (evidence_index = 0U; evidence_index < relationship->evidence_count; ++evidence_index) {
+            if (!has_text(relationship->evidence_ids[evidence_index])) {
+                status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+                goto cleanup;
+            }
             if (contains_id(relationship->evidence_ids, evidence_index,
                 relationship->evidence_ids[evidence_index])) {
-                return COMTRACE_ANALYSIS_DUPLICATE_ID;
+                status = COMTRACE_ANALYSIS_DUPLICATE_ID;
+                goto cleanup;
             }
-            if (!evidence_exists(document, relationship->evidence_ids[evidence_index])) {
-                return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+            if (!sorted_string_contains(evidence_ids, document->evidence_count, relationship->evidence_ids[evidence_index])) {
+                status = COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+                goto cleanup;
             }
         }
     }
 
-    return COMTRACE_ANALYSIS_SUCCESS;
+cleanup:
+    free(source_ids);
+    free(entity_ids);
+    free(evidence_ids);
+    free(relationship_ids);
+    return status;
 }
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_metadata(
