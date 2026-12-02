@@ -4,6 +4,8 @@
 
 #include "etl_archive.h"
 #include "archive_reader.h"
+#include "analysis_adapters.h"
+#include "comtrace_analysis.h"
 
 static void print_usage(void)
 {
@@ -20,7 +22,9 @@ static void print_usage(void)
     wprintf(L"  The command reports event and buffer counts plus trace metadata.\n");
     wprintf(L"  It fails if the archive is incomplete, malformed, truncated, or has an\n");
     wprintf(L"  invalid checksum or unexpected trailing data. The archive is not changed.\n");
-    wprintf(L"  & \".\\ComTraceArchive.exe\" --inspect \".\\capture.ctra\"\n\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" --inspect \".\\capture.ctra\"\n");
+    wprintf(L"  Export raw event evidence in the central analysis document format.\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" --inspect \".\\capture.ctra\" --analysis-json\n\n");
     wprintf(L"Recover readable records\n");
     wprintf(L"  Scan a damaged or incomplete archive and report complete records that\n");
     wprintf(L"  can still be read. Recovery stops at the first invalid or incomplete\n");
@@ -119,6 +123,159 @@ static int inspect_archive(const wchar_t *path)
     return EXIT_SUCCESS;
 }
 
+
+
+static char *archive_path_to_utf8(const wchar_t *path)
+{
+    int required;
+    char *value;
+
+    if (path == NULL) return NULL;
+    required = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1, NULL, 0, NULL, NULL);
+    if (required <= 0) return NULL;
+    value = (char *)malloc((size_t)required);
+    if (value == NULL) return NULL;
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1, value, required, NULL, NULL) != required) {
+        free(value);
+        return NULL;
+    }
+    return value;
+}
+
+static int get_archive_clock_frequency(const wchar_t *path, ULONGLONG *frequency)
+{
+    COMTRACE_ARCHIVE_READER reader;
+    COMTRACE_ARCHIVE_EVENT event;
+    COMTRACE_ARCHIVE_READER_STATUS status;
+
+    if (path == NULL || frequency == NULL) return EXIT_FAILURE;
+    ZeroMemory(&reader, sizeof(reader));
+    ZeroMemory(&event, sizeof(event));
+    status = comtrace_archive_reader_open(&reader, path);
+    if (status != COMTRACE_ARCHIVE_READER_SUCCESS) {
+        fwprintf(stderr, L"Archive open failed. Status: %u Win32 error: %lu.\\n",
+            (unsigned int)status, (unsigned long)reader.win32_error);
+        comtrace_archive_reader_close(&reader);
+        return EXIT_FAILURE;
+    }
+
+    for (;;) {
+        status = comtrace_archive_reader_next(&reader, &event);
+        if (status == COMTRACE_ARCHIVE_READER_END) break;
+        if (status != COMTRACE_ARCHIVE_READER_SUCCESS) {
+            fwprintf(stderr, L"Archive read failed. Status: %u Win32 error: %lu.\\n",
+                (unsigned int)status, (unsigned long)reader.win32_error);
+            comtrace_archive_event_destroy(&event);
+            comtrace_archive_reader_close(&reader);
+            return EXIT_FAILURE;
+        }
+        comtrace_archive_event_destroy(&event);
+    }
+
+    *frequency = reader.footer.perf_frequency;
+    comtrace_archive_reader_close(&reader);
+    return EXIT_SUCCESS;
+}
+
+static int export_archive_analysis_json(const wchar_t *path)
+{
+    COMTRACE_ARCHIVE_READER reader;
+    COMTRACE_ARCHIVE_EVENT event;
+    COMTRACE_ARCHIVE_READER_STATUS reader_status;
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source;
+    COMTRACE_ANALYSIS_STATUS analysis_status;
+    FILETIME file_time;
+    ULARGE_INTEGER timestamp;
+    ULONGLONG timestamp_frequency = 0ULL;
+    char *utf8_path = NULL;
+    char *json = NULL;
+    size_t json_length = 0U;
+    int result = EXIT_FAILURE;
+    BOOL reader_open = FALSE;
+
+    ZeroMemory(&reader, sizeof(reader));
+    ZeroMemory(&event, sizeof(event));
+    comtrace_analysis_document_init(&document);
+
+    utf8_path = archive_path_to_utf8(path);
+    if (utf8_path == NULL) {
+        fwprintf(stderr, L"Could not convert archive path to UTF-8.\\n");
+        goto cleanup;
+    }
+    if (get_archive_clock_frequency(path, &timestamp_frequency) != EXIT_SUCCESS) {
+        goto cleanup;
+    }
+
+    GetSystemTimeAsFileTime(&file_time);
+    timestamp.LowPart = file_time.dwLowDateTime;
+    timestamp.HighPart = file_time.dwHighDateTime;
+    analysis_status = comtrace_analysis_document_set_metadata(
+        &document, "ctra-inspection", (long long)timestamp.QuadPart, "file_time");
+    source.source_id = "ctra-source";
+    source.kind = "ctra";
+    source.locator = utf8_path;
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+        analysis_status = comtrace_analysis_document_add_source(&document, &source);
+    if (analysis_status != COMTRACE_ANALYSIS_SUCCESS) {
+        fwprintf(stderr, L"Could not initialize CTRA analysis document (status=%u).\\n",
+            (unsigned int)analysis_status);
+        goto cleanup;
+    }
+
+    reader_status = comtrace_archive_reader_open(&reader, path);
+    if (reader_status != COMTRACE_ARCHIVE_READER_SUCCESS) {
+        fwprintf(stderr, L"Archive open failed. Status: %u Win32 error: %lu.\\n",
+            (unsigned int)reader_status, (unsigned long)reader.win32_error);
+        goto cleanup;
+    }
+    reader_open = TRUE;
+
+    for (;;) {
+        reader_status = comtrace_archive_reader_next(&reader, &event);
+        if (reader_status == COMTRACE_ARCHIVE_READER_END) break;
+        if (reader_status != COMTRACE_ARCHIVE_READER_SUCCESS) {
+            fwprintf(stderr, L"Archive read failed. Status: %u Win32 error: %lu.\\n",
+                (unsigned int)reader_status, (unsigned long)reader.win32_error);
+            goto cleanup;
+        }
+
+        analysis_status = comtrace_analysis_add_raw_event_record(
+            &document, &event.record, "ctra-source",
+            reader.records_read, timestamp_frequency);
+        comtrace_archive_event_destroy(&event);
+        if (analysis_status != COMTRACE_ANALYSIS_SUCCESS) {
+            fwprintf(stderr, L"Could not add CTRA event evidence (status=%u).\\n",
+                (unsigned int)analysis_status);
+            goto cleanup;
+        }
+    }
+
+    comtrace_archive_reader_close(&reader);
+    reader_open = FALSE;
+
+    analysis_status = comtrace_analysis_document_validate(&document);
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+        analysis_status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+    if (analysis_status != COMTRACE_ANALYSIS_SUCCESS) {
+        fwprintf(stderr, L"Could not create CTRA analysis document (status=%u).\\n",
+            (unsigned int)analysis_status);
+        goto cleanup;
+    }
+    if (fwrite(json, 1U, json_length, stdout) != json_length || fputc('\\n', stdout) == EOF) {
+        fwprintf(stderr, L"Failed to write CTRA analysis JSON.\\n");
+        goto cleanup;
+    }
+    result = EXIT_SUCCESS;
+
+cleanup:
+    comtrace_archive_event_destroy(&event);
+    if (reader_open) comtrace_archive_reader_close(&reader);
+    comtrace_analysis_json_free(json);
+    comtrace_analysis_document_destroy(&document);
+    free(utf8_path);
+    return result;
+}
 
 static const wchar_t *recovery_stop_reason_name(
     COMTRACE_ARCHIVE_RECOVERY_STOP_REASON reason
@@ -228,7 +385,13 @@ int wmain(int argc, wchar_t **argv)
         return EXIT_SUCCESS;
     }
 
-    if (argc == 3 && wcscmp(argv[1], L"--inspect") == 0) {
+    if ((argc == 3 || argc == 4) && wcscmp(argv[1], L"--inspect") == 0) {
+        if (argc == 4 && wcscmp(argv[3], L"--analysis-json") == 0)
+            return export_archive_analysis_json(argv[2]);
+        if (argc == 4) {
+            print_usage();
+            return EXIT_FAILURE;
+        }
         return inspect_archive(argv[2]);
     }
 

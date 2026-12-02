@@ -223,6 +223,26 @@ elseif(CASE STREQUAL "inspect_valid")
         message(FATAL_ERROR "Valid archive checksum is not reported: ${combined}")
     endif()
 
+    execute_process(
+        COMMAND "${COMTRACE_ARCHIVE_EXE}" --inspect "${input}" --analysis-json
+        RESULT_VARIABLE analysis_result
+        OUTPUT_VARIABLE analysis_output
+        ERROR_VARIABLE analysis_error
+        TIMEOUT 30
+    )
+    if(NOT analysis_result EQUAL 0)
+        message(FATAL_ERROR "CTRA analysis JSON export failed: ${analysis_error}${analysis_output}")
+    endif()
+    string(JSON analysis_schema_id ERROR_VARIABLE analysis_json_error GET "${analysis_output}" schema_id)
+    if(analysis_json_error OR NOT analysis_schema_id STREQUAL "comtrace.analysis")
+        message(FATAL_ERROR "CTRA analysis JSON schema is invalid: ${analysis_json_error}${analysis_output}")
+    endif()
+    string(JSON analysis_source_kind GET "${analysis_output}" sources 0 kind)
+    string(JSON analysis_evidence_count LENGTH "${analysis_output}" evidence)
+    if(NOT analysis_source_kind STREQUAL "ctra" OR NOT analysis_evidence_count EQUAL 1)
+        message(FATAL_ERROR "CTRA analysis JSON omitted its source or archived event evidence.")
+    endif()
+
 elseif(CASE STREQUAL "recover_valid")
     if(NOT DEFINED COMTRACE_ARCHIVE_FIXTURE_EXE OR NOT EXISTS "${COMTRACE_ARCHIVE_FIXTURE_EXE}")
         message(FATAL_ERROR "Archive fixture executable is unavailable.")

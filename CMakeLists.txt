@@ -155,7 +155,7 @@ add_executable(ComTraceArchive
     src/archive_writer.c
 )
 target_include_directories(ComTraceArchive PRIVATE src)
-target_link_libraries(ComTraceArchive PRIVATE ComTraceArchiveIO Advapi32)
+target_link_libraries(ComTraceArchive PRIVATE ComTraceArchiveIO ComTraceAnalysis Advapi32)
 comtrace_apply_warnings(ComTraceArchive)
 
 if(MINGW)
