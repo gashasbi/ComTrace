@@ -49,6 +49,16 @@ Unless a function explicitly documents otherwise, input pointers are borrowed an
 - A failed operation must not publish a partially initialized output object. Output pointers and result structures should be initialized to an empty state before work where the API contract permits it.
 - Cleanup paths must be safe after partial initialization and must release each allocation/handle exactly once.
 
+## Analysis document JSON contract
+
+- Call `comtrace_analysis_document_init` on an empty destination before `comtrace_analysis_document_from_json`. The parser builds a temporary document and publishes it only after parsing and semantic validation succeed. On failure, the destination remains unchanged.
+- The input is UTF-8 JSON and the supplied length is measured in bytes. The parser does not require a trailing NUL byte. Inputs are limited to 64 MiB, nesting depth to 64, and parsed node count to 1,000,000.
+- Duplicate object keys, unknown properties, malformed escapes, unpaired UTF-16 surrogates, invalid UTF-8, trailing non-whitespace, invalid JSON number syntax, and integer overflow are rejected.
+- Timestamp and other integer-valued model fields must be JSON integers representable by their destination C types. Floating-point values are not coerced to integers.
+- JSON strings containing U+0000 are rejected because the native analysis model represents strings as NUL-terminated C strings.
+- A successful parse owns all data copied into the destination. Release it with `comtrace_analysis_document_destroy`. The input buffer remains caller-owned.
+- The parser also runs model validation, including duplicate identifiers and source/entity/evidence reference resolution. A syntactically valid document with unresolved references is not accepted.
+
 ## Mutation and concurrency
 
 The current aggregate APIs are mutable, in-memory C structures. They do not promise internal synchronization. Callers must serialize mutation and destruction. A borrowed getter pointer must not be used concurrently with mutation or destruction.
