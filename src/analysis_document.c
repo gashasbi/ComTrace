@@ -681,6 +681,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_full(
             free(item.source_references[index].source_id);
             free(item.source_references[index].provider_id);
             free(item.source_references[index].field_path);
+            free(item.source_references[index].timestamp_clock_domain);
+            free(item.source_references[index].raw_value);
         }
         free(item.source_references);
         free(item.evidence_id);
