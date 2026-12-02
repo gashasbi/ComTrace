@@ -147,7 +147,7 @@ A conforming document must also satisfy these cross-record rules, which JSON Sch
 1. Implement schema validation and a small model library with ownership-safe entity, relationship, and evidence insertion.
 2. Process lifecycle records are now exportable as process entities with generation-aware identity, parent-process metadata, and source-backed evidence. COM identity and timeline/graph adapters remain to be implemented and tested.
 3. Add timeline adapters while preserving unmatched and ambiguous outcomes.
-4. Add graph export as a view over model entities/relationships; retain the current graph API until output equivalence tests pass.
+4. Relationship graph nodes and edges can now be exported as central-model entities and evidence-backed inferred relationships. The graph API remains available as the analysis view.
 5. Extend the COM registry inventory and adapt its records into the shared analysis model only when stable source references and provenance are available.
 6. Consider SQLite as an indexed persistence layer only after the schema and JSON exchange contract stabilize.
 
