@@ -521,6 +521,111 @@ static int test_raw_event_record_adapter(void)
     return 1;
 }
 
+static int test_image_lifecycle_adapter(void)
+{
+    static const GUID image_provider_id = {
+        0x2cb15d1d, 0x5fc1, 0x11d2,
+        { 0xab, 0xe1, 0x00, 0xa0, 0xc9, 0x11, 0xf5, 0x18 }
+    };
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "etl-source", "etl", "capture.etl" };
+    COMTRACE_PROCESS_LIFECYCLE_CATALOG process_catalog;
+    COMTRACE_PROCESS_EVENT process_event;
+    COMTRACE_IMAGE_LIFECYCLE_CATALOG image_catalog;
+    COMTRACE_IMAGE_EVENT image_event;
+    EVENT_RECORD raw_record;
+    COMTRACE_ANALYSIS_STATUS status;
+    char *json = NULL;
+    size_t json_length = 0U;
+
+    comtrace_analysis_document_init(&document);
+    comtrace_process_lifecycle_catalog_init(&process_catalog);
+    comtrace_image_lifecycle_catalog_init(&image_catalog);
+    memset(&process_event, 0, sizeof(process_event));
+    process_event.process_id = 4242U;
+    process_event.timestamp = 100LL;
+    process_event.type = COMTRACE_PROCESS_EVENT_START;
+    if (comtrace_process_lifecycle_catalog_add(&process_catalog, &process_event) !=
+        COMTRACE_PROCESS_LIFECYCLE_SUCCESS) goto failure;
+    process_event.timestamp = 300LL;
+    process_event.type = COMTRACE_PROCESS_EVENT_END;
+    if (comtrace_process_lifecycle_catalog_add(&process_catalog, &process_event) !=
+        COMTRACE_PROCESS_LIFECYCLE_SUCCESS) goto failure;
+
+    memset(&raw_record, 0, sizeof(raw_record));
+    raw_record.EventHeader.ProviderId = image_provider_id;
+    raw_record.EventHeader.EventDescriptor.Id = 5U;
+    raw_record.EventHeader.ProcessId = 4242U;
+    raw_record.EventHeader.TimeStamp.QuadPart = 200LL;
+
+    memset(&image_event, 0, sizeof(image_event));
+    image_event.type = COMTRACE_IMAGE_EVENT_LOAD;
+    image_event.process_id = 4242U;
+    image_event.image_base = 0x7ff00000ULL;
+    image_event.image_size = 0x10000ULL;
+    image_event.timestamp = 200LL;
+    image_event.record_index = 7ULL;
+    image_event.image_path = L"C:\\sample.dll";
+    if (comtrace_image_lifecycle_catalog_add(&image_catalog, &image_event) !=
+        COMTRACE_IMAGE_LIFECYCLE_SUCCESS) goto failure;
+
+    raw_record.EventHeader.ProcessId = 999U;
+    raw_record.EventHeader.TimeStamp.QuadPart = 220LL;
+    image_event.type = COMTRACE_IMAGE_EVENT_UNLOAD;
+    image_event.process_id = 999U;
+    image_event.timestamp = 220LL;
+    image_event.record_index = 8ULL;
+    if (comtrace_image_lifecycle_catalog_add(&image_catalog, &image_event) !=
+        COMTRACE_IMAGE_LIFECYCLE_SUCCESS) goto failure;
+
+    status = comtrace_analysis_document_set_metadata(
+        &document, "image-lifecycle-adapter-test", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_raw_event_record(
+            &document, &raw_record, "etl-source", 7ULL, 10000000ULL);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        raw_record.EventHeader.ProcessId = 999U;
+        status = comtrace_analysis_add_raw_event_record(
+            &document, &raw_record, "etl-source", 8ULL, 10000000ULL);
+    }
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_process_lifecycle(
+            &document, &process_catalog, "etl-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_image_lifecycle(
+            &document, &image_catalog, &process_catalog);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
+        strstr(json, "runtime-module-event-7") == NULL ||
+        strstr(json, "runtime-module-event-8") == NULL ||
+        strstr(json, "sample.dll") == NULL ||
+        strstr(json, "process_observes_runtime_module") == NULL ||
+        strstr(json, "process-module-observation-7") == NULL ||
+        strstr(json, "process-module-observation-8") != NULL ||
+        strstr(json, "process_generation") == NULL) {
+        goto failure;
+    }
+
+    comtrace_analysis_json_free(json);
+    comtrace_image_lifecycle_catalog_destroy(&image_catalog);
+    comtrace_process_lifecycle_catalog_destroy(&process_catalog);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+
+failure:
+    comtrace_analysis_json_free(json);
+    comtrace_image_lifecycle_catalog_destroy(&image_catalog);
+    comtrace_process_lifecycle_catalog_destroy(&process_catalog);
+    comtrace_analysis_document_destroy(&document);
+    return 0;
+}
+
 int main(void)
 {
     COMTRACE_ANALYSIS_DOCUMENT document;
@@ -566,6 +671,10 @@ int main(void)
     comtrace_analysis_json_free(json);
     comtrace_process_lifecycle_catalog_destroy(&catalog);
     comtrace_analysis_document_destroy(&document);
+    if (!test_image_lifecycle_adapter()) {
+        fputs("Image lifecycle adapter test failed.\n", stderr);
+        return 1;
+    }
     if (!test_registry_catalog_adapter()) {
         fputs("Registry catalog adapter test failed\\n", stderr);
         return 1;

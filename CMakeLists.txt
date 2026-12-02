@@ -72,6 +72,7 @@ add_library(ComTraceAnalysis STATIC
     src/com_lifetime_analysis.c
     src/analysis_adapters.c
     src/process_lifecycle.c
+    src/image_lifecycle.c
     src/com_timeline.c
     src/relationship_graph.c
     src/protocol_graph.c
@@ -433,6 +434,11 @@ if(BUILD_TESTING)
     endif()
 
     add_test(NAME comtrace_process_lifecycle COMMAND ComTraceProcessLifecycleTests)
+
+    add_executable(ComTraceImageLifecycleTests tests/test_image_lifecycle.c)
+    target_link_libraries(ComTraceImageLifecycleTests PRIVATE ComTraceAnalysis)
+    comtrace_apply_warnings(ComTraceImageLifecycleTests)
+    add_test(NAME comtrace_image_lifecycle COMMAND ComTraceImageLifecycleTests)
 
     add_executable(ComTraceComRegistryCatalogTests
         tests/test_com_registry_catalog.c

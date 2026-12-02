@@ -56,7 +56,8 @@ Exit gate: deterministic unit fixtures cover positive, negative, unmatched, ambi
 - Extract imports, delay imports, exports, forwarded exports, resources, manifests, TLS callbacks, load configuration, and debug-directory/PDB references where present.
 - Validate all offsets, RVAs, sizes, integer arithmetic, and section mappings before reading.
 - Handle PE32 and PE32+; report unsupported or malformed constructs without crashing.
-- Add a dependency view that distinguishes declared imports from observed runtime module loads.
+- Capture kernel Image_Load/Image_Unload/DCStart/DCEnd events and export their process-scoped runtime module observations separately from static import declarations.
+- Build a dependency view that distinguishes declared imports from observed runtime module loads and links them only when evidence and process identity support the connection.
 - Define source references and binary-module entities in the shared analysis model.
 
 Exit gate: fixture corpus covers PE32/PE32+, malformed/truncated files, unusual section layouts, forwarded exports, delay imports, and debug data; output is deterministic and fuzz/stress-safe.

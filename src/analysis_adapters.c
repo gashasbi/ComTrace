@@ -1,6 +1,7 @@
 #include "analysis_adapters.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <limits.h>
 #include <wchar.h>
 #include <string.h>
@@ -198,6 +199,186 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_process_lifecycle(
         entity.evidence_count = 1U;
         status = comtrace_analysis_document_add_entity_full(
             document, &entity, identity, 2U, attributes, attribute_count);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+    return COMTRACE_ANALYSIS_SUCCESS;
+}
+
+static const char *image_event_type_name(COMTRACE_IMAGE_EVENT_TYPE type)
+{
+    switch (type) {
+    case COMTRACE_IMAGE_EVENT_LOAD: return "load";
+    case COMTRACE_IMAGE_EVENT_UNLOAD: return "unload";
+    case COMTRACE_IMAGE_EVENT_DC_START: return "dc_start";
+    case COMTRACE_IMAGE_EVENT_DC_END: return "dc_end";
+    default: return "unknown";
+    }
+}
+
+static int image_path_to_utf8(const wchar_t *path, char **output)
+{
+    int required;
+    char *value;
+
+    *output = NULL;
+    if (path == NULL) return 0;
+    required = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1,
+        NULL, 0, NULL, NULL);
+    if (required <= 0) return 0;
+    value = (char *)malloc((size_t)required);
+    if (value == NULL) return -1;
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path, -1,
+            value, required, NULL, NULL) != required) {
+        free(value);
+        return 0;
+    }
+    *output = value;
+    return 1;
+}
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_image_lifecycle(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_IMAGE_LIFECYCLE_CATALOG *catalog,
+    const COMTRACE_PROCESS_LIFECYCLE_CATALOG *process_catalog)
+{
+    size_t index;
+
+    if (document == NULL || catalog == NULL || process_catalog == NULL ||
+        (catalog->count != 0U && catalog->items == NULL) ||
+        (process_catalog->count != 0U && process_catalog->items == NULL)) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+
+    for (index = 0U; index < catalog->count; ++index) {
+        const COMTRACE_IMAGE_EVENT *event = &catalog->items[index];
+        char entity_id[96];
+        char evidence_id[96];
+        char process_id[32];
+        char record_index[32];
+        char image_base[32];
+        char image_size[32];
+        char image_checksum[32];
+        char time_date_stamp[32];
+        char default_base[32];
+        char timestamp[32];
+        char generation[32];
+        char *path = NULL;
+        int path_status;
+        ULONGLONG process_generation = 0ULL;
+        BOOL has_process_generation;
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[5];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT attributes[6];
+        size_t identity_count = 0U;
+        COMTRACE_ANALYSIS_ENTITY_INPUT entity;
+        COMTRACE_ANALYSIS_STATUS status;
+        const char *evidence_ids[1];
+        int count;
+
+        path_status = image_path_to_utf8(event->image_path, &path);
+        if (path_status <= 0) {
+            return path_status < 0 ?
+                COMTRACE_ANALYSIS_ALLOCATION_FAILED : COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
+
+        count = snprintf(entity_id, sizeof(entity_id), "runtime-module-event-%llu",
+            (unsigned long long)event->record_index);
+        if (count < 0 || (size_t)count >= sizeof(entity_id)) {
+            free(path);
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
+        count = snprintf(evidence_id, sizeof(evidence_id), "etl-event-%llu",
+            (unsigned long long)event->record_index);
+        if (count < 0 || (size_t)count >= sizeof(evidence_id) ||
+            !format_unsigned(process_id, sizeof(process_id), event->process_id) ||
+            !format_unsigned(record_index, sizeof(record_index), event->record_index) ||
+            !format_unsigned(image_size, sizeof(image_size), event->image_size) ||
+            !format_unsigned(image_checksum, sizeof(image_checksum), event->image_checksum) ||
+            !format_unsigned(time_date_stamp, sizeof(time_date_stamp), event->time_date_stamp) ||
+            !format_signed(timestamp, sizeof(timestamp), event->timestamp)) {
+            free(path);
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
+        count = snprintf(image_base, sizeof(image_base), "0x%llX",
+            (unsigned long long)event->image_base);
+        if (count < 0 || (size_t)count >= sizeof(image_base)) {
+            free(path);
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
+        count = snprintf(default_base, sizeof(default_base), "0x%llX",
+            (unsigned long long)event->default_base);
+        if (count < 0 || (size_t)count >= sizeof(default_base)) {
+            free(path);
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
+
+        identity[identity_count].key = "record_index";
+        identity[identity_count++].value = record_index;
+        identity[identity_count].key = "process_id";
+        identity[identity_count++].value = process_id;
+        identity[identity_count].key = "image_base";
+        identity[identity_count++].value = image_base;
+        identity[identity_count].key = "image_path";
+        identity[identity_count++].value = path;
+
+        has_process_generation = comtrace_process_lifecycle_resolve_generation(
+            process_catalog, event->process_id, event->timestamp, &process_generation);
+        if (has_process_generation) {
+            if (!format_unsigned(generation, sizeof(generation), process_generation)) {
+                free(path);
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            }
+            identity[identity_count].key = "process_generation";
+            identity[identity_count++].value = generation;
+        }
+
+        attributes[0].key = "event_type";
+        attributes[0].value = image_event_type_name(event->type);
+        attributes[1].key = "image_size";
+        attributes[1].value = image_size;
+        attributes[2].key = "image_checksum";
+        attributes[2].value = image_checksum;
+        attributes[3].key = "time_date_stamp";
+        attributes[3].value = time_date_stamp;
+        attributes[4].key = "default_base";
+        attributes[4].value = default_base;
+        attributes[5].key = "observed_timestamp_ticks";
+        attributes[5].value = timestamp;
+
+        evidence_ids[0] = evidence_id;
+        memset(&entity, 0, sizeof(entity));
+        entity.entity_id = entity_id;
+        entity.type = "runtime_module_event";
+        entity.evidence_ids = evidence_ids;
+        entity.evidence_count = 1U;
+        status = comtrace_analysis_document_add_entity_full(
+            document, &entity, identity, identity_count, attributes, 6U);
+
+        if (status == COMTRACE_ANALYSIS_SUCCESS && has_process_generation) {
+            char process_entity_id[96];
+            char relationship_id[112];
+            COMTRACE_ANALYSIS_RELATIONSHIP_INPUT relationship;
+            int process_count = snprintf(process_entity_id, sizeof(process_entity_id),
+                "process-%lu-%llu", (unsigned long)event->process_id,
+                (unsigned long long)process_generation);
+            int relationship_count = snprintf(relationship_id, sizeof(relationship_id),
+                "process-module-observation-%llu", (unsigned long long)event->record_index);
+            if (process_count < 0 || (size_t)process_count >= sizeof(process_entity_id) ||
+                relationship_count < 0 || (size_t)relationship_count >= sizeof(relationship_id)) {
+                status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            } else {
+                memset(&relationship, 0, sizeof(relationship));
+                relationship.relationship_id = relationship_id;
+                relationship.source_entity_id = process_entity_id;
+                relationship.target_entity_id = entity_id;
+                relationship.type = "process_observes_runtime_module";
+                relationship.state = "observed";
+                relationship.confidence = "high";
+                relationship.evidence_ids = evidence_ids;
+                relationship.evidence_count = 1U;
+                status = comtrace_analysis_document_add_relationship(document, &relationship);
+            }
+        }
+        free(path);
         if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
     }
     return COMTRACE_ANALYSIS_SUCCESS;

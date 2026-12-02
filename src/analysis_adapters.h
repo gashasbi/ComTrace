@@ -3,6 +3,7 @@
 
 #include "comtrace_analysis.h"
 #include "process_lifecycle.h"
+#include "image_lifecycle.h"
 #include "relationship_graph.h"
 #include "com_timeline.h"
 #include "com_registry_catalog.h"
@@ -34,6 +35,12 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_process_lifecycle(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_PROCESS_LIFECYCLE_CATALOG *catalog,
     const char *source_id
+);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_image_lifecycle(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_IMAGE_LIFECYCLE_CATALOG *catalog,
+    const COMTRACE_PROCESS_LIFECYCLE_CATALOG *process_catalog
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_lifetime_analysis(

@@ -236,6 +236,7 @@
             "binary_tls_callback",
             "binary_load_configuration",
             "binary_debug_entry",
+            "runtime_module_event",
             "trace_comparison",
             "trace_event_type_diff",
             "trace_object_diff",
@@ -338,6 +339,7 @@
             "binary_module_has_tls_callback",
             "binary_module_has_load_configuration",
             "binary_module_has_debug_entry",
+            "process_observes_runtime_module",
             "other"
           ]
         },

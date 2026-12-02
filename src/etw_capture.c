@@ -329,6 +329,7 @@ int comtrace_capture_com_perf(
     BOOL com_lifetime_provider_enabled = FALSE;
     BOOL dde_provider_enabled = FALSE;
     BOOL process_lifecycle_enabled = FALSE;
+    BOOL image_lifecycle_enabled = FALSE;
     BOOL handler_registered = FALSE;
     HANDLE stop_event = NULL;
     WCHAR *absolute_path = NULL;
@@ -447,7 +448,7 @@ int comtrace_capture_com_perf(
     properties->MaximumFileSize = 0U;
     properties->LogFileMode =
         EVENT_TRACE_FILE_MODE_SEQUENTIAL | EVENT_TRACE_SYSTEM_LOGGER_MODE;
-    properties->EnableFlags = EVENT_TRACE_FLAG_PROCESS;
+    properties->EnableFlags = EVENT_TRACE_FLAG_PROCESS | EVENT_TRACE_FLAG_IMAGE_LOAD;
     properties->FlushTimer = 1U;
     properties->LoggerNameOffset = (ULONG)sizeof(EVENT_TRACE_PROPERTIES);
     properties->LogFileNameOffset = (ULONG)(
@@ -468,6 +469,7 @@ int comtrace_capture_com_perf(
 
     if (status == ERROR_SUCCESS) {
         process_lifecycle_enabled = TRUE;
+        image_lifecycle_enabled = TRUE;
     } else {
         ULONG system_logger_status = status;
 
@@ -482,7 +484,7 @@ int comtrace_capture_com_perf(
         if (status == ERROR_SUCCESS) {
             fwprintf(
                 stderr,
-                L"Warning: Process start/stop events are unavailable. System logger start returned status %lu.\n",
+                L"Warning: Kernel process and image load events are unavailable. System logger start returned status %lu.\n",
                 (unsigned long)system_logger_status
             );
         } else {
@@ -726,6 +728,9 @@ int comtrace_capture_com_perf(
     }
     if (process_lifecycle_enabled) {
         wprintf(L"Provider: Kernel Process start/stop events\n");
+    }
+    if (image_lifecycle_enabled) {
+        wprintf(L"Provider: Kernel Image load/unload events\n");
     }
     wprintf(L"Output: %ls\n", absolute_path);
     wprintf(L"Duration: %lu seconds\n", (unsigned long)duration_seconds);

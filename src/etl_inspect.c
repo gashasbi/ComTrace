@@ -32,6 +32,7 @@
 #include "dde_event.h"
 #include "dde_timeline.h"
 #include "process_lifecycle.h"
+#include "image_lifecycle.h"
 #include "com_lifetime_analysis.h"
 #include "analysis_adapters.h"
 #include "comtrace_analysis.h"
@@ -64,6 +65,9 @@ typedef struct {
     COMTRACE_GRAPH_STATUS graph_status;
     COMTRACE_PROCESS_LIFECYCLE_CATALOG process_lifecycle;
     ULONGLONG process_lifecycle_failures;
+    COMTRACE_IMAGE_LIFECYCLE_CATALOG image_lifecycle;
+    ULONGLONG image_lifecycle_failures;
+    COMTRACE_IMAGE_LIFECYCLE_STATUS image_lifecycle_status;
     COMTRACE_COM_LIFETIME_ANALYSIS lifetime_analysis;
     COMTRACE_LIFETIME_STATUS lifetime_status;
     ULONGLONG lifetime_decode_failures;
@@ -3048,6 +3052,33 @@ static void add_process_lifecycle_event(
     }
 }
 
+static void add_image_lifecycle_event(
+    ETL_INSPECT_CONTEXT *context,
+    const EVENT_RECORD *event_record)
+{
+    COMTRACE_IMAGE_EVENT image_event;
+    COMTRACE_IMAGE_LIFECYCLE_STATUS status;
+
+    if (context == NULL || event_record == NULL ||
+        !comtrace_image_lifecycle_is_event(event_record)) {
+        return;
+    }
+
+    status = comtrace_image_lifecycle_extract(
+        event_record, context->pointer_size, &image_event);
+    if (status == COMTRACE_IMAGE_LIFECYCLE_SUCCESS) {
+        image_event.record_index = context->total_events;
+        status = comtrace_image_lifecycle_catalog_add(
+            &context->image_lifecycle, &image_event);
+        comtrace_image_event_destroy(&image_event);
+    }
+    if (status != COMTRACE_IMAGE_LIFECYCLE_SUCCESS) {
+        context->image_lifecycle_status = status;
+        if (context->image_lifecycle_failures != ULLONG_MAX)
+            ++context->image_lifecycle_failures;
+    }
+}
+
 static void add_relationship_graph_event(
     ETL_INSPECT_CONTEXT *context,
     const EVENT_RECORD *event_record
@@ -3300,6 +3331,38 @@ static void print_process_lifecycle_summary(
             L"  process_generation_display_limit=50 remaining=%llu\n",
             (unsigned long long)(catalog->count - displayed)
         );
+    }
+}
+
+static void print_image_lifecycle_summary(
+    const COMTRACE_IMAGE_LIFECYCLE_CATALOG *catalog,
+    ULONGLONG decode_failures)
+{
+    size_t index;
+    size_t displayed;
+
+    if (catalog == NULL) return;
+    wprintf(L"\nImage lifecycle summary\n");
+    wprintf(L"Image events: load=%llu unload=%llu dc_start=%llu dc_end=%llu decode_failures=%llu\n",
+        (unsigned long long)catalog->load_events,
+        (unsigned long long)catalog->unload_events,
+        (unsigned long long)catalog->dc_start_events,
+        (unsigned long long)catalog->dc_end_events,
+        (unsigned long long)decode_failures);
+    wprintf(L"Observed image events: %llu\n", (unsigned long long)catalog->count);
+    displayed = catalog->count > 50U ? 50U : catalog->count;
+    for (index = 0U; index < displayed; ++index) {
+        const COMTRACE_IMAGE_EVENT *event = &catalog->items[index];
+        wprintf(L"  image_event=%ls process=%lu base=0x%llX size=0x%llX path=%ls\n",
+            comtrace_image_lifecycle_event_name(event->type),
+            (unsigned long)event->process_id,
+            (unsigned long long)event->image_base,
+            (unsigned long long)event->image_size,
+            event->image_path);
+    }
+    if (catalog->count > displayed) {
+        wprintf(L"  image_event_display_limit=50 remaining=%llu\n",
+            (unsigned long long)(catalog->count - displayed));
     }
 }
 
@@ -4491,6 +4554,7 @@ static VOID WINAPI inspect_event_callback(PEVENT_RECORD event_record)
     ++context->total_events;
     if (!context->has_filters) {
         add_process_lifecycle_event(context, event_record);
+        add_image_lifecycle_event(context, event_record);
     }
 
     if (!event_matches_filters(context, event_record)) {
@@ -4587,6 +4651,7 @@ static void destroy_inspect_context(ETL_INSPECT_CONTEXT *context)
     }
 
     comtrace_process_lifecycle_catalog_destroy(&context->process_lifecycle);
+    comtrace_image_lifecycle_catalog_destroy(&context->image_lifecycle);
     comtrace_relationship_graph_destroy(&context->relationship_graph);
     comtrace_dde_timeline_destroy(&context->dde_timeline);
     comtrace_rpc_endpoint_catalog_destroy(&context->rpc_endpoint_catalog);
@@ -4624,6 +4689,9 @@ static COMTRACE_ANALYSIS_STATUS build_etl_analysis_document(ETL_INSPECT_CONTEXT 
 
     status = comtrace_analysis_add_process_lifecycle(
         &context->analysis_document, &context->process_lifecycle, "etl-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_image_lifecycle(
+            &context->analysis_document, &context->image_lifecycle, &context->process_lifecycle);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_add_lifetime_analysis(
             &context->analysis_document, &context->lifetime_analysis, "etl-source");
@@ -4718,6 +4786,8 @@ static int inspect_etl_internal(
     comtrace_relationship_graph_init(&context.relationship_graph);
     context.graph_status = COMTRACE_GRAPH_SUCCESS;
     comtrace_process_lifecycle_catalog_init(&context.process_lifecycle);
+    comtrace_image_lifecycle_catalog_init(&context.image_lifecycle);
+    context.image_lifecycle_status = COMTRACE_IMAGE_LIFECYCLE_SUCCESS;
     comtrace_lifetime_analysis_init(&context.lifetime_analysis);
     context.lifetime_status = COMTRACE_LIFETIME_SUCCESS;
 
@@ -4888,6 +4958,10 @@ static int inspect_etl_internal(
                 &context.process_lifecycle,
                 context.process_lifecycle_failures
             );
+            print_image_lifecycle_summary(
+                &context.image_lifecycle,
+                context.image_lifecycle_failures
+            );
         }
     }
 
@@ -5025,6 +5099,13 @@ static int inspect_etl_internal(
         if (context.rpc_endpoint_status != COMTRACE_RPC_ENDPOINT_SUCCESS) {
             fwprintf(stderr, L"RPC endpoint catalog processing failed with status %u.\\n",
                 (unsigned int)context.rpc_endpoint_status);
+            result = EXIT_FAILURE;
+        }
+        if (context.image_lifecycle_status != COMTRACE_IMAGE_LIFECYCLE_SUCCESS ||
+            context.image_lifecycle_failures != 0ULL) {
+            fwprintf(stderr, L"Image lifecycle decoding failed: status=%u failures=%llu\n",
+                (unsigned int)context.image_lifecycle_status,
+                (unsigned long long)context.image_lifecycle_failures);
             result = EXIT_FAILURE;
         }
         if (context.process_lifecycle_failures != 0ULL) {

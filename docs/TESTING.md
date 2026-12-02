@@ -7,7 +7,7 @@
 | Value and decoding | ETL value/property format, event record, event catalog, COM/OLE/DDE event tests | Input validation, typed value handling, event ownership, classification |
 | Domain analysis | COM lifetime analysis, process lifecycle, COM/RPC/OLE/DDE timelines | Lifecycle boundaries, unmatched observations, ambiguous correlations, timestamp ordering |
 | Graph and comparison | Relationship graph, protocol graph, object identity comparison, trace comparison | Identity keys, index consistency, evidence-backed relationships, growth and invalid-input handling |
-| Shared analysis and PE inspection | Analysis document/parser/serializer tests, domain-adapter tests, PE32/PE32+ fixtures, PE CLI self-inspection | Schema alignment, referential integrity, bounded binary parsing, static metadata provenance, malformed-directory rejection |
+| Shared analysis and PE inspection | Analysis document/parser/serializer tests, domain-adapter tests, PE32/PE32+ fixtures, PE CLI self-inspection, kernel image-event fixture tests | Schema alignment, referential integrity, bounded binary parsing, static metadata provenance, pointer-width-aware runtime image decoding, malformed-event rejection |
 | CTRA primitives | Archive checksum, writer, reader | CRC-32, serialization limits, v1/v2 compatibility, strict validation, recovery, failure cleanup |
 | End-to-end | ETL archive integration, CLI capture/inspect/archive tests, real COM/OLE validation | Windows API integration and cross-module behavior |
 | Stress | Archive stress tests | Large-file behavior, resource use, and repeated read/write paths |

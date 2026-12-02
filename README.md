@@ -6,7 +6,8 @@ ComTrace is a Windows x64 command-line tool that reads ETW traces and helps inve
 
 ## What it does
 
-- Capture COM/OLE activity from Windows.
+- Capture COM/OLE activity and kernel process/image-load events from Windows.
+- Inspect ETL traces for process-scoped runtime module load, unload, and image-rundown observations separately from static PE import declarations.
 - Inspect events, processes, calls, and operation timelines.
 - Search traces by process, provider, event, COM identifier, or event property.
 - Compare two traces.

@@ -501,6 +501,10 @@ foreach ($relationship in $analysisDocument.relationships) {
 $analysisEntityCount = [UInt64]$analysisDocument.entities.Count
 $analysisEvidenceCount = [UInt64]$analysisDocument.evidence.Count
 $analysisRelationshipCount = [UInt64]$analysisDocument.relationships.Count
+$analysisRuntimeModuleCount = [UInt64]@($analysisDocument.entities | Where-Object { $_.type -eq "runtime_module_event" }).Count
+if ($captureNewTrace -and $analysisRuntimeModuleCount -eq 0) {
+    throw "The fresh ETL capture contained no kernel image load/unload observations. Review $analysisJsonPath and confirm the system logger enabled EVENT_TRACE_FLAG_IMAGE_LOAD."
+}
 Remove-Variable analysisJsonOutput, analysisDocument
 
 $rpcTimelineMatch = [regex]::Match(
@@ -935,6 +939,7 @@ $summary = [ordered]@{
     analysis_entities = $analysisEntityCount
     analysis_evidence = $analysisEvidenceCount
     analysis_relationships = $analysisRelationshipCount
+    analysis_runtime_module_events = $analysisRuntimeModuleCount
     events = $report.left.events
     event_types = $report.left.event_types
     process_start_events = $processStartCount
