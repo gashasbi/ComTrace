@@ -9,6 +9,50 @@
 
 
 
+
+static int test_registry_catalog_adapter(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "registry-source", "registry", "registry-scan" };
+    COMTRACE_COM_REGISTRY_CATALOG catalog;
+    COMTRACE_COM_REGISTRY_ENTRY entry;
+    COMTRACE_ANALYSIS_STATUS status;
+    char *json = NULL;
+    size_t json_length = 0U;
+    memset(&catalog, 0, sizeof(catalog));
+    memset(&entry, 0, sizeof(entry));
+    entry.kind = COMTRACE_COM_REGISTRY_CLSID;
+    entry.hive = COMTRACE_COM_REGISTRY_HKLM;
+    entry.registry_view = COMTRACE_COM_REGISTRY_VIEW_64;
+    entry.identifier.Data1 = 0x12345678UL;
+    wcscpy_s(entry.display_name, 512U, L"Example COM Class");
+    wcscpy_s(entry.prog_id, 256U, L"Example.Component");
+    wcscpy_s(entry.inproc_server32, 1024U, L"C:\\Example\\component.dll");
+    wcscpy_s(entry.threading_model, 64U, L"Both");
+    wcscpy_s(entry.source_path, 512U, L"HKLM\\Software\\Classes\\CLSID");
+    entry.present_fields = 31U;
+    catalog.entries = &entry;
+    catalog.count = 1U;
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_set_metadata(&document, "registry-adapter-test", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_registry_catalog(&document, &catalog, "registry-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
+        strstr(json, "Example COM Class") == NULL ||
+        strstr(json, "component.dll") == NULL ||
+        strstr(json, "\"registry_view\":\"64\"") == NULL) {
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+}
+
 static int test_lifetime_analysis_adapter(void)
 {
     COMTRACE_ANALYSIS_DOCUMENT document;
@@ -337,6 +381,10 @@ int main(void)
     comtrace_analysis_json_free(json);
     comtrace_process_lifecycle_catalog_destroy(&catalog);
     comtrace_analysis_document_destroy(&document);
+    if (!test_registry_catalog_adapter()) {
+        fputs("Registry catalog adapter test failed\\n", stderr);
+        return 1;
+    }
     if (!test_lifetime_analysis_adapter()) {
         fputs("COM lifetime adapter test failed\\n", stderr);
         return 1;

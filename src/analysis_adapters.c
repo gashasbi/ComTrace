@@ -1458,3 +1458,175 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_lifetime_analysis(
     }
     return COMTRACE_ANALYSIS_SUCCESS;
 }
+
+static int wide_to_utf8_bounded(
+    const wchar_t *input,
+    size_t input_capacity,
+    char *output,
+    size_t output_capacity)
+{
+    size_t length = 0U;
+    int converted;
+    if (input == NULL || output == NULL || output_capacity == 0U ||
+        output_capacity > (size_t)INT_MAX) return 0;
+    while (length < input_capacity && input[length] != L'\0') ++length;
+    if (length == input_capacity || length > (size_t)INT_MAX) return 0;
+    if (length == 0U) {
+        output[0] = '\0';
+        return 1;
+    }
+    converted = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, input, (int)length,
+        output, (int)(output_capacity - 1U), NULL, NULL);
+    if (converted <= 0) return 0;
+    output[converted] = '\0';
+    return 1;
+}
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_registry_catalog(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_COM_REGISTRY_CATALOG *catalog,
+    const char *source_id)
+{
+    size_t index;
+    if (document == NULL || catalog == NULL || source_id == NULL || source_id[0] == '\0' ||
+        (catalog->count != 0U && catalog->entries == NULL))
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+    for (index = 0U; index < catalog->count; ++index) {
+        const COMTRACE_COM_REGISTRY_ENTRY *entry = &catalog->entries[index];
+        const char *entity_type;
+        const char *identity_key;
+        char entity_id[80], evidence_id[80], guid[40], observed[1024];
+        char hive[16], view[16], present_fields[32], expandable_fields[32], truncated_fields[32];
+        char wide_values[32][1024];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[1], attributes[36];
+        size_t attribute_count = 0U;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
+        COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT evidence_details;
+        COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence;
+        COMTRACE_ANALYSIS_ENTITY_INPUT entity;
+        const char *evidence_ids[1];
+        COMTRACE_ANALYSIS_STATUS status;
+        int count;
+
+        if (entry->kind == COMTRACE_COM_REGISTRY_CLSID) {
+            entity_type = "clsid";
+            identity_key = "clsid";
+        } else if (entry->kind == COMTRACE_COM_REGISTRY_IID) {
+            entity_type = "iid";
+            identity_key = "iid";
+        } else {
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
+        count = snprintf(entity_id, sizeof(entity_id), "registry-%s-%zu", entity_type, index);
+        if (count < 0 || (size_t)count >= sizeof(entity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(evidence_id, sizeof(evidence_id), "registry-evidence-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(evidence_id) ||
+            !format_guid(guid, sizeof(guid), &entry->identifier))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+        identity[0].key = identity_key;
+        identity[0].value = guid;
+        if (entry->hive == COMTRACE_COM_REGISTRY_HKCU) strcpy(hive, "HKCU");
+        else if (entry->hive == COMTRACE_COM_REGISTRY_HKLM) strcpy(hive, "HKLM");
+        else return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        if (entry->registry_view == COMTRACE_COM_REGISTRY_VIEW_32) strcpy(view, "32");
+        else if (entry->registry_view == COMTRACE_COM_REGISTRY_VIEW_64) strcpy(view, "64");
+        else if (entry->registry_view == COMTRACE_COM_REGISTRY_VIEW_BOTH) strcpy(view, "both");
+        else return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        if (!format_unsigned(present_fields, sizeof(present_fields), entry->present_fields) ||
+            !format_unsigned(expandable_fields, sizeof(expandable_fields), entry->expandable_fields) ||
+            !format_unsigned(truncated_fields, sizeof(truncated_fields), entry->truncated_fields))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        attributes[attribute_count].key = "hive";
+        attributes[attribute_count++].value = hive;
+        attributes[attribute_count].key = "registry_view";
+        attributes[attribute_count++].value = view;
+        attributes[attribute_count].key = "present_fields";
+        attributes[attribute_count++].value = present_fields;
+        attributes[attribute_count].key = "expandable_fields";
+        attributes[attribute_count++].value = expandable_fields;
+        attributes[attribute_count].key = "truncated_fields";
+        attributes[attribute_count++].value = truncated_fields;
+
+#define ADD_REGISTRY_WIDE(field) \
+        do { \
+            if (entry->field[0] != L'\0') { \
+                if (attribute_count >= 36U || \
+                    !wide_to_utf8_bounded(entry->field, sizeof(entry->field) / sizeof(entry->field[0]), \
+                        wide_values[attribute_count - 5U], sizeof(wide_values[0]))) \
+                    return COMTRACE_ANALYSIS_INVALID_ARGUMENT; \
+                attributes[attribute_count].key = #field; \
+                attributes[attribute_count++].value = wide_values[attribute_count - 1U - 5U]; \
+            } \
+        } while (0)
+
+        ADD_REGISTRY_WIDE(key_name);
+        ADD_REGISTRY_WIDE(display_name);
+        ADD_REGISTRY_WIDE(prog_id);
+        ADD_REGISTRY_WIDE(version_independent_prog_id);
+        ADD_REGISTRY_WIDE(app_id);
+        ADD_REGISTRY_WIDE(inproc_server32);
+        ADD_REGISTRY_WIDE(inproc_server);
+        ADD_REGISTRY_WIDE(inproc_handler32);
+        ADD_REGISTRY_WIDE(inproc_handler);
+        ADD_REGISTRY_WIDE(local_server32);
+        ADD_REGISTRY_WIDE(server_executable);
+        ADD_REGISTRY_WIDE(local_service);
+        ADD_REGISTRY_WIDE(treat_as);
+        ADD_REGISTRY_WIDE(auto_treat_as);
+        ADD_REGISTRY_WIDE(threading_model);
+        ADD_REGISTRY_WIDE(type_lib);
+        ADD_REGISTRY_WIDE(type_lib_version);
+        ADD_REGISTRY_WIDE(proxy_stub_clsid32);
+        ADD_REGISTRY_WIDE(proxy_stub_clsid);
+        ADD_REGISTRY_WIDE(num_methods);
+        ADD_REGISTRY_WIDE(base_interface);
+        ADD_REGISTRY_WIDE(app_id_display_name);
+        ADD_REGISTRY_WIDE(app_id_local_service);
+        ADD_REGISTRY_WIDE(app_id_dll_surrogate);
+        ADD_REGISTRY_WIDE(app_id_dll_surrogate_executable);
+        ADD_REGISTRY_WIDE(app_id_run_as);
+        ADD_REGISTRY_WIDE(app_id_remote_server_name);
+        ADD_REGISTRY_WIDE(app_id_source_hive);
+        ADD_REGISTRY_WIDE(app_id_source_path);
+        ADD_REGISTRY_WIDE(source_path);
+#undef ADD_REGISTRY_WIDE
+
+        if (entry->display_name[0] != L'\0') {
+            if (!wide_to_utf8_bounded(entry->display_name,
+                sizeof(entry->display_name) / sizeof(entry->display_name[0]),
+                observed, sizeof(observed))) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        } else if (entry->key_name[0] != L'\0') {
+            if (!wide_to_utf8_bounded(entry->key_name,
+                sizeof(entry->key_name) / sizeof(entry->key_name[0]),
+                observed, sizeof(observed))) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        } else {
+            observed[0] = '\0';
+        }
+
+        reference.source_id = source_id;
+        evidence_details.observed_value = observed;
+        evidence_details.decoder_name = "ComTrace.RegistryCatalog";
+        evidence_details.decoder_version = "1";
+        evidence_details.notes = entry->truncated_fields != 0U ?
+            "Static registry metadata contains truncated values" :
+            "Static COM registry metadata";
+        evidence.evidence_id = evidence_id;
+        evidence.kind = "static_metadata";
+        evidence.source_references = &reference;
+        evidence.source_reference_count = 1U;
+        status = comtrace_analysis_document_add_evidence_full(
+            document, &evidence, NULL, &evidence_details);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        evidence_ids[0] = evidence_id;
+        entity.entity_id = entity_id;
+        entity.type = entity_type;
+        entity.evidence_ids = evidence_ids;
+        entity.evidence_count = 1U;
+        status = comtrace_analysis_document_add_entity_full(
+            document, &entity, identity, 1U, attributes, attribute_count);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+    return COMTRACE_ANALYSIS_SUCCESS;
+}

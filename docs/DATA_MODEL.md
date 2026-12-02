@@ -134,7 +134,7 @@ A conforming document must also satisfy these cross-record rules, which JSON Sch
 |---|---|---|
 | `EVENT_RECORD` / `COMTRACE_OWNED_EVENT_RECORD` | Source reference and raw event evidence | Preserve provider, descriptor, process/thread, timestamp, activity, extended data, and user payload coordinates. |
 | `COMTRACE_COM_OBJECT_IDENTITY` | COM object and identifier entities plus decoded-field evidence | Keep each `has_*` flag; do not infer missing CLSID/IID/IPID/OID. |
-| COM registry catalog | CLSID/IID static metadata with hive, registry view, source path, and bounded field values | Keep HKCU/HKLM and 32/64-bit views distinct; mark partial scans and truncated values; do not treat registration as proof of activation. |
+| COM registry catalog | CLSID/IID entities with static-metadata evidence | The registry adapter preserves hive, registry view, ProgID, server paths, threading model, AppID metadata, source path, and truncation indicators. Keep HKCU/HKLM and 32/64-bit views distinct; registration is not proof of activation. |
 | `COMTRACE_PROCESS_LIFECYCLE_CATALOG` | Process entities with trace-local generations | Retain unresolved generation as unknown. |
 | COM/RPC/OLE/DDE timeline records | Operation/call/conversation entities and candidate/observed relationships | Preserve match type, unmatched state, invalid duration order, and ambiguity flags. |
 | `COMTRACE_LIFETIME_RECORD` | COM object entity, CLSID/IID/IPID/activity entities, native-object mapping, and lifecycle evidence | Preserve instrumentation namespace, object instance ID, process generation, interface/native identity arrays, timestamps, and counters. The lifetime-analysis adapter exports these records and relationships. |
