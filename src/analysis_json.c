@@ -170,6 +170,25 @@ static int append_source_reference(JSON_BUFFER *buffer,
     if (reference->field_path != NULL &&
         (!append_text(buffer, ",\"field_path\":") ||
          !append_string(buffer, reference->field_path))) return 0;
+    if (reference->has_timestamp) {
+        char number[32];
+        int count = snprintf(number, sizeof(number), "%lld", reference->timestamp_value);
+        if (!append_text(buffer, ",\"timestamp\":{\"value\":") ||
+            count < 0 || (size_t)count >= sizeof(number) ||
+            !append_n(buffer, number, (size_t)count) ||
+            !append_text(buffer, ",\"clock_domain\":") ||
+            !append_string(buffer, reference->timestamp_clock_domain)) return 0;
+        if (reference->has_timestamp_frequency) {
+            count = snprintf(number, sizeof(number), "%lld", reference->timestamp_frequency);
+            if (count < 0 || (size_t)count >= sizeof(number) ||
+                !append_text(buffer, ",\"frequency\":") ||
+                !append_n(buffer, number, (size_t)count)) return 0;
+        }
+        if (!append_text(buffer, "}")) return 0;
+    }
+    if (reference->raw_value != NULL &&
+        (!append_text(buffer, ",\"raw_value\":") ||
+         !append_string(buffer, reference->raw_value))) return 0;
     return append_text(buffer, "}");
 }
 

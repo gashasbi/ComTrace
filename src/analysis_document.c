@@ -268,6 +268,8 @@ void comtrace_analysis_document_destroy(COMTRACE_ANALYSIS_DOCUMENT *document)
             free(document->evidence[index].source_references[reference_index].source_id);
             free(document->evidence[index].source_references[reference_index].provider_id);
             free(document->evidence[index].source_references[reference_index].field_path);
+            free(document->evidence[index].source_references[reference_index].timestamp_clock_domain);
+            free(document->evidence[index].source_references[reference_index].raw_value);
         }
         free(document->evidence[index].source_references);
     }
@@ -568,6 +570,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_full(
                 free(item.source_references[cleanup_index].source_id);
                 free(item.source_references[cleanup_index].provider_id);
                 free(item.source_references[cleanup_index].field_path);
+                    free(item.source_references[cleanup_index].timestamp_clock_domain);
+                    free(item.source_references[cleanup_index].raw_value);
             }
             free(item.source_references);
             free(item.evidence_id);
@@ -586,6 +590,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_full(
                 free(item.source_references[cleanup_index].source_id);
                 free(item.source_references[cleanup_index].provider_id);
                 free(item.source_references[cleanup_index].field_path);
+                    free(item.source_references[cleanup_index].timestamp_clock_domain);
+                    free(item.source_references[cleanup_index].raw_value);
             }
             free(item.source_references);
             free(item.evidence_id);
@@ -601,12 +607,20 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_full(
             COMTRACE_ANALYSIS_SOURCE_REFERENCE *reference = &item.source_references[index];
             if ((details->provider_id != NULL && !valid_guid(details->provider_id)) ||
                 (details->has_event_version && details->event_version > 255U) ||
-                (details->field_path != NULL && !has_text(details->field_path))) {
+                (details->field_path != NULL && !has_text(details->field_path)) ||
+                (details->has_timestamp &&
+                 (details->timestamp_clock_domain == NULL ||
+                  !is_one_of(details->timestamp_clock_domain,
+                      (const char *const[]) { "etw_qpc", "system_time", "file_time", "unknown" }, 4U) ||
+                  (details->has_timestamp_frequency && details->timestamp_frequency <= 0))) ||
+                (!details->has_timestamp && details->has_timestamp_frequency)) {
                 size_t cleanup_index;
                 for (cleanup_index = 0U; cleanup_index <= index; ++cleanup_index) {
                     free(item.source_references[cleanup_index].source_id);
                     free(item.source_references[cleanup_index].provider_id);
                     free(item.source_references[cleanup_index].field_path);
+                    free(item.source_references[cleanup_index].timestamp_clock_domain);
+                    free(item.source_references[cleanup_index].raw_value);
                 }
                 free(item.source_references);
                 free(item.evidence_id);
@@ -629,13 +643,24 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_full(
             reference->event_version = details->event_version;
             reference->provider_id = copy_string(details->provider_id);
             reference->field_path = copy_string(details->field_path);
+            reference->timestamp_clock_domain = details->has_timestamp ?
+                copy_string(details->timestamp_clock_domain) : NULL;
+            reference->has_timestamp = details->has_timestamp != 0;
+            reference->timestamp_value = details->timestamp_value;
+            reference->has_timestamp_frequency = details->has_timestamp_frequency != 0;
+            reference->timestamp_frequency = details->timestamp_frequency;
+            reference->raw_value = copy_string(details->raw_value);
             if ((details->provider_id != NULL && reference->provider_id == NULL) ||
-                (details->field_path != NULL && reference->field_path == NULL)) {
+                (details->field_path != NULL && reference->field_path == NULL) ||
+                (details->has_timestamp && reference->timestamp_clock_domain == NULL) ||
+                (details->raw_value != NULL && reference->raw_value == NULL)) {
                 size_t cleanup_index;
                 for (cleanup_index = 0U; cleanup_index <= index; ++cleanup_index) {
                     free(item.source_references[cleanup_index].source_id);
                     free(item.source_references[cleanup_index].provider_id);
                     free(item.source_references[cleanup_index].field_path);
+                    free(item.source_references[cleanup_index].timestamp_clock_domain);
+                    free(item.source_references[cleanup_index].raw_value);
                 }
                 free(item.source_references);
                 free(item.evidence_id);

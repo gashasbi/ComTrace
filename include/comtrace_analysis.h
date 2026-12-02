@@ -50,6 +50,12 @@ typedef struct {
     int has_event_version;
     unsigned int event_version;
     const char *field_path;
+    int has_timestamp;
+    long long timestamp_value;
+    const char *timestamp_clock_domain;
+    int has_timestamp_frequency;
+    long long timestamp_frequency;
+    const char *raw_value;
 } COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT;
 
 typedef struct {
@@ -123,6 +129,12 @@ typedef struct {
     int has_event_version;
     unsigned int event_version;
     char *field_path;
+    int has_timestamp;
+    long long timestamp_value;
+    char *timestamp_clock_domain;
+    int has_timestamp_frequency;
+    long long timestamp_frequency;
+    char *raw_value;
 } COMTRACE_ANALYSIS_SOURCE_REFERENCE;
 
 typedef struct {
