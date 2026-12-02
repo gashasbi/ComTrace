@@ -221,6 +221,10 @@
             "binary_module",
             "binary_import",
             "binary_section",
+            "trace_comparison",
+            "trace_event_type_diff",
+            "trace_object_diff",
+            "trace_lifetime_object_diff",
             "registry_activation"
           ]
         },

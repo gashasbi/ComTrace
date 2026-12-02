@@ -1884,3 +1884,231 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
     }
     return COMTRACE_ANALYSIS_SUCCESS;
 }
+
+static int format_guid(char *buffer, size_t capacity, const GUID *value)
+{
+    int count;
+    if (buffer == NULL || value == NULL) return 0;
+    count = snprintf(buffer, capacity,
+        "{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
+        (unsigned long)value->Data1, (unsigned int)value->Data2,
+        (unsigned int)value->Data3, (unsigned int)value->Data4[0],
+        (unsigned int)value->Data4[1], (unsigned int)value->Data4[2],
+        (unsigned int)value->Data4[3], (unsigned int)value->Data4[4],
+        (unsigned int)value->Data4[5], (unsigned int)value->Data4[6],
+        (unsigned int)value->Data4[7]);
+    return count >= 0 && (size_t)count < capacity;
+}
+
+static COMTRACE_ANALYSIS_STATUS add_comparison_record(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const char *entity_id,
+    const char *evidence_id,
+    const char *entity_type,
+    const COMTRACE_ANALYSIS_PROPERTY_INPUT *identity,
+    size_t identity_count,
+    const COMTRACE_ANALYSIS_PROPERTY_INPUT *attributes,
+    size_t attribute_count,
+    const char *left_source_id,
+    const char *right_source_id,
+    const char *notes)
+{
+    COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT references[2];
+    COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT details;
+    COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence;
+    COMTRACE_ANALYSIS_ENTITY_INPUT entity;
+    const char *evidence_ids[1];
+    COMTRACE_ANALYSIS_STATUS status;
+
+    references[0].source_id = left_source_id;
+    references[1].source_id = right_source_id;
+    details.observed_value = NULL;
+    details.decoder_name = "ComTrace.TraceCompare";
+    details.decoder_version = "1";
+    details.notes = notes;
+    evidence.evidence_id = evidence_id;
+    evidence.kind = "comparison_result";
+    evidence.source_references = references;
+    evidence.source_reference_count = 2U;
+    status = comtrace_analysis_document_add_evidence_full(
+        document, &evidence, NULL, &details);
+    if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    evidence_ids[0] = evidence_id;
+    entity.entity_id = entity_id;
+    entity.type = entity_type;
+    entity.evidence_ids = evidence_ids;
+    entity.evidence_count = 1U;
+    return comtrace_analysis_document_add_entity_full(
+        document, &entity, identity, identity_count, attributes, attribute_count);
+}
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_trace_comparison(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_TRACE_COMPARISON *comparison,
+    const char *left_source_id,
+    const char *right_source_id)
+{
+    char entity_id[96], evidence_id[112];
+    char values[12][32];
+    COMTRACE_ANALYSIS_PROPERTY_INPUT identity[2], attributes[12];
+    size_t base_index, index;
+    int count;
+    COMTRACE_ANALYSIS_STATUS status;
+
+    if (document == NULL || comparison == NULL ||
+        left_source_id == NULL || left_source_id[0] == '\0' ||
+        right_source_id == NULL || right_source_id[0] == '\0' ||
+        (comparison->event_type_diff_count != 0U && comparison->event_type_diffs == NULL) ||
+        (comparison->object_diff_count != 0U && comparison->object_diffs == NULL) ||
+        (comparison->lifetime_object_diff_count != 0U && comparison->lifetime_object_diffs == NULL))
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+    base_index = document->entity_count;
+    count = snprintf(entity_id, sizeof(entity_id), "trace-comparison-%zu", base_index);
+    if (count < 0 || (size_t)count >= sizeof(entity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    count = snprintf(evidence_id, sizeof(evidence_id), "trace-comparison-evidence-%zu", base_index);
+    if (count < 0 || (size_t)count >= sizeof(evidence_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+    identity[0].key = "left_source_id";
+    identity[0].value = left_source_id;
+    identity[1].key = "right_source_id";
+    identity[1].value = right_source_id;
+    {
+        const unsigned long long totals[12] = {
+            comparison->added_event_types, comparison->removed_event_types,
+            comparison->changed_event_types, comparison->added_objects,
+            comparison->removed_objects, comparison->changed_objects,
+            comparison->added_lifetime_objects, comparison->removed_lifetime_objects,
+            comparison->changed_lifetime_objects,
+            comparison->left.total_events, comparison->right.total_events,
+            comparison->left.process_lifecycle_failures + comparison->right.process_lifecycle_failures
+        };
+        static const char *const keys[12] = {
+            "added_event_types", "removed_event_types", "changed_event_types",
+            "added_objects", "removed_objects", "changed_objects",
+            "added_lifetime_objects", "removed_lifetime_objects", "changed_lifetime_objects",
+            "left_total_events", "right_total_events", "process_lifecycle_failures"
+        };
+        for (index = 0U; index < 12U; ++index) {
+            if (!format_unsigned(values[index], sizeof(values[index]), totals[index]))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[index].key = keys[index];
+            attributes[index].value = values[index];
+        }
+    }
+    status = add_comparison_record(document, entity_id, evidence_id, "trace_comparison",
+        identity, 2U, attributes, 12U, left_source_id, right_source_id,
+        "Summary of differences between two ETL or CTRA trace inputs");
+    if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+
+    for (index = 0U; index < comparison->event_type_diff_count; ++index) {
+        const COMTRACE_EVENT_TYPE_DIFF *item = &comparison->event_type_diffs[index];
+        char id[112], evidence[128], provider[48], fields[7][32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT item_identity[7], item_attributes[2];
+        int a_id, a_ev;
+        a_id = snprintf(id, sizeof(id), "trace-event-diff-%zu-%zu", base_index, index);
+        a_ev = snprintf(evidence, sizeof(evidence), "trace-event-diff-evidence-%zu-%zu", base_index, index);
+        if (a_id < 0 || (size_t)a_id >= sizeof(id) || a_ev < 0 || (size_t)a_ev >= sizeof(evidence) ||
+            !format_guid(provider, sizeof(provider), &item->provider_id) ||
+            !format_unsigned(fields[0], sizeof(fields[0]), item->descriptor.Id) ||
+            !format_unsigned(fields[1], sizeof(fields[1]), item->descriptor.Version) ||
+            !format_unsigned(fields[2], sizeof(fields[2]), item->descriptor.Channel) ||
+            !format_unsigned(fields[3], sizeof(fields[3]), item->descriptor.Level) ||
+            !format_unsigned(fields[4], sizeof(fields[4]), item->descriptor.Opcode) ||
+            !format_unsigned(fields[5], sizeof(fields[5]), item->descriptor.Task) ||
+            !format_unsigned(fields[6], sizeof(fields[6]), item->descriptor.Keyword))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        item_identity[0].key = "provider_id"; item_identity[0].value = provider;
+        item_identity[1].key = "event_id"; item_identity[1].value = fields[0];
+        item_identity[2].key = "version"; item_identity[2].value = fields[1];
+        item_identity[3].key = "channel"; item_identity[3].value = fields[2];
+        item_identity[4].key = "level"; item_identity[4].value = fields[3];
+        item_identity[5].key = "opcode"; item_identity[5].value = fields[4];
+        item_identity[6].key = "task"; item_identity[6].value = fields[5];
+        if (!format_unsigned(fields[6], sizeof(fields[6]), item->descriptor.Keyword))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        {
+            char left_count[32], right_count[32];
+            if (!format_unsigned(left_count, sizeof(left_count), item->left_count) ||
+                !format_unsigned(right_count, sizeof(right_count), item->right_count))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            item_attributes[0].key = "left_count"; item_attributes[0].value = left_count;
+            item_attributes[1].key = "right_count"; item_attributes[1].value = right_count;
+            status = add_comparison_record(document, id, evidence, "trace_event_type_diff",
+                item_identity, 7U, item_attributes, 2U, left_source_id, right_source_id,
+                "Event descriptor frequency difference between trace inputs");
+        }
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+
+    for (index = 0U; index < comparison->object_diff_count; ++index) {
+        const COMTRACE_OBJECT_DIFF *item = &comparison->object_diffs[index];
+        char id[112], evidence[128], pid[32], generation[32], object[32], changed[32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT item_identity[3], item_attributes[3];
+        size_t identity_count = 0U;
+        int a_id, a_ev;
+        a_id = snprintf(id, sizeof(id), "trace-object-diff-%zu-%zu", base_index, index);
+        a_ev = snprintf(evidence, sizeof(evidence), "trace-object-diff-evidence-%zu-%zu", base_index, index);
+        if (a_id < 0 || (size_t)a_id >= sizeof(id) || a_ev < 0 || (size_t)a_ev >= sizeof(evidence) ||
+            !format_unsigned(pid, sizeof(pid), item->process_id) ||
+            !format_unsigned(object, sizeof(object), item->object_id) ||
+            !format_unsigned(changed, sizeof(changed), item->changed_fields))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        item_identity[identity_count].key = "process_id";
+        item_identity[identity_count++].value = pid;
+        if (item->has_process_generation) {
+            if (!format_unsigned(generation, sizeof(generation), item->process_generation))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            item_identity[identity_count].key = "process_generation";
+            item_identity[identity_count++].value = generation;
+        }
+        item_identity[identity_count].key = "object_id";
+        item_identity[identity_count++].value = object;
+        item_attributes[0].key = "present_in_left"; item_attributes[0].value = item->present_in_left ? "true" : "false";
+        item_attributes[1].key = "present_in_right"; item_attributes[1].value = item->present_in_right ? "true" : "false";
+        item_attributes[2].key = "changed_fields"; item_attributes[2].value = changed;
+        status = add_comparison_record(document, id, evidence, "trace_object_diff",
+            item_identity, identity_count, item_attributes, 3U, left_source_id, right_source_id,
+            "COM object identity comparison result");
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+
+    for (index = 0U; index < comparison->lifetime_object_diff_count; ++index) {
+        const COMTRACE_LIFETIME_OBJECT_DIFF *item = &comparison->lifetime_object_diffs[index];
+        char id[112], evidence[128], pid[32], generation[32], object[32], changed[32], instrumentation[48];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT item_identity[4], item_attributes[3];
+        size_t identity_count = 0U;
+        int a_id, a_ev;
+        a_id = snprintf(id, sizeof(id), "trace-lifetime-diff-%zu-%zu", base_index, index);
+        a_ev = snprintf(evidence, sizeof(evidence), "trace-lifetime-diff-evidence-%zu-%zu", base_index, index);
+        if (a_id < 0 || (size_t)a_id >= sizeof(id) || a_ev < 0 || (size_t)a_ev >= sizeof(evidence) ||
+            !format_unsigned(pid, sizeof(pid), item->process_id) ||
+            !format_unsigned(object, sizeof(object), item->object_instance_id) ||
+            !format_unsigned(changed, sizeof(changed), item->changed_fields))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        item_identity[identity_count].key = "process_id";
+        item_identity[identity_count++].value = pid;
+        if (item->has_process_generation) {
+            if (!format_unsigned(generation, sizeof(generation), item->process_generation))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            item_identity[identity_count].key = "process_generation";
+            item_identity[identity_count++].value = generation;
+        }
+        item_identity[identity_count].key = "object_instance_id";
+        item_identity[identity_count++].value = object;
+        if (item->has_instrumentation_id) {
+            if (!format_guid(instrumentation, sizeof(instrumentation), &item->instrumentation_id))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            item_identity[identity_count].key = "instrumentation_id";
+            item_identity[identity_count++].value = instrumentation;
+        }
+        item_attributes[0].key = "present_in_left"; item_attributes[0].value = item->present_in_left ? "true" : "false";
+        item_attributes[1].key = "present_in_right"; item_attributes[1].value = item->present_in_right ? "true" : "false";
+        item_attributes[2].key = "changed_fields"; item_attributes[2].value = changed;
+        status = add_comparison_record(document, id, evidence, "trace_lifetime_object_diff",
+            item_identity, identity_count, item_attributes, 3U, left_source_id, right_source_id,
+            "COM lifetime instrumentation object comparison result");
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+    return COMTRACE_ANALYSIS_SUCCESS;
+}

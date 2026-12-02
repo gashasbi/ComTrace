@@ -7,6 +7,7 @@
 #include "com_timeline.h"
 #include "com_registry_catalog.h"
 #include "pe_inspect.h"
+#include "trace_compare.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,6 +29,13 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_registry_catalog(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_COM_REGISTRY_CATALOG *catalog,
     const char *source_id
+);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_trace_comparison(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_TRACE_COMPARISON *comparison,
+    const char *left_source_id,
+    const char *right_source_id
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(

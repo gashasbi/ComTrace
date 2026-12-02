@@ -91,7 +91,7 @@ static int valid_entity_type(const char *value)
     static const char *const allowed[] = {
         "process", "thread", "activity", "call", "com_object", "clsid", "iid",
         "ipid", "rpc_call", "rpc_interface", "dde_conversation", "dde_transaction",
-        "dde_callback", "ole_operation", "binary_module", "binary_import", "binary_section", "registry_activation"
+        "dde_callback", "ole_operation", "binary_module", "binary_import", "binary_section", "trace_comparison", "trace_event_type_diff", "trace_object_diff", "trace_lifetime_object_diff", "registry_activation"
     };
     return is_one_of(value, allowed, sizeof(allowed) / sizeof(allowed[0]));
 }

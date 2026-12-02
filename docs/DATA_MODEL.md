@@ -152,3 +152,8 @@ A conforming document must also satisfy these cross-record rules, which JSON Sch
 6. Consider SQLite as an indexed persistence layer only after the schema and JSON exchange contract stabilize.
 
 No existing subsystem should be migrated by deleting its evidence or by changing CTRA v1/v2.
+
+
+## Trace comparison export
+
+Trace comparison summaries can be exported through the shared analysis model. The adapter records the two input sources, aggregate event/object/lifetime differences, and individual event descriptor, COM object, and COM lifetime object differences. Each comparison record carries evidence references to both inputs. A difference is a comparison result, not proof that a specific event caused an object change.

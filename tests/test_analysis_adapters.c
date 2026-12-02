@@ -337,6 +337,76 @@ static int test_relationship_graph_adapter(void)
     return 1;
 }
 
+
+static int test_trace_comparison_adapter(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT left = { "left-trace", "ctra", "left.ctra" };
+    COMTRACE_ANALYSIS_SOURCE_INPUT right = { "right-trace", "ctra", "right.ctra" };
+    COMTRACE_TRACE_COMPARISON comparison;
+    COMTRACE_EVENT_TYPE_DIFF event_diff;
+    COMTRACE_OBJECT_DIFF object_diff;
+    COMTRACE_LIFETIME_OBJECT_DIFF lifetime_diff;
+    COMTRACE_ANALYSIS_STATUS status;
+    char *json = NULL;
+    size_t json_length = 0U;
+
+    memset(&comparison, 0, sizeof(comparison));
+    memset(&event_diff, 0, sizeof(event_diff));
+    memset(&object_diff, 0, sizeof(object_diff));
+    memset(&lifetime_diff, 0, sizeof(lifetime_diff));
+    event_diff.provider_id.Data1 = 0x12345678UL;
+    event_diff.descriptor.Id = 7U;
+    event_diff.left_count = 10ULL;
+    event_diff.right_count = 12ULL;
+    comparison.event_type_diffs = &event_diff;
+    comparison.event_type_diff_count = 1U;
+    object_diff.process_id = 100U;
+    object_diff.has_process_generation = TRUE;
+    object_diff.process_generation = 2ULL;
+    object_diff.object_id = 300ULL;
+    object_diff.present_in_left = TRUE;
+    object_diff.present_in_right = FALSE;
+    object_diff.changed_fields = 1U;
+    comparison.object_diffs = &object_diff;
+    comparison.object_diff_count = 1U;
+    lifetime_diff.process_id = 100U;
+    lifetime_diff.object_instance_id = 500ULL;
+    lifetime_diff.has_instrumentation_id = TRUE;
+    lifetime_diff.instrumentation_id.Data1 = 0xABCDEF01UL;
+    lifetime_diff.present_in_left = FALSE;
+    lifetime_diff.present_in_right = TRUE;
+    lifetime_diff.changed_fields = 2U;
+    comparison.lifetime_object_diffs = &lifetime_diff;
+    comparison.lifetime_object_diff_count = 1U;
+    comparison.added_event_types = 1ULL;
+    comparison.added_objects = 1ULL;
+    comparison.added_lifetime_objects = 1ULL;
+    comparison.left.total_events = 100ULL;
+    comparison.right.total_events = 120ULL;
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_set_metadata(&document, "trace-compare-adapter-test", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_add_source(&document, &left);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_add_source(&document, &right);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_trace_comparison(&document, &comparison, "left-trace", "right-trace");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
+        strstr(json, "trace_event_type_diff") == NULL ||
+        strstr(json, "trace_object_diff") == NULL ||
+        strstr(json, "trace_lifetime_object_diff") == NULL ||
+        strstr(json, "left-trace") == NULL || strstr(json, "right-trace") == NULL) {
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+}
+
 int main(void)
 {
     COMTRACE_ANALYSIS_DOCUMENT document;
@@ -400,6 +470,10 @@ int main(void)
     }
     if (!test_com_timeline_adapter()) {
         fputs("COM timeline adapter test failed\\n", stderr);
+        return 1;
+    }
+    if (!test_trace_comparison_adapter()) {
+        fputs("Trace comparison adapter test failed\\n", stderr);
         return 1;
     }
     if (!test_relationship_graph_adapter()) {
