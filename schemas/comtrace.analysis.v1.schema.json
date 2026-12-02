@@ -75,8 +75,8 @@
       "properties": {
         "value": {
           "type": "integer",
-          "minimum": -9223372036854776000,
-          "maximum": 9223372036854776000
+          "minimum": -9223372036854775808,
+          "maximum": 9223372036854775807
         },
         "clock_domain": {
           "enum": [
@@ -89,7 +89,7 @@
         "frequency": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 9223372036854776000
+          "maximum": 9223372036854775807
         }
       }
     },
@@ -164,17 +164,17 @@
         "record_index": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 18446744073709552000
+          "maximum": 18446744073709551615
         },
         "byte_offset": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 18446744073709552000
+          "maximum": 18446744073709551615
         },
         "byte_length": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 18446744073709552000
+          "maximum": 18446744073709551615
         },
         "provider_id": {
           "$ref": "#/$defs/guid"
