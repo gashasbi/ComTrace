@@ -60,25 +60,6 @@ static int test_pe64(void)
     section.Characteristics = IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE;
     memcpy(bytes + section_offset, &section, sizeof(section));
 
-    {
-        IMAGE_EXPORT_DIRECTORY export_directory;
-        uint32_t functions[2] = { 0x11B0U, 0x1190U };
-        uint32_t names[1] = { 0x1178U };
-        uint16_t ordinals[1] = { 0U };
-        memset(&export_directory, 0, sizeof(export_directory));
-        export_directory.Base = 1U;
-        export_directory.NumberOfFunctions = 2U;
-        export_directory.NumberOfNames = 1U;
-        export_directory.AddressOfFunctions = 0x1160U;
-        export_directory.AddressOfNames = 0x1168U;
-        export_directory.AddressOfNameOrdinals = 0x116CU;
-        memcpy(bytes + 0x320U, &export_directory, sizeof(export_directory));
-        memcpy(bytes + 0x360U, functions, sizeof(functions));
-        memcpy(bytes + 0x368U, names, sizeof(names));
-        memcpy(bytes + 0x36CU, ordinals, sizeof(ordinals));
-        memcpy(bytes + 0x378U, "CoCreateInstance", sizeof("CoCreateInstance"));
-        memcpy(bytes + 0x390U, "OLE32.CoCreateInstance", sizeof("OLE32.CoCreateInstance"));
-    }
 
     status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
     if (status != COMTRACE_PE_SUCCESS || !image.is_64_bit ||
@@ -191,6 +172,27 @@ int main(void)
         memcpy(bytes + 0x300U, &hint, sizeof(hint));
         memcpy(bytes + 0x302U, "MessageBoxW", sizeof("MessageBoxW"));
     }
+
+    {
+        IMAGE_EXPORT_DIRECTORY export_directory;
+        uint32_t functions[2] = { 0x11B0U, 0x1190U };
+        uint32_t names[1] = { 0x1178U };
+        uint16_t ordinals[1] = { 0U };
+        memset(&export_directory, 0, sizeof(export_directory));
+        export_directory.Base = 1U;
+        export_directory.NumberOfFunctions = 2U;
+        export_directory.NumberOfNames = 1U;
+        export_directory.AddressOfFunctions = 0x1160U;
+        export_directory.AddressOfNames = 0x1168U;
+        export_directory.AddressOfNameOrdinals = 0x116CU;
+        memcpy(bytes + 0x320U, &export_directory, sizeof(export_directory));
+        memcpy(bytes + 0x360U, functions, sizeof(functions));
+        memcpy(bytes + 0x368U, names, sizeof(names));
+        memcpy(bytes + 0x36CU, ordinals, sizeof(ordinals));
+        memcpy(bytes + 0x378U, "CoCreateInstance", sizeof("CoCreateInstance"));
+        memcpy(bytes + 0x390U, "OLE32.CoCreateInstance", sizeof("OLE32.CoCreateInstance"));
+    }
+
 
     status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
     if (status != COMTRACE_PE_SUCCESS || image.machine != IMAGE_FILE_MACHINE_I386 ||
