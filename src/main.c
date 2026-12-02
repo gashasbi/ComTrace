@@ -991,11 +991,23 @@ cleanup:
 }
 
 
-static int write_registry_analysis_json(const COMTRACE_COM_REGISTRY_CATALOG *catalog)
+static int write_registry_analysis_json(
+    const COMTRACE_COM_REGISTRY_CATALOG *catalog,
+    ULONG views,
+    COMTRACE_COM_REGISTRY_STATUS scan_status
+)
 {
     COMTRACE_ANALYSIS_DOCUMENT document;
     COMTRACE_ANALYSIS_SOURCE_INPUT source;
+    COMTRACE_ANALYSIS_SOURCE_DETAILS source_details;
+    COMTRACE_ANALYSIS_PROPERTY_INPUT source_metadata[6];
     COMTRACE_ANALYSIS_STATUS analysis_status;
+    char registry_view[8];
+    char registry_errors[32];
+    char truncated_values[32];
+    char roots_scanned[32];
+    char roots_missing[32];
+    const char *scan_status_text;
     FILETIME file_time;
     ULARGE_INTEGER timestamp;
     char *json = NULL;
@@ -1011,8 +1023,39 @@ static int write_registry_analysis_json(const COMTRACE_COM_REGISTRY_CATALOG *cat
     source.source_id = "registry-source";
     source.kind = "registry";
     source.locator = "Windows COM registry";
+    if (views == COMTRACE_COM_REGISTRY_VIEW_32) strcpy_s(registry_view, sizeof(registry_view), "32");
+    else if (views == COMTRACE_COM_REGISTRY_VIEW_64) strcpy_s(registry_view, sizeof(registry_view), "64");
+    else strcpy_s(registry_view, sizeof(registry_view), "both");
+    if (snprintf(registry_errors, sizeof(registry_errors), "%lu", (unsigned long)catalog->registry_errors) < 0 ||
+        snprintf(truncated_values, sizeof(truncated_values), "%lu", (unsigned long)catalog->truncated_values) < 0 ||
+        snprintf(roots_scanned, sizeof(roots_scanned), "%lu", (unsigned long)catalog->roots_scanned) < 0 ||
+        snprintf(roots_missing, sizeof(roots_missing), "%lu", (unsigned long)catalog->roots_missing) < 0) {
+        comtrace_analysis_document_destroy(&document);
+        return EXIT_FAILURE;
+    }
+    scan_status_text = scan_status == COMTRACE_COM_REGISTRY_PARTIAL ? "partial" : "complete";
+    source_metadata[0].key = "registry_view";
+    source_metadata[0].value = registry_view;
+    source_metadata[1].key = "registry_errors";
+    source_metadata[1].value = registry_errors;
+    source_metadata[2].key = "truncated_values";
+    source_metadata[2].value = truncated_values;
+    source_metadata[3].key = "roots_scanned";
+    source_metadata[3].value = roots_scanned;
+    source_metadata[4].key = "roots_missing";
+    source_metadata[4].value = roots_missing;
+    source_metadata[5].key = "scan_status";
+    source_metadata[5].value = scan_status_text;
+    source_details.content_hash_algorithm = NULL;
+    source_details.content_hash_value = NULL;
+    source_details.architecture = NULL;
+    source_details.metadata = source_metadata;
+    source_details.metadata_count = ARRAY_COUNT(source_metadata);
     if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
         analysis_status = comtrace_analysis_document_add_source(&document, &source);
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+        analysis_status = comtrace_analysis_document_set_source_details(
+            &document, source.source_id, &source_details);
     if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
         analysis_status = comtrace_analysis_add_registry_catalog(
             &document, catalog, source.source_id);
@@ -1085,7 +1128,7 @@ static int run_com_registry(int argc, wchar_t **argv)
     }
 
     if (analysis_json_output) {
-        int export_result = write_registry_analysis_json(&catalog);
+        int export_result = write_registry_analysis_json(&catalog, views, status);
         if (status == COMTRACE_COM_REGISTRY_PARTIAL) {
             fwprintf(stderr, L"Warning: COM registry inventory is partial; inspect registry_errors and truncated_values.\n");
         }
