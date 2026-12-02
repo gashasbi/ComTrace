@@ -1885,21 +1885,6 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
     return COMTRACE_ANALYSIS_SUCCESS;
 }
 
-static int format_guid(char *buffer, size_t capacity, const GUID *value)
-{
-    int count;
-    if (buffer == NULL || value == NULL) return 0;
-    count = snprintf(buffer, capacity,
-        "{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
-        (unsigned long)value->Data1, (unsigned int)value->Data2,
-        (unsigned int)value->Data3, (unsigned int)value->Data4[0],
-        (unsigned int)value->Data4[1], (unsigned int)value->Data4[2],
-        (unsigned int)value->Data4[3], (unsigned int)value->Data4[4],
-        (unsigned int)value->Data4[5], (unsigned int)value->Data4[6],
-        (unsigned int)value->Data4[7]);
-    return count >= 0 && (size_t)count < capacity;
-}
-
 static COMTRACE_ANALYSIS_STATUS add_comparison_record(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const char *entity_id,
@@ -2004,7 +1989,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_trace_comparison(
     for (index = 0U; index < comparison->event_type_diff_count; ++index) {
         const COMTRACE_EVENT_TYPE_DIFF *item = &comparison->event_type_diffs[index];
         char id[112], evidence[128], provider[48], fields[7][32];
-        COMTRACE_ANALYSIS_PROPERTY_INPUT item_identity[7], item_attributes[2];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT item_identity[8], item_attributes[2];
         int a_id, a_ev;
         a_id = snprintf(id, sizeof(id), "trace-event-diff-%zu-%zu", base_index, index);
         a_ev = snprintf(evidence, sizeof(evidence), "trace-event-diff-evidence-%zu-%zu", base_index, index);
@@ -2025,8 +2010,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_trace_comparison(
         item_identity[4].key = "level"; item_identity[4].value = fields[3];
         item_identity[5].key = "opcode"; item_identity[5].value = fields[4];
         item_identity[6].key = "task"; item_identity[6].value = fields[5];
-        if (!format_unsigned(fields[6], sizeof(fields[6]), item->descriptor.Keyword))
-            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        item_identity[7].key = "keyword"; item_identity[7].value = fields[6];
         {
             char left_count[32], right_count[32];
             if (!format_unsigned(left_count, sizeof(left_count), item->left_count) ||
@@ -2035,7 +2019,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_trace_comparison(
             item_attributes[0].key = "left_count"; item_attributes[0].value = left_count;
             item_attributes[1].key = "right_count"; item_attributes[1].value = right_count;
             status = add_comparison_record(document, id, evidence, "trace_event_type_diff",
-                item_identity, 7U, item_attributes, 2U, left_source_id, right_source_id,
+                item_identity, 8U, item_attributes, 2U, left_source_id, right_source_id,
                 "Event descriptor frequency difference between trace inputs");
         }
         if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
