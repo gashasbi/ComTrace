@@ -37,6 +37,8 @@ This document defines the current cross-module conventions for the native C API.
 | `COMTRACE_PROCESS_LIFECYCLE_CATALOG` | Owns its lifetime array. Input process events are borrowed for the add call. |
 | `COMTRACE_COM_LIFETIME_ANALYSIS` | Owns its records and each record's interface, native-identity, and activity arrays. Getter pointers and nested arrays are borrowed until mutation or destruction. |
 | `COMTRACE_RELATIONSHIP_GRAPH` | Owns nodes, edges, and index arrays. Node/edge getter pointers are borrowed and may be invalidated by graph mutation or destruction. |
+| `COMTRACE_RPC_ENDPOINT_CATALOG` | Owns its endpoint record array. Input endpoint events and getter pointers are borrowed; getter pointers remain valid only until catalog mutation or destruction. |
+| `COMTRACE_ANALYSIS_DOCUMENT` | Owns all copied strings, properties, references, entities, evidence, and relationships. Destroy it with `comtrace_analysis_document_destroy`. JSON buffers returned by serialization are caller-owned and released with `comtrace_analysis_json_free`. |
 
 Unless a function explicitly documents otherwise, input pointers are borrowed and are not retained after the call.
 

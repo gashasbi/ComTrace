@@ -140,16 +140,27 @@ A conforming document must also satisfy these cross-record rules, which JSON Sch
 | `COMTRACE_LIFETIME_RECORD` | COM object entity, CLSID/IID/IPID/activity entities, native-object mapping, and lifecycle evidence | Preserve instrumentation namespace, object instance ID, process generation, interface/native identity arrays, timestamps, and counters. The lifetime-analysis adapter exports these records and relationships. |
 | `COMTRACE_RELATIONSHIP_GRAPH` | Entity and relationship records | Preserve node identity keys, edge types, and evidence-backed links; do not infer causality from graph adjacency. |
 | `COMTRACE_TRACE_COMPARISON` | Comparison result referencing two source documents | Keep comparison summaries separate from source observations. |
+| `EVENT_RECORD` | Raw-observation evidence with provider, event descriptor, record ordinal, QPC timestamp, and a bounded payload preview | The raw ETW adapter stores at most 64 payload bytes as hexadecimal and marks truncation; use CTRA when the complete event payload must be retained. |
+| `COMTRACE_RPC_ENDPOINT_CATALOG` | `rpc_interface` entities with endpoint and registration metadata | Preserve process, interface UUID, protocol, endpoint, location, active state, observation count, and both registration timestamps. |
 | CTRA reader output | Source artifact plus event evidence | Preserve CTRA version and record index; do not rewrite existing archives to embed analysis. |
+
+## Adapter implementation status
+
+The shared model now has tested adapters for raw ETW event evidence, process lifecycle, COM lifetime instrumentation, COM/RPC/OLE/DDE timelines, RPC endpoint registrations, relationship graphs, COM registry inventory, PE images, and trace comparisons. Adapter tests verify model validation and serialization; the raw-event adapter also verifies JSON round-trip behavior.
+
+The raw-event adapter intentionally stores a bounded 64-byte hexadecimal payload preview rather than duplicating arbitrary ETW payloads. The original ETL or CTRA remains the authoritative complete evidence source. RPC endpoint timestamps retain the ETW QPC domain and optional trace frequency.
+
+These adapters are reusable C APIs. They do not yet mean every CLI workflow automatically emits one combined analysis document. ETL inspection currently presents its existing text report; unified ETL-to-analysis JSON export and its end-to-end CLI validation remain follow-up integration work.
 
 ## Incremental migration plan
 
-1. Implement schema validation and a small model library with ownership-safe entity, relationship, and evidence insertion.
-2. Process lifecycle records are now exportable as process entities with generation-aware identity, parent-process metadata, and source-backed evidence. COM identity and timeline/graph adapters remain to be implemented and tested.
-3. Add timeline adapters while preserving unmatched and ambiguous outcomes.
-4. Relationship graph nodes and edges can now be exported as central-model entities and evidence-backed inferred relationships. The graph API remains available as the analysis view.
-5. Extend the COM registry inventory and adapt its records into the shared analysis model only when stable source references and provenance are available.
-6. Consider SQLite as an indexed persistence layer only after the schema and JSON exchange contract stabilize.
+1. Keep the versioned JSON schema and native parser/serializer aligned, with strict input validation and round-trip preservation of extension data.
+2. Keep domain-specific structures authoritative and add adapters with focused tests before changing existing analyzers.
+3. Integrate the tested adapters into a unified ETL analysis export without discarding the original ETL/CTRA evidence or changing CTRA v1/v2.
+4. Add end-to-end CLI validation for combined process, COM, RPC, OLE, DDE, endpoint, lifetime, and graph results, including unresolved and ambiguous correlations.
+5. Consider SQLite as an indexed persistence layer only after the schema and JSON exchange contract stabilize.
+
+`COMTRACE_TRACE_COMPARISON` remains a comparison result referencing two source artifacts; it is not a replacement for either source's observations.
 
 No existing subsystem should be migrated by deleting its evidence or by changing CTRA v1/v2.
 

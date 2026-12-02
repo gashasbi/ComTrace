@@ -451,7 +451,8 @@ static int test_rpc_endpoint_catalog_adapter(void)
     if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
         strstr(json, "ncacn_ip_tcp") == NULL || strstr(json, "\"location\":\"network\"") == NULL ||
         strstr(json, "\"interface_uuid\":\"87654321-0000-0000-0000-000000000000\"") == NULL ||
-        strstr(json, "register_timestamp=1234567") == NULL) {
+        strstr(json, "register_timestamp=1234567") == NULL ||
+        strstr(json, "unregister_timestamp=1239999") == NULL) {
         comtrace_analysis_json_free(json);
         comtrace_analysis_document_destroy(&document);
         return 0;
