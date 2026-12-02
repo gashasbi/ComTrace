@@ -85,7 +85,8 @@ static void print_usage(const wchar_t *program_name)
     wprintf(L"Compare two traces\n");
     wprintf(L"  Show changes between two ETL or CTRA traces. Add --json for structured output.\n");
     wprintf(L"  & \"%ls\" --compare before.etl after.etl\n", program_name);
-    wprintf(L"  & \"%ls\" --compare before.ctra after.ctra --json\n\n", program_name);
+    wprintf(L"  & \"%ls\" --compare before.ctra after.ctra --json\n", program_name);
+    wprintf(L"  & \"%ls\" --compare before.etl after.etl --analysis-json\n\n", program_name);
 
     wprintf(L"Inspect a PE image\n");
     wprintf(L"  Read PE headers, sections, imports, delay imports, and exports.\n");
@@ -749,10 +750,21 @@ static const wchar_t *trace_compare_status_name(
     }
 }
 
+static char *wide_to_utf8(const wchar_t *value);
+
+static const char *trace_source_kind(const wchar_t *path)
+{
+    const wchar_t *extension = wcsrchr(path, L'.');
+    if (extension != NULL && _wcsicmp(extension, L".etl") == 0) return "etl";
+    if (extension != NULL && _wcsicmp(extension, L".ctra") == 0) return "ctra";
+    return "other";
+}
+
 static int run_trace_comparison(
     const wchar_t *left_path,
     const wchar_t *right_path,
-    int json_output
+    int json_output,
+    int analysis_json
 )
 {
     COMTRACE_TRACE_COMPARISON comparison;
@@ -770,12 +782,70 @@ static int run_trace_comparison(
         return EXIT_FAILURE;
     }
 
+    if (analysis_json) {
+        COMTRACE_ANALYSIS_DOCUMENT document;
+        COMTRACE_ANALYSIS_SOURCE_INPUT left_source, right_source;
+        COMTRACE_ANALYSIS_STATUS analysis_status;
+        FILETIME file_time;
+        ULARGE_INTEGER timestamp;
+        char *left_utf8 = wide_to_utf8(left_path);
+        char *right_utf8 = wide_to_utf8(right_path);
+        char *json = NULL;
+        size_t json_length = 0U;
+
+        if (left_utf8 == NULL || right_utf8 == NULL) {
+            free(left_utf8);
+            free(right_utf8);
+            comtrace_trace_comparison_destroy(&comparison);
+            fwprintf(stderr, L"Could not convert trace paths to UTF-8.\\n");
+            return EXIT_FAILURE;
+        }
+        comtrace_analysis_document_init(&document);
+        GetSystemTimeAsFileTime(&file_time);
+        timestamp.LowPart = file_time.dwLowDateTime;
+        timestamp.HighPart = file_time.dwHighDateTime;
+        analysis_status = comtrace_analysis_document_set_metadata(
+            &document, "trace-comparison", (long long)timestamp.QuadPart, "file_time");
+        left_source.source_id = "left-trace";
+        left_source.kind = trace_source_kind(left_path);
+        left_source.locator = left_utf8;
+        right_source.source_id = "right-trace";
+        right_source.kind = trace_source_kind(right_path);
+        right_source.locator = right_utf8;
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_add_source(&document, &left_source);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_add_source(&document, &right_source);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_add_trace_comparison(
+                &document, &comparison, left_source.source_id, right_source.source_id);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_to_json(
+                &document, &json, &json_length);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS) {
+            if (fwrite(json, 1U, json_length, stdout) == json_length &&
+                fputc('\\n', stdout) != EOF) {
+                comtrace_analysis_json_free(json);
+                comtrace_analysis_document_destroy(&document);
+                free(left_utf8);
+                free(right_utf8);
+                comtrace_trace_comparison_destroy(&comparison);
+                return EXIT_SUCCESS;
+            }
+            fwprintf(stderr, L"Failed to write analysis JSON.\\n");
+        } else {
+            fwprintf(stderr, L"Could not create analysis document (status=%u).\\n",
+                (unsigned int)analysis_status);
+        }
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+        free(left_utf8);
+        free(right_utf8);
+        comtrace_trace_comparison_destroy(&comparison);
+        return EXIT_FAILURE;
+    }
     if (json_output) {
-        comtrace_trace_comparison_write_json(
-            &comparison,
-            left_path,
-            right_path
-        );
+        comtrace_trace_comparison_write_json(&comparison, left_path, right_path);
     } else {
         comtrace_trace_comparison_write_text(&comparison);
     }
@@ -999,13 +1069,14 @@ int wmain(int argc, wchar_t **argv)
 
     if ((argc == 4 || argc == 5) && wcscmp(argv[1], L"--compare") == 0) {
         int json_output = argc == 5 && wcscmp(argv[4], L"--json") == 0;
+        int analysis_json = argc == 5 && wcscmp(argv[4], L"--analysis-json") == 0;
 
-        if (argc == 5 && !json_output) {
+        if (argc == 5 && !json_output && !analysis_json) {
             print_usage(argv[0]);
             return EXIT_FAILURE;
         }
 
-        return run_trace_comparison(argv[2], argv[3], json_output);
+        return run_trace_comparison(argv[2], argv[3], json_output, analysis_json);
     }
 
     if ((argc == 3 || argc == 4) && wcscmp(argv[1], L"--inspect") == 0) {
