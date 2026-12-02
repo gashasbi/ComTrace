@@ -354,6 +354,60 @@ static int test_entity_identity_and_attributes(void)
     return 1;
 }
 
+
+static int test_source_and_relationship_metadata(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "source-metadata", "etl", "trace.etl" };
+    COMTRACE_ANALYSIS_PROPERTY_INPUT source_metadata[] = {
+        { "machine", "HOST-A" }, { "session", "42" }
+    };
+    COMTRACE_ANALYSIS_SOURCE_DETAILS source_details = {
+        NULL, NULL, "x64", source_metadata, 2U
+    };
+    COMTRACE_ANALYSIS_ENTITY_INPUT entity_a = { "process-a", "process", NULL, 0U };
+    COMTRACE_ANALYSIS_ENTITY_INPUT entity_b = { "process-b", "process", NULL, 0U };
+    const char *evidence_ids[] = { "evidence-a" };
+    COMTRACE_ANALYSIS_RELATIONSHIP_INPUT relationship = {
+        "relationship-a", "process-a", "process-b", "process_calls_process",
+        "observed", "high", evidence_ids, 1U,
+        source_metadata, 2U
+    };
+    COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT source_reference = { "source-metadata" };
+    COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence = {
+        "evidence-a", "raw_observation", &source_reference, 1U
+    };
+    char *json = NULL;
+    size_t length = 0U;
+    COMTRACE_ANALYSIS_STATUS status;
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status =
+        comtrace_analysis_document_set_source_details(&document, "source-metadata", &source_details);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status =
+        comtrace_analysis_document_add_entity(&document, &entity_a);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status =
+        comtrace_analysis_document_add_entity(&document, &entity_b);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status =
+        comtrace_analysis_document_add_evidence(&document, &evidence);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status =
+        comtrace_analysis_document_add_relationship(&document, &relationship);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status =
+        comtrace_analysis_document_set_metadata(&document, "document-metadata", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status =
+        comtrace_analysis_document_to_json(&document, &json, &length);
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL ||
+        strstr(json, "\"metadata\":{\"machine\":\"HOST-A\",\"session\":\"42\"}") == NULL ||
+        strstr(json, "\"attributes\":{\"machine\":\"HOST-A\",\"session\":\"42\"}") == NULL) {
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+}
+
 int main(void)
 {
     if (!test_valid_document()) { fputs("test_valid_document failed\\n", stderr); return 1; }
@@ -362,6 +416,7 @@ int main(void)
     if (!test_schema_enum_validation()) { fputs("test_schema_enum_validation failed\\n", stderr); return 1; }
     if (!test_timestamp_frequency()) { fputs("test_timestamp_frequency failed\\n", stderr); return 1; }
     if (!test_entity_identity_and_attributes()) { fputs("test_entity_identity_and_attributes failed\\n", stderr); return 1; }
+    if (!test_source_and_relationship_metadata()) { fputs("test_source_and_relationship_metadata failed\\n", stderr); return 1; }
     if (!test_evidence_details()) { fputs("test_evidence_details failed\\n", stderr); return 1; }
     if (!test_source_reference_details()) { fputs("test_source_reference_details failed\\n", stderr); return 1; }
     if (!test_source_details()) { fputs("test_source_details failed\\n", stderr); return 1; }

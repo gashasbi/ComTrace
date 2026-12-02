@@ -75,6 +75,8 @@ typedef struct {
     const char *confidence;
     const char *const *evidence_ids;
     size_t evidence_count;
+    const COMTRACE_ANALYSIS_PROPERTY_INPUT *attributes;
+    size_t attribute_count;
 } COMTRACE_ANALYSIS_RELATIONSHIP_INPUT;
 
 typedef struct {
@@ -84,12 +86,16 @@ typedef struct {
     char *content_hash_algorithm;
     char *content_hash_value;
     char *architecture;
+    COMTRACE_ANALYSIS_PROPERTY *metadata;
+    size_t metadata_count;
 } COMTRACE_ANALYSIS_SOURCE;
 
 typedef struct {
     const char *content_hash_algorithm;
     const char *content_hash_value;
     const char *architecture;
+    const COMTRACE_ANALYSIS_PROPERTY_INPUT *metadata;
+    size_t metadata_count;
 } COMTRACE_ANALYSIS_SOURCE_DETAILS;
 
 typedef struct {
@@ -139,6 +145,8 @@ typedef struct {
     char *confidence;
     char **evidence_ids;
     size_t evidence_count;
+    COMTRACE_ANALYSIS_PROPERTY *attributes;
+    size_t attribute_count;
 } COMTRACE_ANALYSIS_RELATIONSHIP;
 
 typedef struct {

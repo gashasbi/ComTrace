@@ -98,6 +98,9 @@ static int append_source(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_SOURCE *so
     if (source->architecture != NULL &&
         (!append_text(buffer, ",\"architecture\":") ||
          !append_string(buffer, source->architecture))) return 0;
+    if (source->metadata_count != 0U &&
+        (!append_text(buffer, ",\"metadata\":") ||
+         !append_properties(buffer, source->metadata, source->metadata_count))) return 0;
     return append_text(buffer, "}");
 }
 
@@ -214,6 +217,9 @@ static int append_relationship(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_RELA
         !append_string(buffer, item->confidence) ||
         !append_text(buffer, ",\"evidence_ids\":") ||
         !append_ids(buffer, item->evidence_ids, item->evidence_count)) return 0;
+    if (item->attribute_count != 0U &&
+        (!append_text(buffer, ",\"attributes\":") ||
+         !append_properties(buffer, item->attributes, item->attribute_count))) return 0;
     return append_text(buffer, "}");
 }
 

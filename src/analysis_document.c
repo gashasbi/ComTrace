@@ -240,6 +240,7 @@ void comtrace_analysis_document_destroy(COMTRACE_ANALYSIS_DOCUMENT *document)
         free(document->sources[index].content_hash_algorithm);
         free(document->sources[index].content_hash_value);
         free(document->sources[index].architecture);
+        free_properties(document->sources[index].metadata, document->sources[index].metadata_count);
     }
     free(document->sources);
 
@@ -281,6 +282,7 @@ void comtrace_analysis_document_destroy(COMTRACE_ANALYSIS_DOCUMENT *document)
         free(relationship->state);
         free(relationship->confidence);
         free_strings(relationship->evidence_ids, relationship->evidence_count);
+        free_properties(relationship->attributes, relationship->attribute_count);
     }
     free(document->relationships);
     memset(document, 0, sizeof(*document));
@@ -341,7 +343,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_source_details(
          (!has_text(details->content_hash_algorithm) || !has_text(details->content_hash_value))) ||
         (details->architecture != NULL &&
          !is_one_of(details->architecture, architectures,
-             sizeof(architectures) / sizeof(architectures[0])))) {
+             sizeof(architectures) / sizeof(architectures[0]))) ||
+        (details->metadata_count > 0U && details->metadata == NULL)) {
         return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
     }
     for (index = 0U; index < document->source_count; ++index) {
@@ -350,7 +353,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_source_details(
     if (index == document->source_count) return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
     if (document->sources[index].content_hash_algorithm != NULL ||
         document->sources[index].content_hash_value != NULL ||
-        document->sources[index].architecture != NULL) {
+        document->sources[index].architecture != NULL ||
+        document->sources[index].metadata_count != 0U) {
         return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
     }
     if (details->content_hash_algorithm != NULL) {
@@ -370,9 +374,22 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_source_details(
             return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
         }
     }
-    document->sources[index].content_hash_algorithm = algorithm;
-    document->sources[index].content_hash_value = hash_value;
-    document->sources[index].architecture = architecture;
+    {
+        COMTRACE_ANALYSIS_PROPERTY *metadata = NULL;
+        COMTRACE_ANALYSIS_STATUS property_status = copy_properties(
+            details->metadata, details->metadata_count, &metadata);
+        if (property_status != COMTRACE_ANALYSIS_SUCCESS) {
+            free(algorithm);
+            free(hash_value);
+            free(architecture);
+            return property_status;
+        }
+        document->sources[index].content_hash_algorithm = algorithm;
+        document->sources[index].content_hash_value = hash_value;
+        document->sources[index].architecture = architecture;
+        document->sources[index].metadata = metadata;
+        document->sources[index].metadata_count = details->metadata_count;
+    }
     return COMTRACE_ANALYSIS_SUCCESS;
 }
 
@@ -691,6 +708,12 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_relationship(
     }
 
     memset(&item, 0, sizeof(item));
+    {
+        COMTRACE_ANALYSIS_STATUS property_status = copy_properties(
+            relationship->attributes, relationship->attribute_count, &item.attributes);
+        if (property_status != COMTRACE_ANALYSIS_SUCCESS) return property_status;
+        item.attribute_count = relationship->attribute_count;
+    }
     item.relationship_id = copy_string(relationship->relationship_id);
     item.source_entity_id = copy_string(relationship->source_entity_id);
     item.target_entity_id = copy_string(relationship->target_entity_id);
@@ -706,6 +729,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_relationship(
         free(item.type);
         free(item.state);
         free(item.confidence);
+        free_properties(item.attributes, item.attribute_count);
         return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
     }
 
@@ -716,6 +740,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_relationship(
         free(item.type);
         free(item.state);
         free(item.confidence);
+        free_properties(item.attributes, item.attribute_count);
         return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
     }
 
@@ -727,6 +752,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_relationship(
         free(item.type);
         free(item.state);
         free(item.confidence);
+        free_properties(item.attributes, item.attribute_count);
         return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
     }
     for (index = 0U; index < relationship->evidence_count; ++index) {
@@ -738,6 +764,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_relationship(
             free(item.state);
             free(item.confidence);
             free_strings(item.evidence_ids, index);
+            free_properties(item.attributes, item.attribute_count);
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         }
         item.evidence_ids[index] = copy_string(relationship->evidence_ids[index]);
@@ -749,6 +776,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_relationship(
             free(item.state);
             free(item.confidence);
             free_strings(item.evidence_ids, index);
+            free_properties(item.attributes, item.attribute_count);
             return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
         }
     }
@@ -763,6 +791,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_relationship(
         free(item.state);
         free(item.confidence);
         free_strings(item.evidence_ids, item.evidence_count);
+        free_properties(item.attributes, item.attribute_count);
         return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
     }
 
