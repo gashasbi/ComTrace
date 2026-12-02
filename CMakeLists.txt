@@ -81,6 +81,7 @@ add_library(ComTraceAnalysis STATIC
     src/dde_timeline.c
     src/object_identity_compare.c
     src/trace_compare.c
+    src/pe_inspect.c
 )
 target_include_directories(ComTraceAnalysis PUBLIC src)
 target_link_libraries(ComTraceAnalysis PUBLIC ComTraceEtw ComTraceArchiveIO ComTraceDataModel)
@@ -396,6 +397,11 @@ if(BUILD_TESTING)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/dde_instrumentation_case.cmake"
     )
     set_tests_properties(comtrace_dde_instrumentation PROPERTIES RUN_SERIAL TRUE)
+
+    add_executable(ComTracePeTests tests/test_pe_inspect.c)
+    target_link_libraries(ComTracePeTests PRIVATE ComTraceAnalysis)
+    comtrace_apply_warnings(ComTracePeTests)
+    add_test(NAME comtrace_pe_inspect COMMAND ComTracePeTests)
 
     add_executable(ComTraceAnalysisDocumentTests tests/test_analysis_document.c)
     target_link_libraries(ComTraceAnalysisDocumentTests PRIVATE ComTraceDataModel)
