@@ -1591,6 +1591,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_endpoint_catalog(
         char entity_id[80], evidence_id[96], interface_uuid[40];
         char protocol[256], endpoint[512], location[16];
         char process_id[32], observation_count[32], timestamp[32];
+        char register_timestamp[32] = "unknown", unregister_timestamp[32] = "unknown";
         char active[8], has_registration[8], has_unregistration[8];
         char observed[900], raw_value[180];
         COMTRACE_ANALYSIS_PROPERTY_INPUT identity[1], attributes[8];
@@ -1644,6 +1645,9 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_endpoint_catalog(
         }
         if (has_timestamp && !format_unsigned(timestamp, sizeof(timestamp), observed_timestamp))
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        if ((record->has_registration && !format_unsigned(register_timestamp, sizeof(register_timestamp), record->register_timestamp)) ||
+            (record->has_unregistration && !format_unsigned(unregister_timestamp, sizeof(unregister_timestamp), record->unregister_timestamp)))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         if (snprintf(observed, sizeof(observed),
                 "process_id=%s;interface_uuid=%s;protocol=%s;endpoint=%s;location=%s;active=%s;observations=%s",
                 process_id, interface_uuid, protocol, endpoint, location, active, observation_count) < 0)
@@ -1651,8 +1655,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_endpoint_catalog(
         if (snprintf(raw_value, sizeof(raw_value),
                 "registered=%s;unregistered=%s;register_timestamp=%s;unregister_timestamp=%s",
                 has_registration, has_unregistration,
-                record->has_registration ? timestamp : "unknown",
-                record->has_unregistration && has_timestamp && !record->has_registration ? timestamp : "unknown") < 0)
+                register_timestamp, unregister_timestamp) < 0)
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
 
         memset(&reference, 0, sizeof(reference));
