@@ -460,6 +460,8 @@ static int test_validate_metadata_and_provenance(void)
     };
     COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT reference_details = { 0 };
     COMTRACE_ANALYSIS_STATUS status;
+    char *original_key;
+    char *original_clock_domain;
     comtrace_analysis_document_init(&document);
     status = comtrace_analysis_document_set_metadata(&document, "document-validate", 1LL, "system_time");
     if (status == COMTRACE_ANALYSIS_SUCCESS) status =
@@ -476,16 +478,18 @@ static int test_validate_metadata_and_provenance(void)
         comtrace_analysis_document_destroy(&document);
         return 0;
     }
+    original_key = document.sources[0].metadata[0].key;
+    original_clock_domain = document.evidence[0].source_references[0].timestamp_clock_domain;
     document.sources[0].metadata[0].key = "";
     if (comtrace_analysis_document_validate(&document) != COMTRACE_ANALYSIS_INVALID_ARGUMENT) {
-        document.sources[0].metadata[0].key = (char *)"machine";
+        document.sources[0].metadata[0].key = original_key;
         comtrace_analysis_document_destroy(&document);
         return 0;
     }
-    document.sources[0].metadata[0].key = (char *)"machine";
-    document.evidence[0].source_references[0].timestamp_clock_domain = (char *)"invalid";
+    document.sources[0].metadata[0].key = original_key;
+    document.evidence[0].source_references[0].timestamp_clock_domain = "invalid";
     status = comtrace_analysis_document_validate(&document);
-    document.evidence[0].source_references[0].timestamp_clock_domain = (char *)"etw_qpc";
+    document.evidence[0].source_references[0].timestamp_clock_domain = original_clock_domain;
     comtrace_analysis_document_destroy(&document);
     return status == COMTRACE_ANALYSIS_INVALID_ARGUMENT;
 }
