@@ -706,6 +706,8 @@ int comtrace_capture_com_perf(
 
     wprintf(L"ComTrace 0.2.0\n");
     wprintf(L"ETW capture started.\n");
+    wprintf(L"Clock: QPC (Wnode.ClientContext=1).\n");
+    wprintf(L"Provider enablement does not guarantee event emission; verify actual events in the ETL.\n");
     wprintf(L"Provider: Microsoft-Windows-COM-Perf\n");
     wprintf(L"Provider: Microsoft-Windows-OLE-Perf\n");
     if (rundown_provider_enabled) {
@@ -796,6 +798,19 @@ cleanup:
                 (unsigned long)properties->EventsLost,
                 (unsigned long)properties->LogBuffersLost
             );
+            wprintf(L"Real-time buffers lost: %lu.\n",
+                (unsigned long)properties->RealTimeBuffersLost);
+            wprintf(L"Capture configuration: clock=QPC; buffer_size=%lu KB; buffers_allocated=%lu; free_buffers=%lu; minimum_buffers=%lu; maximum_buffers=%lu.\n",
+                (unsigned long)properties->BufferSize,
+                (unsigned long)properties->NumberOfBuffers,
+                (unsigned long)properties->FreeBuffers,
+                (unsigned long)properties->MinimumBuffers,
+                (unsigned long)properties->MaximumBuffers);
+            if (properties->EventsLost != 0U || properties->LogBuffersLost != 0U ||
+                properties->RealTimeBuffersLost != 0U) {
+                fwprintf(stderr, L"Warning: ETW reported data loss; inspect the counters before relying on this trace.\n");
+            }
+
             wprintf(L"ETL file: %ls\n", absolute_path);
         }
     }

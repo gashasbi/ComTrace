@@ -92,6 +92,7 @@ comtrace_apply_warnings(ComTraceAnalysis)
 add_library(ComTraceInspection STATIC
     src/etl_inspect.c
     src/etl_property_print.c
+    src/etl_clock.c
 )
 target_include_directories(ComTraceInspection PUBLIC src)
 target_link_libraries(ComTraceInspection PUBLIC ComTraceAnalysis ComTraceEtw Ws2_32)
@@ -494,6 +495,14 @@ if(BUILD_TESTING)
     endif()
 
     add_test(NAME comtrace_etl_value COMMAND ComTraceEtlValueTests)
+
+    add_executable(ComTraceEtlClockTests
+        tests/test_etl_clock.c
+        src/etl_clock.c
+    )
+    target_include_directories(ComTraceEtlClockTests PRIVATE src)
+    comtrace_apply_warnings(ComTraceEtlClockTests)
+    add_test(NAME comtrace_etl_clock COMMAND ComTraceEtlClockTests)
 
     add_executable(ComTraceEtlPropertyFormatTests
         tests/test_etl_property_format.c

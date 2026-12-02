@@ -635,7 +635,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_add_evidence_full(
                 (details->has_timestamp &&
                  (details->timestamp_clock_domain == NULL ||
                   !is_one_of(details->timestamp_clock_domain,
-                      (const char *const[]) { "etw_qpc", "system_time", "file_time", "unknown" }, 4U) ||
+                      (const char *const[]) { "etw_qpc", "system_time", "etw_cpu_cycle", "file_time", "unknown" }, 5U) ||
                   (details->has_timestamp_frequency && details->timestamp_frequency <= 0))) ||
                 (!details->has_timestamp && details->has_timestamp_frequency)) {
                 size_t cleanup_index;
@@ -915,7 +915,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
         (!has_text(document->document_id) ||
          !has_text(document->created_at_clock_domain) ||
          !is_one_of(document->created_at_clock_domain,
-             (const char *const[]) { "etw_qpc", "system_time", "file_time", "unknown" }, 4U) ||
+             (const char *const[]) { "etw_qpc", "system_time", "etw_cpu_cycle", "file_time", "unknown" }, 5U) ||
          (document->has_created_at_frequency && document->created_at_frequency <= 0LL))) {
         return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
     }
@@ -1050,7 +1050,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
                 (reference->has_timestamp &&
                  (!has_text(reference->timestamp_clock_domain) ||
                   !is_one_of(reference->timestamp_clock_domain,
-                      (const char *const[]) { "etw_qpc", "system_time", "file_time", "unknown" }, 4U) ||
+                      (const char *const[]) { "etw_qpc", "system_time", "etw_cpu_cycle", "file_time", "unknown" }, 5U) ||
                   (reference->has_timestamp_frequency && reference->timestamp_frequency <= 0LL))) ||
                 (!reference->has_timestamp &&
                  (reference->has_timestamp_frequency || reference->timestamp_clock_domain != NULL ||
@@ -1135,6 +1135,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_set_metadata_ex(
         created_at_frequency < 0LL ||
         (strcmp(clock_domain, "etw_qpc") != 0 &&
          strcmp(clock_domain, "system_time") != 0 &&
+         strcmp(clock_domain, "etw_cpu_cycle") != 0 &&
          strcmp(clock_domain, "file_time") != 0 &&
          strcmp(clock_domain, "unknown") != 0)) {
         return COMTRACE_ANALYSIS_INVALID_ARGUMENT;

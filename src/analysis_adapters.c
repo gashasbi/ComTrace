@@ -26,7 +26,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_raw_event_record(
     const EVENT_RECORD *record,
     const char *source_id,
     unsigned long long record_index,
-    unsigned long long timestamp_frequency)
+    unsigned long long timestamp_frequency,
+    const char *timestamp_clock_domain)
 {
     static const char hex[] = "0123456789abcdef";
     char evidence_id[64];
@@ -86,7 +87,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_raw_event_record(
     reference_details.event_version = record->EventHeader.EventDescriptor.Version;
     reference_details.has_timestamp = 1;
     reference_details.timestamp_value = record->EventHeader.TimeStamp.QuadPart;
-    reference_details.timestamp_clock_domain = "etw_qpc";
+    reference_details.timestamp_clock_domain = timestamp_clock_domain != NULL && timestamp_clock_domain[0] != '\0' ? timestamp_clock_domain : "unknown";
     if (timestamp_frequency != 0ULL) {
         reference_details.has_timestamp_frequency = 1;
         reference_details.timestamp_frequency = (long long)timestamp_frequency;
@@ -697,7 +698,8 @@ static int wide_to_utf8(const wchar_t *input, char *output, size_t capacity)
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_com_timeline(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_TIMELINE *timeline,
-    const char *source_id)
+    const char *source_id,
+    const char *timestamp_clock_domain)
 {
     size_t index;
     if (document == NULL || timeline == NULL || source_id == NULL || source_id[0] == '\0' ||
@@ -819,7 +821,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_com_timeline(
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         reference_details.timestamp_value = (long long)(record->has_start ?
             record->start_timestamp : record->stop_timestamp);
-        reference_details.timestamp_clock_domain = "etw_qpc";
+        reference_details.timestamp_clock_domain = timestamp_clock_domain != NULL && timestamp_clock_domain[0] != '\0' ? timestamp_clock_domain : "unknown";
         reference_details.raw_value = operation;
         evidence_details.observed_value = operation;
         evidence_details.decoder_name = "ComTrace.ComTimeline";
@@ -890,7 +892,8 @@ static const char *ole_match_type_name(COMTRACE_OLE_TIMELINE_MATCH_TYPE type)
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_RPC_TIMELINE *timeline,
-    const char *source_id)
+    const char *source_id,
+    const char *timestamp_clock_domain)
 {
     size_t index;
     if (document == NULL || timeline == NULL || source_id == NULL || source_id[0] == '\0' ||
@@ -1008,7 +1011,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
             ULONGLONG timestamp = record->has_start ? record->start_timestamp : record->stop_timestamp;
             if (timestamp > (ULONGLONG)LLONG_MAX) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
             reference_details.timestamp_value = (long long)timestamp;
-            reference_details.timestamp_clock_domain = "etw_qpc";
+            reference_details.timestamp_clock_domain = timestamp_clock_domain != NULL && timestamp_clock_domain[0] != '\0' ? timestamp_clock_domain : "unknown";
         }
         reference_details.raw_value = operation;
         evidence_details.observed_value = operation;
@@ -1107,7 +1110,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_ole_timeline(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_OLE_TIMELINE *timeline,
-    const char *source_id)
+    const char *source_id,
+    const char *timestamp_clock_domain)
 {
     size_t index;
     if (document == NULL || timeline == NULL || source_id == NULL || source_id[0] == '\0' ||
@@ -1187,7 +1191,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_ole_timeline(
             ULONGLONG timestamp = record->has_start ? record->start_timestamp : record->stop_timestamp;
             if (timestamp > (ULONGLONG)LLONG_MAX) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
             reference_details.timestamp_value = (long long)timestamp;
-            reference_details.timestamp_clock_domain = "etw_qpc";
+            reference_details.timestamp_clock_domain = timestamp_clock_domain != NULL && timestamp_clock_domain[0] != '\0' ? timestamp_clock_domain : "unknown";
         }
         reference_details.raw_value = operation;
         evidence_details.observed_value = operation;
@@ -1217,7 +1221,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_ole_timeline(
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_DDE_TIMELINE *timeline,
-    const char *source_id)
+    const char *source_id,
+    const char *timestamp_clock_domain)
 {
     size_t index;
     if (document == NULL || timeline == NULL || source_id == NULL || source_id[0] == '\0' ||
@@ -1367,7 +1372,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
                  (record->has_completion ? record->completion_timestamp : record->callback_timestamp));
             if (timestamp > (ULONGLONG)LLONG_MAX) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
             reference_details.timestamp_value = (long long)timestamp;
-            reference_details.timestamp_clock_domain = "etw_qpc";
+            reference_details.timestamp_clock_domain = timestamp_clock_domain != NULL && timestamp_clock_domain[0] != '\0' ? timestamp_clock_domain : "unknown";
         }
         reference_details.raw_value = item;
         evidence_details.observed_value = item;
@@ -1481,7 +1486,8 @@ static COMTRACE_ANALYSIS_STATUS add_adapter_relationship(
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_lifetime_analysis(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_COM_LIFETIME_ANALYSIS *analysis,
-    const char *source_id)
+    const char *source_id,
+    const char *timestamp_clock_domain)
 {
     size_t index;
     if (document == NULL || analysis == NULL || source_id == NULL || source_id[0] == '\0' ||
@@ -1585,7 +1591,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_lifetime_analysis(
         if (record->observation_count != 0ULL && record->first_seen_timestamp <= (ULONGLONG)LLONG_MAX) {
             reference_details.has_timestamp = 1;
             reference_details.timestamp_value = (long long)record->first_seen_timestamp;
-            reference_details.timestamp_clock_domain = "etw_qpc";
+            reference_details.timestamp_clock_domain = timestamp_clock_domain != NULL && timestamp_clock_domain[0] != '\0' ? timestamp_clock_domain : "unknown";
         }
         evidence_details.observed_value = "COM lifetime observation";
         evidence_details.decoder_name = "ComTrace.LifetimeAnalysis";
@@ -1758,7 +1764,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_endpoint_catalog(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_RPC_ENDPOINT_CATALOG *catalog,
     const char *source_id,
-    unsigned long long timestamp_frequency)
+    unsigned long long timestamp_frequency,
+    const char *timestamp_clock_domain)
 {
     size_t index;
     if (document == NULL || catalog == NULL || source_id == NULL || source_id[0] == '\0' ||
@@ -1843,7 +1850,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_endpoint_catalog(
         if (has_timestamp) {
             reference_details.has_timestamp = 1;
             reference_details.timestamp_value = (long long)observed_timestamp;
-            reference_details.timestamp_clock_domain = "etw_qpc";
+            reference_details.timestamp_clock_domain = timestamp_clock_domain != NULL && timestamp_clock_domain[0] != '\0' ? timestamp_clock_domain : "unknown";
             if (timestamp_frequency != 0ULL) {
                 reference_details.has_timestamp_frequency = 1;
                 reference_details.timestamp_frequency = (long long)timestamp_frequency;

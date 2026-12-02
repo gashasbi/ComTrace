@@ -34,6 +34,12 @@ TDH formatting is used for date/time output types, reduced strings, PKCS7-with-t
 
 Unknown or reserved input types are preserved as hexadecimal bytes instead of being interpreted as an unrelated scalar type.
 
+## Trace header metadata and clock domains
+
+ComTrace reads the ETW clock type from `TRACE_LOGFILE_HEADER.ReservedFlags` and preserves the raw type, normalized clock domain, timestamp frequency when known, pointer size, processor count, buffer size, buffer/event loss counters, start/end times, timer resolution, logging mode, and maximum file size in the ETL source metadata. The normalized clock domains are `etw_qpc`, `system_time`, `etw_cpu_cycle`, and `unknown`. `PerfFreq` is used as the timestamp frequency only for QPC traces; it is not assumed to describe system-timer or CPU-cycle timestamps.
+
+The text inspector reports the clock domain and the ETW header loss counters. The capture command reports its final event, log-buffer, and real-time-buffer loss counters. Provider enablement is not evidence that a provider emitted events; inspect the ETL event catalog to determine which event families were actually observed.
+
 ## Maps
 
 Value maps and bitmap maps are decoded from `EVENT_MAP_INFO` entries. Inspection reports the map kind and name, resolved label, and original raw value. Bitmap output retains unknown bits as hexadecimal values.

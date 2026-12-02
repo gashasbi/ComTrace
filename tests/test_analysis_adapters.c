@@ -88,7 +88,7 @@ static int test_lifetime_analysis_adapter(void)
         goto failure;
     status = comtrace_analysis_document_set_metadata(&document, "lifetime-adapter-test", 1LL, "system_time");
     if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_add_source(&document, &source);
-    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_lifetime_analysis(&document, &analysis, "lifetime-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_lifetime_analysis(&document, &analysis, "lifetime-source", "etw_qpc");
     if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_validate(&document);
     if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_to_json(&document, &json, &json_length);
     if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
@@ -141,7 +141,7 @@ static int test_dde_timeline_adapter(void)
         goto failure;
     status = comtrace_analysis_document_set_metadata(&document, "dde-adapter-test", 1LL, "system_time");
     if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_add_source(&document, &source);
-    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_dde_timeline(&document, &timeline, "dde-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_dde_timeline(&document, &timeline, "dde-source", "etw_qpc");
     if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_validate(&document);
     if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_to_json(&document, &json, &json_length);
     if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
@@ -203,8 +203,8 @@ static int test_rpc_and_ole_timeline_adapters(void)
 
     status = comtrace_analysis_document_set_metadata(&document, "rpc-ole-adapter-test", 1LL, "system_time");
     if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_add_source(&document, &source);
-    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_rpc_timeline(&document, &rpc, "timeline-source");
-    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_ole_timeline(&document, &ole, "timeline-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_rpc_timeline(&document, &rpc, "timeline-source", "etw_qpc");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_ole_timeline(&document, &ole, "timeline-source", "etw_qpc");
     if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_validate(&document);
     if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_to_json(&document, &json, &json_length);
     if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
@@ -262,7 +262,7 @@ static int test_com_timeline_adapter(void)
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_document_add_source(&document, &source);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
-        status = comtrace_analysis_add_com_timeline(&document, &timeline, "com-source");
+        status = comtrace_analysis_add_com_timeline(&document, &timeline, "com-source", "etw_qpc");
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_document_validate(&document);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
@@ -443,7 +443,7 @@ static int test_rpc_endpoint_catalog_adapter(void)
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_document_add_source(&document, &source);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
-        status = comtrace_analysis_add_rpc_endpoint_catalog(&document, &catalog, "rpc-source", 10000000ULL);
+        status = comtrace_analysis_add_rpc_endpoint_catalog(&document, &catalog, "rpc-source", 10000000ULL, "etw_qpc");
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_document_validate(&document);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
@@ -464,14 +464,6 @@ static int test_rpc_endpoint_catalog_adapter(void)
 
 static int test_raw_event_record_adapter(void)
 {
-    if (!test_rpc_endpoint_catalog_adapter()) {
-        fputs("RPC endpoint catalog adapter test failed\\n", stderr);
-        return 1;
-    }
-    if (!test_raw_event_record_adapter()) {
-        fputs("Raw event record adapter test failed\\n", stderr);
-        return 1;
-    }
     COMTRACE_ANALYSIS_DOCUMENT document;
     COMTRACE_ANALYSIS_SOURCE_INPUT source = { "etl-source", "etl", "capture.etl" };
     EVENT_RECORD record;
@@ -498,7 +490,12 @@ static int test_raw_event_record_adapter(void)
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_document_add_source(&document, &source);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
-        status = comtrace_analysis_add_raw_event_record(&document, &record, "etl-source", 7ULL, 10000000ULL);
+        status = comtrace_analysis_add_raw_event_record(&document, &record, "etl-source", 7ULL, 10000000ULL, "etw_qpc");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        record.EventHeader.TimeStamp.QuadPart = 1234568LL;
+        status = comtrace_analysis_add_raw_event_record(
+            &document, &record, "etl-source", 8ULL, 0ULL, "etw_cpu_cycle");
+    }
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_document_validate(&document);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
@@ -509,7 +506,8 @@ static int test_raw_event_record_adapter(void)
         strstr(json, "\"etl-event-7\"") == NULL ||
         strstr(json, "hex:102030ff") == NULL ||
         strstr(json, "\"timestamp\":{\"value\":1234567,\"clock_domain\":\"etw_qpc\",\"frequency\":10000000}") == NULL ||
-        parsed.evidence_count != 1U) {
+        strstr(json, "\"timestamp\":{\"value\":1234568,\"clock_domain\":\"etw_cpu_cycle\"}") == NULL ||
+        parsed.evidence_count != 2U) {
         comtrace_analysis_json_free(json);
         comtrace_analysis_document_destroy(&parsed);
         comtrace_analysis_document_destroy(&document);
@@ -584,11 +582,11 @@ static int test_image_lifecycle_adapter(void)
         status = comtrace_analysis_document_add_source(&document, &source);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_add_raw_event_record(
-            &document, &raw_record, "etl-source", 7ULL, 10000000ULL);
+            &document, &raw_record, "etl-source", 7ULL, 10000000ULL, "etw_qpc");
     if (status == COMTRACE_ANALYSIS_SUCCESS) {
         raw_record.EventHeader.ProcessId = 999U;
         status = comtrace_analysis_add_raw_event_record(
-            &document, &raw_record, "etl-source", 8ULL, 10000000ULL);
+            &document, &raw_record, "etl-source", 8ULL, 10000000ULL, "etw_qpc");
     }
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_add_process_lifecycle(
@@ -701,6 +699,14 @@ int main(void)
     }
     if (!test_relationship_graph_adapter()) {
         fputs("Relationship graph adapter test failed\\n", stderr);
+        return 1;
+    }
+    if (!test_rpc_endpoint_catalog_adapter()) {
+        fputs("RPC endpoint catalog adapter test failed\\n", stderr);
+        return 1;
+    }
+    if (!test_raw_event_record_adapter()) {
+        fputs("Raw event record adapter test failed\\n", stderr);
         return 1;
     }
     puts("Analysis adapter tests passed");

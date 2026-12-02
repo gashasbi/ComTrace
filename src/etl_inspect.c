@@ -35,6 +35,7 @@
 #include "image_lifecycle.h"
 #include "com_lifetime_analysis.h"
 #include "analysis_adapters.h"
+#include "etl_clock.h"
 #include "comtrace_analysis.h"
 
 #define MAX_SAMPLE_EVENTS 10000UL
@@ -72,6 +73,7 @@ typedef struct {
     COMTRACE_LIFETIME_STATUS lifetime_status;
     ULONGLONG lifetime_decode_failures;
     ULONGLONG trace_frequency;
+    const char *trace_clock_domain;
     BOOL analysis_json;
     BOOL analysis_document_initialized;
     COMTRACE_ANALYSIS_DOCUMENT analysis_document;
@@ -4589,7 +4591,8 @@ static VOID WINAPI inspect_event_callback(PEVENT_RECORD event_record)
             event_record,
             "etl-source",
             context->total_events,
-            context->trace_frequency
+            context->trace_frequency,
+            context->trace_clock_domain
         );
         if (context->analysis_status != COMTRACE_ANALYSIS_SUCCESS) {
             ++context->processing_failures;
@@ -4683,6 +4686,76 @@ static char *etl_path_to_utf8(const wchar_t *path)
     return value;
 }
 
+static int format_etl_header_value(char *buffer, size_t capacity, ULONGLONG value)
+{
+    int count = snprintf(buffer, capacity, "%llu", (unsigned long long)value);
+    return count >= 0 && (size_t)count < capacity;
+}
+
+static int format_etl_header_signed_value(char *buffer, size_t capacity, LONGLONG value)
+{
+    int count = snprintf(buffer, capacity, "%lld", (long long)value);
+    return count >= 0 && (size_t)count < capacity;
+}
+
+static COMTRACE_ANALYSIS_STATUS set_etl_source_details(
+    ETL_INSPECT_CONTEXT *context,
+    const TRACE_LOGFILE_HEADER *header
+)
+{
+    static const char *const keys[] = {
+        "trace_clock_type", "trace_clock_domain", "timestamp_frequency_hz",
+        "pointer_size_bytes", "processor_count", "buffer_size_bytes",
+        "buffers_written", "events_lost", "buffers_lost",
+        "start_time_filetime_100ns", "end_time_filetime_100ns",
+        "timer_resolution_100ns", "log_file_mode", "maximum_file_size_mb"
+    };
+    char values[sizeof(keys) / sizeof(keys[0])][40];
+    COMTRACE_ANALYSIS_PROPERTY_INPUT metadata[sizeof(keys) / sizeof(keys[0])];
+    COMTRACE_ANALYSIS_SOURCE_DETAILS details;
+    size_t index;
+
+    if (context == NULL || header == NULL ||
+        !context->analysis_document_initialized ||
+        context->trace_clock_domain == NULL) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+    memset(values, 0, sizeof(values));
+    if (!format_etl_header_value(values[0], sizeof(values[0]), header->ReservedFlags) ||
+        strcpy_s(values[1], sizeof(values[1]), context->trace_clock_domain) != 0) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+    if (context->trace_frequency != 0ULL) {
+        if (!format_etl_header_value(values[2], sizeof(values[2]), context->trace_frequency)) {
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
+    } else if (strcpy_s(values[2], sizeof(values[2]), "unknown") != 0) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+    if (!format_etl_header_value(values[3], sizeof(values[3]), header->PointerSize) ||
+        !format_etl_header_value(values[4], sizeof(values[4]), header->NumberOfProcessors) ||
+        !format_etl_header_value(values[5], sizeof(values[5]), header->BufferSize) ||
+        !format_etl_header_value(values[6], sizeof(values[6]), header->BuffersWritten) ||
+        !format_etl_header_value(values[7], sizeof(values[7]), header->EventsLost) ||
+        !format_etl_header_value(values[8], sizeof(values[8]), header->BuffersLost) ||
+        !format_etl_header_signed_value(values[9], sizeof(values[9]), header->StartTime.QuadPart) ||
+        !format_etl_header_signed_value(values[10], sizeof(values[10]), header->EndTime.QuadPart) ||
+        !format_etl_header_value(values[11], sizeof(values[11]), header->TimerResolution) ||
+        !format_etl_header_value(values[12], sizeof(values[12]), header->LogFileMode) ||
+        !format_etl_header_value(values[13], sizeof(values[13]), header->MaximumFileSize)) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+    for (index = 0U; index < sizeof(keys) / sizeof(keys[0]); ++index) {
+        metadata[index].key = keys[index];
+        metadata[index].value = values[index];
+    }
+    memset(&details, 0, sizeof(details));
+    details.metadata = metadata;
+    details.metadata_count = sizeof(metadata) / sizeof(metadata[0]);
+    return comtrace_analysis_document_set_source_details(
+        &context->analysis_document, "etl-source", &details);
+}
+
 static COMTRACE_ANALYSIS_STATUS build_etl_analysis_document(ETL_INSPECT_CONTEXT *context)
 {
     COMTRACE_ANALYSIS_STATUS status;
@@ -4694,23 +4767,23 @@ static COMTRACE_ANALYSIS_STATUS build_etl_analysis_document(ETL_INSPECT_CONTEXT 
             &context->analysis_document, &context->image_lifecycle, &context->process_lifecycle);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_add_lifetime_analysis(
-            &context->analysis_document, &context->lifetime_analysis, "etl-source");
+            &context->analysis_document, &context->lifetime_analysis, "etl-source", context->trace_clock_domain);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_add_rpc_endpoint_catalog(
             &context->analysis_document, &context->rpc_endpoint_catalog,
-            "etl-source", context->trace_frequency);
+            "etl-source", context->trace_frequency, context->trace_clock_domain);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_add_com_timeline(
-            &context->analysis_document, &context->timeline, "etl-source");
+            &context->analysis_document, &context->timeline, "etl-source", context->trace_clock_domain);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_add_ole_timeline(
-            &context->analysis_document, &context->ole_timeline, "etl-source");
+            &context->analysis_document, &context->ole_timeline, "etl-source", context->trace_clock_domain);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_add_rpc_timeline(
-            &context->analysis_document, &context->rpc_timeline, "etl-source");
+            &context->analysis_document, &context->rpc_timeline, "etl-source", context->trace_clock_domain);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_add_dde_timeline(
-            &context->analysis_document, &context->dde_timeline, "etl-source");
+            &context->analysis_document, &context->dde_timeline, "etl-source", context->trace_clock_domain);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_add_relationship_graph(
             &context->analysis_document, &context->relationship_graph, "etl-source");
@@ -4881,7 +4954,11 @@ static int inspect_etl_internal(
     }
 
     context.pointer_size = logfile.LogfileHeader.PointerSize;
-    context.trace_frequency = (ULONGLONG)logfile.LogfileHeader.PerfFreq.QuadPart;
+    context.trace_clock_domain = comtrace_etl_clock_domain(logfile.LogfileHeader.ReservedFlags);
+    context.trace_frequency = strcmp(context.trace_clock_domain, "etw_qpc") == 0 &&
+        logfile.LogfileHeader.PerfFreq.QuadPart > 0
+            ? (ULONGLONG)logfile.LogfileHeader.PerfFreq.QuadPart
+            : 0ULL;
     if (context.pointer_size != 4U && context.pointer_size != 8U) {
         fwprintf(stderr, L"Unsupported trace pointer size: %lu.\n", (unsigned long)context.pointer_size);
         CloseTrace(trace_handle);
@@ -4889,11 +4966,37 @@ static int inspect_etl_internal(
         return EXIT_FAILURE;
     }
 
+    if (context.analysis_json) {
+        context.analysis_status = set_etl_source_details(&context, &logfile.LogfileHeader);
+        if (context.analysis_status != COMTRACE_ANALYSIS_SUCCESS) {
+            fwprintf(stderr, L"Could not preserve ETL trace header metadata (status=%u).\n",
+                (unsigned int)context.analysis_status);
+            CloseTrace(trace_handle);
+            destroy_inspect_context(&context);
+            return EXIT_FAILURE;
+        }
+    }
+
     if (!context.analysis_json) {
         wprintf(L"ComTrace 0.2.0\n");
         wprintf(L"%ls\n", context.has_filters ? L"ETL search" : L"ETL inspection");
         wprintf(L"Input: %ls\n", etl_path);
         wprintf(L"Sample limit: %lu\n\n", (unsigned long)context.sample_limit);
+        wprintf(L"Trace clock: %ls (type %lu)\n",
+            comtrace_etl_clock_display_name(logfile.LogfileHeader.ReservedFlags),
+            (unsigned long)logfile.LogfileHeader.ReservedFlags);
+        if (context.trace_frequency != 0ULL) {
+            wprintf(L"Timestamp frequency: %llu Hz\n", (unsigned long long)context.trace_frequency);
+        } else {
+            wprintf(L"Timestamp frequency: unknown for this clock domain\n");
+        }
+        wprintf(L"Trace header: pointer_size=%lu processors=%lu buffer_size=%lu bytes buffers_written=%lu events_lost=%lu buffers_lost=%lu\n\n",
+            (unsigned long)logfile.LogfileHeader.PointerSize,
+            (unsigned long)logfile.LogfileHeader.NumberOfProcessors,
+            (unsigned long)logfile.LogfileHeader.BufferSize,
+            (unsigned long)logfile.LogfileHeader.BuffersWritten,
+            (unsigned long)logfile.LogfileHeader.EventsLost,
+            (unsigned long)logfile.LogfileHeader.BuffersLost);
         wprintf(L"Event samples:\n");
     }
 

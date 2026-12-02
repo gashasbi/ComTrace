@@ -21,14 +21,16 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_raw_event_record(
     const EVENT_RECORD *record,
     const char *source_id,
     unsigned long long record_index,
-    unsigned long long timestamp_frequency
+    unsigned long long timestamp_frequency,
+    const char *timestamp_clock_domain
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_endpoint_catalog(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_RPC_ENDPOINT_CATALOG *catalog,
     const char *source_id,
-    unsigned long long timestamp_frequency
+    unsigned long long timestamp_frequency,
+    const char *timestamp_clock_domain
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_process_lifecycle(
@@ -46,7 +48,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_image_lifecycle(
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_lifetime_analysis(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_COM_LIFETIME_ANALYSIS *analysis,
-    const char *source_id
+    const char *source_id,
+    const char *timestamp_clock_domain
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_registry_catalog(
@@ -78,25 +81,29 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_relationship_graph(
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_com_timeline(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_TIMELINE *timeline,
-    const char *source_id
+    const char *source_id,
+    const char *timestamp_clock_domain
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_RPC_TIMELINE *timeline,
-    const char *source_id
+    const char *source_id,
+    const char *timestamp_clock_domain
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_ole_timeline(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_OLE_TIMELINE *timeline,
-    const char *source_id
+    const char *source_id,
+    const char *timestamp_clock_domain
 );
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_DDE_TIMELINE *timeline,
-    const char *source_id
+    const char *source_id,
+    const char *timestamp_clock_domain
 );
 
 #ifdef __cplusplus

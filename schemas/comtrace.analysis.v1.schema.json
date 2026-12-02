@@ -82,6 +82,7 @@
           "enum": [
             "etw_qpc",
             "system_time",
+            "etw_cpu_cycle",
             "file_time",
             "unknown"
           ]

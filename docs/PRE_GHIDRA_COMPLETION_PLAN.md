@@ -30,6 +30,8 @@ Exit gate: every supported analysis subsystem can be exported through the shared
 
 ### 2. ETW capture and decoding reliability
 
+Current implementation preserves ETL clock type and trace-header metadata in the shared analysis source, maps QPC/system-timer/CPU-cycle clocks without relabeling unknown timestamps, and reports final event, log-buffer, and real-time-buffer loss counters. This is progress toward the gate, not evidence that every provider emitted events or that all TDH payloads are decoded. Provider semantics, unsupported payload preservation, and interactive OLE/COM rundown validation remain open.
+
 - Audit provider enablement, session configuration, event loss counters, buffer loss, clock metadata, and capture shutdown.
 - Make capture summaries distinguish provider registration, provider enablement, emitted events, captured events, and missing telemetry.
 - Audit TDH decoding for scalar, array, structure, map, binary, Unicode, UTF-8, XML, JSON, pointer-sized, and malformed properties.

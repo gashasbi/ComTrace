@@ -434,6 +434,20 @@ if ($analysisDocument.schema_id -ne "comtrace.analysis" -or
     throw "ETL analysis JSON omitted its schema, document metadata, ETL source, evidence, or derived entities. Review $analysisJsonPath"
 }
 
+$traceMetadata = $analysisDocument.sources[0].metadata
+$analysisTraceClockDomain = [string]$traceMetadata.trace_clock_domain
+$traceFrequencyText = [string]$traceMetadata.timestamp_frequency_hz
+$traceEventsLostText = [string]$traceMetadata.events_lost
+$traceBuffersLostText = [string]$traceMetadata.buffers_lost
+if ($analysisTraceClockDomain -ne "etw_qpc" -or
+    $traceFrequencyText -notmatch "^\d+$" -or [UInt64]$traceFrequencyText -eq 0 -or
+    $traceEventsLostText -notmatch "^\d+$" -or $traceBuffersLostText -notmatch "^\d+$") {
+    throw "ETL analysis JSON omitted valid QPC clock metadata or ETW loss counters. Review $analysisJsonPath"
+}
+$analysisTraceFrequencyHz = [UInt64]$traceFrequencyText
+$analysisEtlEventsLost = [UInt64]$traceEventsLostText
+$analysisEtlBuffersLost = [UInt64]$traceBuffersLostText
+
 $analysisSourceIds = @{}
 foreach ($source in $analysisDocument.sources) {
     $sourceId = [string]$source.source_id
@@ -940,6 +954,10 @@ $summary = [ordered]@{
     analysis_evidence = $analysisEvidenceCount
     analysis_relationships = $analysisRelationshipCount
     analysis_runtime_module_events = $analysisRuntimeModuleCount
+    analysis_trace_clock_domain = $analysisTraceClockDomain
+    analysis_trace_frequency_hz = $analysisTraceFrequencyHz
+    analysis_etl_events_lost = $analysisEtlEventsLost
+    analysis_etl_buffers_lost = $analysisEtlBuffersLost
     events = $report.left.events
     event_types = $report.left.event_types
     process_start_events = $processStartCount

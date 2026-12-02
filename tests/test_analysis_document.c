@@ -195,6 +195,23 @@ static int test_timestamp_frequency(void)
         return 0;
     }
     comtrace_analysis_json_free(json);
+    json = NULL;
+    length = 0U;
+    comtrace_analysis_document_destroy(&document);
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_set_metadata(
+        &document, "document-cpu-cycle", 1234LL, "etw_cpu_cycle");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        status = comtrace_analysis_document_to_json(&document, &json, &length);
+    }
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL ||
+        strstr(json, "\"clock_domain\":\"etw_cpu_cycle\"") == NULL) {
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
     comtrace_analysis_document_destroy(&document);
     return 1;
 }

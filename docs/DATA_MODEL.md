@@ -49,7 +49,7 @@ A missing coordinate remains missing. Consumers must not synthesize record numbe
 
 ## Timestamps and process generations
 
-A timestamp is a value plus its clock domain, not just an integer. Version 1 supports a numeric value and a declared domain such as `etw_qpc`, `system_time`, `file_time`, or `unknown`. A conversion to wall-clock time must preserve the original value and the conversion metadata.
+A timestamp is a value plus its clock domain, not just an integer. Version 1 supports a numeric value and a declared domain such as `etw_qpc`, `system_time`, `etw_cpu_cycle`, `file_time`, or `unknown`. ETL clock type is taken from the trace header; ComTrace must not label arbitrary raw ETL timestamps as QPC. A frequency is attached only when it is known for the timestamp clock. A conversion to wall-clock time must preserve the original value and the conversion metadata.
 
 A process identity is the pair `process_id` and `process_generation` when generation is known. PID alone is not a stable process identity because PIDs are reused. Generation is trace-local and must carry an explicit known/unknown state. Do not assign a generation when the process lifecycle evidence cannot resolve one.
 
