@@ -391,10 +391,6 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
                 delay_import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress;
                 delay_import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].Size;
             }
-            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT) {
-                delay_import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress;
-                delay_import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].Size;
-            }
             strcpy_s(image->architecture, sizeof(image->architecture),
                 file_header.Machine == IMAGE_FILE_MACHINE_I386 ? "x86" : "unknown");
         } else if (magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
@@ -411,6 +407,10 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
             {
                 import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
                 import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size;
+            }
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT) {
+                delay_import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress;
+                delay_import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].Size;
             }
             strcpy_s(image->architecture, sizeof(image->architecture),
                 file_header.Machine == IMAGE_FILE_MACHINE_AMD64 ? "x64" :

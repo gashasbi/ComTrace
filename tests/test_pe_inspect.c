@@ -160,11 +160,11 @@ int main(void)
         uint32_t delay_thunk[2] = { 0x1100U, 0U };
         memset(&delay, 0, sizeof(delay));
         delay.attributes = 1U;
-        delay.name = 0x10D0U;
+        delay.name = 0x10E8U;
         delay.import_address_table = 0x10F0U;
         delay.import_name_table = 0x10E0U;
         memcpy(bytes + 0x2A0U, &delay, sizeof(delay));
-        memcpy(bytes + 0x2D0U, "USER32.dll", sizeof("USER32.dll"));
+        memcpy(bytes + 0x2E8U, "USER32.dll", sizeof("USER32.dll"));
         memcpy(bytes + 0x2E0U, delay_thunk, sizeof(delay_thunk));
         memcpy(bytes + 0x300U, &hint, sizeof(hint));
         memcpy(bytes + 0x302U, "MessageBoxW", sizeof("MessageBoxW"));
