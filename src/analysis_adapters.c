@@ -631,7 +631,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
         char entity_id[64], evidence_id[80], operation[256], protocol[256], address[512], endpoint[512];
         char pid[32], tid[32], procedure[32], status_value[32], interface_id[40], activity[40], related_activity[40];
         char start[32], stop[32], duration[32];
-        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[6], attributes[18];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[6], attributes[20];
         size_t identity_count = 0U, attribute_count = 0U;
         COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
         COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT reference_details;
@@ -695,6 +695,30 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_timeline(
         attributes[attribute_count++].value = endpoint;
         attributes[attribute_count].key = "has_start";
         attributes[attribute_count++].value = record->has_start ? "true" : "false";
+        if (record->has_start) {
+            if (!format_unsigned(start, sizeof(start), record->start_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "start_timestamp";
+            attributes[attribute_count++].value = start;
+        }
+        attributes[attribute_count].key = "has_stop";
+        attributes[attribute_count++].value = record->has_stop ? "true" : "false";
+        if (record->has_stop) {
+            if (!format_unsigned(stop, sizeof(stop), record->stop_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "stop_timestamp";
+            attributes[attribute_count++].value = stop;
+        }
+        if (record->has_duration) {
+            if (!format_unsigned(duration, sizeof(duration), record->duration_ticks)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "duration_ticks";
+            attributes[attribute_count++].value = duration;
+        }
+        if (record->has_status) {
+            if (!format_unsigned(status_value, sizeof(status_value), record->status)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "status";
+            attributes[attribute_count++].value = status_value;
+            attributes[attribute_count].key = "status_is_failure";
+            attributes[attribute_count++].value = record->status_is_failure ? "true" : "false";
+        }
         attributes[attribute_count].key = "invalid_duration_order";
         attributes[attribute_count++].value = record->invalid_duration_order ? "true" : "false";
         attributes[attribute_count].key = "ambiguous_match";
