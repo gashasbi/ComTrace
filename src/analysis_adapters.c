@@ -1527,12 +1527,12 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_registry_catalog(
 
         identity[0].key = identity_key;
         identity[0].value = guid;
-        if (entry->hive == COMTRACE_COM_REGISTRY_HKCU) strcpy(hive, "HKCU");
-        else if (entry->hive == COMTRACE_COM_REGISTRY_HKLM) strcpy(hive, "HKLM");
+        if (entry->hive == COMTRACE_COM_REGISTRY_HKCU) (void)snprintf(hive, sizeof(hive), "%s", "HKCU");
+        else if (entry->hive == COMTRACE_COM_REGISTRY_HKLM) (void)snprintf(hive, sizeof(hive), "%s", "HKLM");
         else return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
-        if (entry->registry_view == COMTRACE_COM_REGISTRY_VIEW_32) strcpy(view, "32");
-        else if (entry->registry_view == COMTRACE_COM_REGISTRY_VIEW_64) strcpy(view, "64");
-        else if (entry->registry_view == COMTRACE_COM_REGISTRY_VIEW_BOTH) strcpy(view, "both");
+        if (entry->registry_view == COMTRACE_COM_REGISTRY_VIEW_32) (void)snprintf(view, sizeof(view), "%s", "32");
+        else if (entry->registry_view == COMTRACE_COM_REGISTRY_VIEW_64) (void)snprintf(view, sizeof(view), "%s", "64");
+        else if (entry->registry_view == COMTRACE_COM_REGISTRY_VIEW_BOTH) (void)snprintf(view, sizeof(view), "%s", "both");
         else return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         if (!format_unsigned(present_fields, sizeof(present_fields), entry->present_fields) ||
             !format_unsigned(expandable_fields, sizeof(expandable_fields), entry->expandable_fields) ||
