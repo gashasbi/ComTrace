@@ -698,22 +698,22 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_from_json(
         !get_required_string(created, "clock_domain", &clock_domain)) goto cleanup;
     if (member(created, "frequency") != NULL &&
         !signed_value(member(created, "frequency"), &created_frequency)) goto cleanup;
-    if (member(root, "extensions") != NULL) {
-        JSON_NODE *extensions = member(root, "extensions");
-        size_t extension_length;
-        if (extensions->type != JSON_OBJECT || extensions->end < extensions->start) goto cleanup;
-        extension_length = extensions->end - extensions->start;
-        parsed.extensions_json = (char *)malloc(extension_length + 1U);
-        if (parsed.extensions_json == NULL) { status = COMTRACE_ANALYSIS_ALLOCATION_FAILED; goto cleanup_parsed; }
-        memcpy(parsed.extensions_json, json + extensions->start, extension_length);
-        parsed.extensions_json[extension_length] = '\0';
-    }
     if (member(root, "sources") == NULL || member(root, "sources")->type != JSON_ARRAY ||
         member(root, "entities") == NULL || member(root, "entities")->type != JSON_ARRAY ||
         member(root, "relationships") == NULL || member(root, "relationships")->type != JSON_ARRAY ||
         member(root, "evidence") == NULL || member(root, "evidence")->type != JSON_ARRAY) goto cleanup;
 
     comtrace_analysis_document_init(&parsed);
+    if (member(root, "extensions") != NULL) {
+        JSON_NODE *extensions = member(root, "extensions");
+        size_t extension_length;
+        if (extensions->type != JSON_OBJECT || extensions->end < extensions->start) goto cleanup_parsed;
+        extension_length = extensions->end - extensions->start;
+        parsed.extensions_json = (char *)malloc(extension_length + 1U);
+        if (parsed.extensions_json == NULL) { status = COMTRACE_ANALYSIS_ALLOCATION_FAILED; goto cleanup_parsed; }
+        memcpy(parsed.extensions_json, json + extensions->start, extension_length);
+        parsed.extensions_json[extension_length] = '\0';
+    }
     status = comtrace_analysis_document_set_metadata_ex(&parsed, document_id,
         created_value, clock_domain, created_frequency);
     if (status != COMTRACE_ANALYSIS_SUCCESS) { comtrace_analysis_document_destroy(&parsed); goto cleanup; }
