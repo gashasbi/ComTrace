@@ -243,6 +243,23 @@ elseif(CASE STREQUAL "inspect_valid")
         message(FATAL_ERROR "CTRA analysis JSON omitted its source or archived event evidence.")
     endif()
 
+    string(JSON analysis_record_index GET "${analysis_output}" evidence 0 source_references 0 record_index)
+    string(JSON analysis_provider_id GET "${analysis_output}" evidence 0 source_references 0 provider_id)
+    string(JSON analysis_event_id GET "${analysis_output}" evidence 0 source_references 0 event_id)
+    string(JSON analysis_timestamp GET "${analysis_output}" evidence 0 source_references 0 timestamp value)
+    string(JSON analysis_clock_domain GET "${analysis_output}" evidence 0 source_references 0 timestamp clock_domain)
+    string(JSON analysis_raw_value GET "${analysis_output}" evidence 0 source_references 0 raw_value)
+    string(JSON analysis_decoder GET "${analysis_output}" evidence 0 decoder name)
+    if(NOT analysis_record_index EQUAL 1 OR
+       NOT analysis_provider_id MATCHES "12345678-9abc-def0-1234-56789abcdef0" OR
+       NOT analysis_event_id EQUAL 91 OR
+       NOT analysis_timestamp EQUAL 123456789 OR
+       NOT analysis_clock_domain STREQUAL "etw_qpc" OR
+       NOT analysis_raw_value STREQUAL "hex:" OR
+       NOT analysis_decoder STREQUAL "comtrace.etw.raw-event")
+        message(FATAL_ERROR "CTRA analysis JSON lost ETW event identity or source metadata: ${analysis_output}")
+    endif()
+
 elseif(CASE STREQUAL "recover_valid")
     if(NOT DEFINED COMTRACE_ARCHIVE_FIXTURE_EXE OR NOT EXISTS "${COMTRACE_ARCHIVE_FIXTURE_EXE}")
         message(FATAL_ERROR "Archive fixture executable is unavailable.")
