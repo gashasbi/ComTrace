@@ -410,6 +410,62 @@ static int test_trace_comparison_adapter(void)
     return 1;
 }
 
+
+static int test_raw_event_record_adapter(void)
+{
+    if (!test_raw_event_record_adapter()) {
+        fputs("Raw event record adapter test failed\\n", stderr);
+        return 1;
+    }
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "etl-source", "etl", "capture.etl" };
+    EVENT_RECORD record;
+    BYTE payload[4] = { 0x10U, 0x20U, 0x30U, 0xffU };
+    COMTRACE_ANALYSIS_STATUS status;
+    char *json = NULL;
+    size_t json_length = 0U;
+    COMTRACE_ANALYSIS_DOCUMENT parsed;
+
+    memset(&record, 0, sizeof(record));
+    record.EventHeader.ProviderId.Data1 = 0x12345678UL;
+    record.EventHeader.EventDescriptor.Id = 42U;
+    record.EventHeader.EventDescriptor.Version = 2U;
+    record.EventHeader.EventDescriptor.Opcode = 3U;
+    record.EventHeader.ProcessId = 4242U;
+    record.EventHeader.ThreadId = 99U;
+    record.EventHeader.TimeStamp.QuadPart = 1234567LL;
+    record.UserData = payload;
+    record.UserDataLength = (USHORT)sizeof(payload);
+
+    comtrace_analysis_document_init(&document);
+    comtrace_analysis_document_init(&parsed);
+    status = comtrace_analysis_document_set_metadata(&document, "raw-event-adapter-test", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_raw_event_record(&document, &record, "etl-source", 7ULL, 10000000ULL);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_from_json(json, json_length, &parsed);
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL ||
+        strstr(json, "\"etl-event-7\"") == NULL ||
+        strstr(json, "hex:102030ff") == NULL ||
+        strstr(json, "\"timestamp\":{\"value\":1234567,\"clock_domain\":\"etw_qpc\",\"frequency\":10000000}") == NULL ||
+        parsed.evidence_count != 1U) {
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&parsed);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_analysis_document_destroy(&parsed);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+}
+
 int main(void)
 {
     COMTRACE_ANALYSIS_DOCUMENT document;

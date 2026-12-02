@@ -8,10 +8,19 @@
 #include "com_registry_catalog.h"
 #include "pe_inspect.h"
 #include "trace_compare.h"
+#include "event_record.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_raw_event_record(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const EVENT_RECORD *record,
+    const char *source_id,
+    unsigned long long record_index,
+    unsigned long long timestamp_frequency
+);
 
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_process_lifecycle(
     COMTRACE_ANALYSIS_DOCUMENT *document,

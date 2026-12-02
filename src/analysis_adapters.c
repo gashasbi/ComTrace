@@ -17,6 +17,94 @@ static int format_signed(char *buffer, size_t capacity, long long value)
     return count >= 0 && (size_t)count < capacity;
 }
 
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_raw_event_record(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const EVENT_RECORD *record,
+    const char *source_id,
+    unsigned long long record_index,
+    unsigned long long timestamp_frequency)
+{
+    static const char hex[] = "0123456789abcdef";
+    char evidence_id[64];
+    char provider_id[40];
+    char observed_value[160];
+    char raw_value[4U + 64U * 2U + 1U];
+    char notes[64];
+    COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
+    COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT reference_details;
+    COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence;
+    COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT evidence_details;
+    size_t payload_length;
+    size_t index;
+    int count;
+
+    if (document == NULL || record == NULL || source_id == NULL || source_id[0] == '\0' ||
+        (record->UserDataLength != 0U && record->UserData == NULL) ||
+        timestamp_frequency > (unsigned long long)LLONG_MAX) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+    if (!format_guid(provider_id, sizeof(provider_id), &record->EventHeader.ProviderId))
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    count = snprintf(evidence_id, sizeof(evidence_id), "etl-event-%llu", record_index);
+    if (count < 0 || (size_t)count >= sizeof(evidence_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    count = snprintf(observed_value, sizeof(observed_value),
+        "pid=%lu;tid=%lu;event_id=%u;version=%u;opcode=%u;payload_bytes=%u",
+        (unsigned long)record->EventHeader.ProcessId,
+        (unsigned long)record->EventHeader.ThreadId,
+        (unsigned int)record->EventHeader.EventDescriptor.Id,
+        (unsigned int)record->EventHeader.EventDescriptor.Version,
+        (unsigned int)record->EventHeader.EventDescriptor.Opcode,
+        (unsigned int)record->UserDataLength);
+    if (count < 0 || (size_t)count >= sizeof(observed_value)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+    payload_length = record->UserDataLength;
+    if (payload_length > 64U) payload_length = 64U;
+    memcpy(raw_value, "hex:", 4U);
+    for (index = 0U; index < payload_length; ++index) {
+        raw_value[4U + index * 2U] = hex[record->UserData[index] >> 4U];
+        raw_value[5U + index * 2U] = hex[record->UserData[index] & 0x0fU];
+    }
+    raw_value[4U + payload_length * 2U] = '\0';
+    if (record->UserDataLength > payload_length)
+        strcpy_s(notes, sizeof(notes), "Payload preview truncated to 64 bytes.");
+    else
+        notes[0] = '\0';
+
+    memset(&reference, 0, sizeof(reference));
+    reference.source_id = source_id;
+    memset(&reference_details, 0, sizeof(reference_details));
+    reference_details.has_record_index = 1;
+    reference_details.record_index = record_index;
+    reference_details.provider_id = provider_id;
+    reference_details.has_event_id = 1;
+    reference_details.event_id = record->EventHeader.EventDescriptor.Id;
+    reference_details.has_event_version = 1;
+    reference_details.event_version = record->EventHeader.EventDescriptor.Version;
+    reference_details.has_timestamp = 1;
+    reference_details.timestamp_value = record->EventHeader.TimeStamp.QuadPart;
+    reference_details.timestamp_clock_domain = "etw_qpc";
+    if (timestamp_frequency != 0ULL) {
+        reference_details.has_timestamp_frequency = 1;
+        reference_details.timestamp_frequency = (long long)timestamp_frequency;
+    }
+    reference_details.raw_value = raw_value;
+
+    memset(&evidence, 0, sizeof(evidence));
+    evidence.evidence_id = evidence_id;
+    evidence.kind = "raw_observation";
+    evidence.source_references = &reference;
+    evidence.source_reference_count = 1U;
+    memset(&evidence_details, 0, sizeof(evidence_details));
+    evidence_details.observed_value = observed_value;
+    evidence_details.decoder_name = "comtrace.etw.raw-event";
+    evidence_details.decoder_version = "1";
+    evidence_details.notes = notes[0] != '\0' ? notes : NULL;
+
+    return comtrace_analysis_document_add_evidence_full(
+        document, &evidence, &reference_details, &evidence_details);
+}
+
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_process_lifecycle(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_PROCESS_LIFECYCLE_CATALOG *catalog,
