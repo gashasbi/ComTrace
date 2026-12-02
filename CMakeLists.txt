@@ -154,6 +154,7 @@ comtrace_apply_warnings(ComTrace)
 
 add_executable(ComTraceArchive
     src/archive_main.c
+    src/etl_clock.c
     src/etl_archive.c
     src/archive_writer.c
 )

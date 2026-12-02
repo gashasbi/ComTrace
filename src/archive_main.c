@@ -5,6 +5,7 @@
 #include "etl_archive.h"
 #include "archive_reader.h"
 #include "analysis_adapters.h"
+#include "etl_clock.h"
 #include "comtrace_analysis.h"
 
 static void print_usage(void)
@@ -142,13 +143,17 @@ static char *archive_path_to_utf8(const wchar_t *path)
     return value;
 }
 
-static int get_archive_clock_frequency(const wchar_t *path, ULONGLONG *frequency)
+static int get_archive_clock_frequency(
+    const wchar_t *path,
+    ULONGLONG *frequency,
+    ULONG *trace_clock_type
+)
 {
     COMTRACE_ARCHIVE_READER reader;
     COMTRACE_ARCHIVE_EVENT event;
     COMTRACE_ARCHIVE_READER_STATUS status;
 
-    if (path == NULL || frequency == NULL) return EXIT_FAILURE;
+    if (path == NULL || frequency == NULL || trace_clock_type == NULL) return EXIT_FAILURE;
     ZeroMemory(&reader, sizeof(reader));
     ZeroMemory(&event, sizeof(event));
     status = comtrace_archive_reader_open(&reader, path);
@@ -173,6 +178,7 @@ static int get_archive_clock_frequency(const wchar_t *path, ULONGLONG *frequency
     }
 
     *frequency = reader.footer.perf_frequency;
+    *trace_clock_type = reader.footer.trace_clock_type;
     comtrace_archive_reader_close(&reader);
     return EXIT_SUCCESS;
 }
@@ -188,6 +194,8 @@ static int export_archive_analysis_json(const wchar_t *path)
     FILETIME file_time;
     ULARGE_INTEGER timestamp;
     ULONGLONG timestamp_frequency = 0ULL;
+    ULONG trace_clock_type = 0UL;
+    const char *timestamp_clock_domain = "unknown";
     char *utf8_path = NULL;
     char *json = NULL;
     size_t json_length = 0U;
@@ -203,9 +211,12 @@ static int export_archive_analysis_json(const wchar_t *path)
         fwprintf(stderr, L"Could not convert archive path to UTF-8.\n");
         goto cleanup;
     }
-    if (get_archive_clock_frequency(path, &timestamp_frequency) != EXIT_SUCCESS) {
+    if (get_archive_clock_frequency(path, &timestamp_frequency, &trace_clock_type) != EXIT_SUCCESS) {
         goto cleanup;
     }
+
+    timestamp_clock_domain = comtrace_etl_clock_domain(trace_clock_type);
+    if (trace_clock_type != 1UL) timestamp_frequency = 0ULL;
 
     GetSystemTimeAsFileTime(&file_time);
     timestamp.LowPart = file_time.dwLowDateTime;
@@ -231,7 +242,6 @@ static int export_archive_analysis_json(const wchar_t *path)
         goto cleanup;
     }
     reader_open = TRUE;
-
     for (;;) {
         reader_status = comtrace_archive_reader_next(&reader, &event);
         if (reader_status == COMTRACE_ARCHIVE_READER_END) break;
@@ -243,7 +253,7 @@ static int export_archive_analysis_json(const wchar_t *path)
 
         analysis_status = comtrace_analysis_add_raw_event_record(
             &document, &event.record, "ctra-source",
-            reader.records_read, timestamp_frequency);
+            reader.records_read, timestamp_frequency, timestamp_clock_domain);
         comtrace_archive_event_destroy(&event);
         if (analysis_status != COMTRACE_ANALYSIS_SUCCESS) {
             fwprintf(stderr, L"Could not add CTRA event evidence (status=%u).\n",
