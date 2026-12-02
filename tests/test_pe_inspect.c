@@ -68,6 +68,12 @@ int main(void)
         strcmp(image.architecture, "x86") != 0 || image.section_count_owned != 1U ||
         image.import_count != 1U || strcmp(image.imports[0].module_name, "KERNEL32.dll") != 0 ||
         strcmp(image.imports[0].symbol_name, "CreateFileW") != 0) {
+        fprintf(stderr, "status=%d machine=%u arch=%s sections=%zu imports=%zu module=%s symbol=%s\\n",
+            (int)status, (unsigned int)image.machine, image.architecture,
+            image.section_count_owned, image.import_count,
+            image.import_count != 0U ? image.imports[0].module_name : "(none)",
+            image.import_count != 0U && image.imports[0].symbol_name != NULL ?
+                image.imports[0].symbol_name : "(none)");
         comtrace_pe_image_destroy(&image);
         fputs("PE inspection test failed\n", stderr);
         return 1;
