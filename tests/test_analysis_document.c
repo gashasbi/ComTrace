@@ -447,7 +447,49 @@ static int test_source_reference_timestamp_and_raw_value(void)
     return 1;
 }
 
-int main(void)
+
+static int test_validate_metadata_and_provenance(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "source-validate", "etl", "trace.etl" };
+    COMTRACE_ANALYSIS_PROPERTY_INPUT property = { "machine", "HOST-A" };
+    COMTRACE_ANALYSIS_SOURCE_DETAILS source_details = { NULL, NULL, NULL, &property, 1U };
+    COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT source_reference = { "source-validate" };
+    COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence = {
+        "evidence-validate", "raw_observation", &source_reference, 1U
+    };
+    COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT reference_details = { 0 };
+    COMTRACE_ANALYSIS_STATUS status;
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_set_metadata(&document, "document-validate", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status =
+        comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status =
+        comtrace_analysis_document_set_source_details(&document, "source-validate", &source_details);
+    reference_details.has_timestamp = 1;
+    reference_details.timestamp_value = 10LL;
+    reference_details.timestamp_clock_domain = "etw_qpc";
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status =
+        comtrace_analysis_document_add_evidence_ex(&document, &evidence, &reference_details);
+    if (status != COMTRACE_ANALYSIS_SUCCESS ||
+        comtrace_analysis_document_validate(&document) != COMTRACE_ANALYSIS_SUCCESS) {
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    document.sources[0].metadata[0].key = "";
+    if (comtrace_analysis_document_validate(&document) != COMTRACE_ANALYSIS_INVALID_ARGUMENT) {
+        document.sources[0].metadata[0].key = (char *)"machine";
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    document.sources[0].metadata[0].key = (char *)"machine";
+    document.evidence[0].source_references[0].timestamp_clock_domain = (char *)"invalid";
+    status = comtrace_analysis_document_validate(&document);
+    document.evidence[0].source_references[0].timestamp_clock_domain = (char *)"etw_qpc";
+    comtrace_analysis_document_destroy(&document);
+    return status == COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+}
+\nint main(void)
 {
     if (!test_valid_document()) { fputs("test_valid_document failed\\n", stderr); return 1; }
     if (!test_unresolved_source_reference()) { fputs("test_unresolved_source_reference failed\\n", stderr); return 1; }
@@ -459,6 +501,7 @@ int main(void)
     if (!test_evidence_details()) { fputs("test_evidence_details failed\\n", stderr); return 1; }
     if (!test_source_reference_details()) { fputs("test_source_reference_details failed\\n", stderr); return 1; }
     if (!test_source_reference_timestamp_and_raw_value()) { fputs("test_source_reference_timestamp_and_raw_value failed\\n", stderr); return 1; }
+    if (!test_validate_metadata_and_provenance()) { fputs("test_validate_metadata_and_provenance failed\\n", stderr); return 1; }
     if (!test_source_details()) { fputs("test_source_details failed\\n", stderr); return 1; }
     if (!test_serializer_preserves_validation_status()) { fputs("test_serializer_preserves_validation_status failed\\n", stderr); return 1; }
     puts("Analysis document tests passed");

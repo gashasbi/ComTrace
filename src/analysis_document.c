@@ -205,6 +205,27 @@ static COMTRACE_ANALYSIS_STATUS copy_properties(
     return COMTRACE_ANALYSIS_SUCCESS;
 }
 
+
+static COMTRACE_ANALYSIS_STATUS validate_properties(
+    const COMTRACE_ANALYSIS_PROPERTY *properties,
+    size_t count)
+{
+    size_t index;
+    if (count != 0U && properties == NULL) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    for (index = 0U; index < count; ++index) {
+        size_t previous;
+        if (!has_text(properties[index].key) || properties[index].value == NULL) {
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
+        for (previous = 0U; previous < index; ++previous) {
+            if (strcmp(properties[previous].key, properties[index].key) == 0) {
+                return COMTRACE_ANALYSIS_DUPLICATE_ID;
+            }
+        }
+    }
+    return COMTRACE_ANALYSIS_SUCCESS;
+}
+
 static void free_strings(char **items, size_t count)
 {
     size_t index;
@@ -866,7 +887,22 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
     size_t index;
     size_t other_index;
 
-    if (document == NULL) {
+    if (document == NULL ||
+        (document->source_count != 0U && document->sources == NULL) ||
+        (document->entity_count != 0U && document->entities == NULL) ||
+        (document->evidence_count != 0U && document->evidence == NULL) ||
+        (document->relationship_count != 0U && document->relationships == NULL)) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+    if (document->has_metadata &&
+        (!has_text(document->document_id) ||
+         !has_text(document->created_at_clock_domain) ||
+         !is_one_of(document->created_at_clock_domain,
+             (const char *const[]) { "etw_qpc", "system_time", "file_time", "unknown" }, 4U) ||
+         (document->has_created_at_frequency && document->created_at_frequency <= 0LL))) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+    if (!document->has_created_at_frequency && document->created_at_frequency != 0LL) {
         return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
     }
 
@@ -883,6 +919,13 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
                  sizeof(architectures) / sizeof(architectures[0])))) {
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         }
+        {
+            COMTRACE_ANALYSIS_STATUS property_status = validate_properties(
+                document->sources[index].metadata, document->sources[index].metadata_count);
+            if (property_status != COMTRACE_ANALYSIS_SUCCESS) return property_status;
+        }
+        if (!has_text(document->sources[index].source_id) ||
+            !has_text(document->sources[index].kind)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         for (other_index = index + 1U; other_index < document->source_count; ++other_index) {
             if (strcmp(document->sources[index].source_id,
                 document->sources[other_index].source_id) == 0) {
@@ -894,9 +937,16 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
     for (index = 0U; index < document->entity_count; ++index) {
         const COMTRACE_ANALYSIS_ENTITY *entity = &document->entities[index];
         size_t evidence_index;
-        if (!valid_entity_type(entity->type)) {
+        COMTRACE_ANALYSIS_STATUS property_status;
+        if (!has_text(entity->entity_id) || !valid_entity_type(entity->type)) {
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         }
+        property_status = validate_properties(entity->identity, entity->identity_count);
+        if (property_status != COMTRACE_ANALYSIS_SUCCESS) return property_status;
+        property_status = validate_properties(entity->attributes, entity->attribute_count);
+        if (property_status != COMTRACE_ANALYSIS_SUCCESS) return property_status;
+        if (entity->evidence_count != 0U && entity->evidence_ids == NULL)
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         for (other_index = index + 1U; other_index < document->entity_count; ++other_index) {
             if (strcmp(entity->entity_id, document->entities[other_index].entity_id) == 0) {
                 return COMTRACE_ANALYSIS_DUPLICATE_ID;
@@ -915,7 +965,11 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
     for (index = 0U; index < document->evidence_count; ++index) {
         const COMTRACE_ANALYSIS_EVIDENCE *evidence = &document->evidence[index];
         size_t reference_index;
-        if (!valid_evidence_kind(evidence->kind)) {
+        if (!has_text(evidence->evidence_id) || !valid_evidence_kind(evidence->kind) ||
+            evidence->source_reference_count == 0U || evidence->source_references == NULL ||
+            ((evidence->decoder_name == NULL) != (evidence->decoder_version == NULL)) ||
+            (evidence->decoder_name != NULL &&
+             (!has_text(evidence->decoder_name) || !has_text(evidence->decoder_version)))) {
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         }
         for (other_index = index + 1U; other_index < document->evidence_count; ++other_index) {
@@ -925,9 +979,18 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
         }
         for (reference_index = 0U; reference_index < evidence->source_reference_count; ++reference_index) {
             const COMTRACE_ANALYSIS_SOURCE_REFERENCE *reference = &evidence->source_references[reference_index];
-            if ((reference->provider_id != NULL && !valid_guid(reference->provider_id)) ||
+            if (!has_text(reference->source_id) ||
+                (reference->provider_id != NULL && !valid_guid(reference->provider_id)) ||
                 (reference->field_path != NULL && !has_text(reference->field_path)) ||
-                (reference->has_event_version && reference->event_version > 255U)) {
+                (reference->has_event_version && reference->event_version > 255U) ||
+                (reference->has_timestamp &&
+                 (!has_text(reference->timestamp_clock_domain) ||
+                  !is_one_of(reference->timestamp_clock_domain,
+                      (const char *const[]) { "etw_qpc", "system_time", "file_time", "unknown" }, 4U) ||
+                  (reference->has_timestamp_frequency && reference->timestamp_frequency <= 0LL))) ||
+                (!reference->has_timestamp &&
+                 (reference->has_timestamp_frequency || reference->timestamp_clock_domain != NULL ||
+                  reference->timestamp_frequency != 0LL))) {
                 return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
             }
             if (!source_exists(document, reference->source_id)) {
@@ -939,11 +1002,18 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_document_validate(
     for (index = 0U; index < document->relationship_count; ++index) {
         const COMTRACE_ANALYSIS_RELATIONSHIP *relationship = &document->relationships[index];
         size_t evidence_index;
-        if (!valid_relationship_type(relationship->type) ||
+        COMTRACE_ANALYSIS_STATUS property_status;
+        if (!has_text(relationship->relationship_id) ||
+            !has_text(relationship->source_entity_id) ||
+            !has_text(relationship->target_entity_id) ||
+            !valid_relationship_type(relationship->type) ||
             !valid_relationship_state(relationship->state) ||
-            !valid_confidence(relationship->confidence)) {
+            !valid_confidence(relationship->confidence) ||
+            relationship->evidence_count == 0U || relationship->evidence_ids == NULL) {
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         }
+        property_status = validate_properties(relationship->attributes, relationship->attribute_count);
+        if (property_status != COMTRACE_ANALYSIS_SUCCESS) return property_status;
         for (other_index = index + 1U; other_index < document->relationship_count; ++other_index) {
             if (strcmp(relationship->relationship_id,
                 document->relationships[other_index].relationship_id) == 0) {
