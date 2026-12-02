@@ -146,7 +146,7 @@ comtrace_apply_warnings(ComTraceComServerClient)
 
 add_executable(ComTrace src/main.c)
 target_include_directories(ComTrace PRIVATE src)
-target_link_libraries(ComTrace PRIVATE ComTraceInspection ComTraceCapture ComTraceComRegistry)
+target_link_libraries(ComTrace PRIVATE ComTraceInspection ComTraceCapture ComTraceComRegistry ComTraceAnalysis ComTraceDataModel)
 comtrace_apply_warnings(ComTrace)
 
 add_executable(ComTraceArchive

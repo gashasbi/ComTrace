@@ -9,6 +9,9 @@
 #include "etl_inspect.h"
 #include "trace_compare.h"
 #include "com_registry_catalog.h"
+#include "pe_inspect.h"
+#include "analysis_adapters.h"
+#include "comtrace_analysis.h"
 
 #define COMTRACE_VERSION "0.4.0"
 #define ARRAY_COUNT(values) (sizeof(values) / sizeof((values)[0]))
@@ -83,6 +86,12 @@ static void print_usage(const wchar_t *program_name)
     wprintf(L"  Show changes between two ETL or CTRA traces. Add --json for structured output.\n");
     wprintf(L"  & \"%ls\" --compare before.etl after.etl\n", program_name);
     wprintf(L"  & \"%ls\" --compare before.ctra after.ctra --json\n\n", program_name);
+
+    wprintf(L"Inspect a PE image\n");
+    wprintf(L"  Read PE headers, sections, imports, delay imports, and exports.\n");
+    wprintf(L"  Add --json for the central analysis document format.\n");
+    wprintf(L"  & \"%ls\" --inspect-pe application.dll\n", program_name);
+    wprintf(L"  & \"%ls\" --inspect-pe application.dll --json\n\n", program_name);
 
     wprintf(L"Inspect COM registrations\n");
     wprintf(L"  List registered COM classes and interfaces. The scan is read-only.\n");
@@ -776,6 +785,139 @@ static int run_trace_comparison(
 }
 
 
+
+static const wchar_t *pe_status_name(COMTRACE_PE_STATUS status)
+{
+    switch (status) {
+    case COMTRACE_PE_SUCCESS: return L"success";
+    case COMTRACE_PE_INVALID_ARGUMENT: return L"invalid argument";
+    case COMTRACE_PE_INVALID_IMAGE: return L"invalid PE image";
+    case COMTRACE_PE_UNSUPPORTED_IMAGE: return L"unsupported PE image";
+    case COMTRACE_PE_ALLOCATION_FAILED: return L"memory allocation failed";
+    case COMTRACE_PE_IO_ERROR: return L"file I/O error";
+    default: return L"unknown PE inspection error";
+    }
+}
+
+static char *wide_to_utf8(const wchar_t *value)
+{
+    int required;
+    char *result;
+    if (value == NULL) return NULL;
+    required = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+        value, -1, NULL, 0, NULL, NULL);
+    if (required <= 0) return NULL;
+    result = (char *)malloc((size_t)required);
+    if (result == NULL) return NULL;
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+        value, -1, result, required, NULL, NULL) != required) {
+        free(result);
+        return NULL;
+    }
+    return result;
+}
+
+static int run_pe_inspection(const wchar_t *path, int json_output)
+{
+    COMTRACE_PE_IMAGE image;
+    COMTRACE_PE_STATUS pe_status;
+    char *utf8_path = NULL;
+    size_t index;
+    int result = EXIT_FAILURE;
+
+    ZeroMemory(&image, sizeof(image));
+    pe_status = comtrace_pe_inspect_file(path, &image);
+    if (pe_status != COMTRACE_PE_SUCCESS) {
+        fwprintf(stderr, L"PE inspection failed: %ls.\n", pe_status_name(pe_status));
+        return EXIT_FAILURE;
+    }
+
+    utf8_path = wide_to_utf8(path);
+    if (utf8_path == NULL) {
+        fwprintf(stderr, L"Could not convert the input path to UTF-8.\n");
+        goto cleanup;
+    }
+
+    if (json_output) {
+        COMTRACE_ANALYSIS_DOCUMENT document;
+        COMTRACE_ANALYSIS_SOURCE_INPUT source;
+        COMTRACE_ANALYSIS_STATUS analysis_status;
+        FILETIME file_time;
+        ULARGE_INTEGER timestamp;
+        char *json = NULL;
+        size_t json_length = 0U;
+
+        comtrace_analysis_document_init(&document);
+        GetSystemTimeAsFileTime(&file_time);
+        timestamp.LowPart = file_time.dwLowDateTime;
+        timestamp.HighPart = file_time.dwHighDateTime;
+        analysis_status = comtrace_analysis_document_set_metadata(
+            &document, "pe-inspection", (long long)timestamp.QuadPart, "file_time");
+        source.source_id = "pe-source";
+        source.kind = "pe";
+        source.locator = utf8_path;
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_add_source(&document, &source);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_add_pe_image(
+                &document, &image, utf8_path, source.source_id);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_to_json(
+                &document, &json, &json_length);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS) {
+            if (fwrite(json, 1U, json_length, stdout) == json_length &&
+                fputc('\n', stdout) != EOF) result = EXIT_SUCCESS;
+            else fwprintf(stderr, L"Failed to write analysis JSON.\n");
+        } else {
+            fwprintf(stderr, L"Could not create analysis document (status=%u).\n",
+                (unsigned int)analysis_status);
+        }
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+    } else {
+        wprintf(L"PE image: %ls\n", path);
+        wprintf(L"  Architecture: %hs\n", image.architecture);
+        wprintf(L"  Machine: 0x%04X\n", (unsigned int)image.machine);
+        wprintf(L"  Image base: 0x%llX\n", (unsigned long long)image.image_base);
+        wprintf(L"  Entry point RVA: 0x%08X\n", image.entry_point_rva);
+        wprintf(L"  Image size: %u bytes\n", image.size_of_image);
+        wprintf(L"  Sections: %zu\n", image.section_count_owned);
+        for (index = 0U; index < image.section_count_owned; ++index) {
+            const COMTRACE_PE_SECTION *section = &image.sections[index];
+            wprintf(L"    %hs RVA=0x%08X virtual=%u raw=%u characteristics=0x%08X\n",
+                section->name, section->virtual_address, section->virtual_size,
+                section->raw_size, section->characteristics);
+        }
+        wprintf(L"  Imports: %zu\n", image.import_count);
+        for (index = 0U; index < image.import_count; ++index) {
+            const COMTRACE_PE_IMPORT *item = &image.imports[index];
+            if (item->by_ordinal)
+                wprintf(L"    %hs!#%u%ls\n", item->module_name,
+                    (unsigned int)item->ordinal,
+                    item->is_delay_import ? L" (delay-load)" : L"");
+            else
+                wprintf(L"    %hs!%hs%ls\n", item->module_name,
+                    item->symbol_name != NULL ? item->symbol_name : "",
+                    item->is_delay_import ? L" (delay-load)" : L"");
+        }
+        wprintf(L"  Exports: %zu\n", image.export_count);
+        for (index = 0U; index < image.export_count; ++index) {
+            const COMTRACE_PE_EXPORT *item = &image.exports[index];
+            wprintf(L"    Ordinal %u RVA=0x%08X %hs%ls%hs\n",
+                item->ordinal, item->function_rva,
+                item->name != NULL ? item->name : "(ordinal only)",
+                item->forwarder != NULL ? L" -> " : L"",
+                item->forwarder != NULL ? item->forwarder : "");
+        }
+        result = EXIT_SUCCESS;
+    }
+
+cleanup:
+    free(utf8_path);
+    comtrace_pe_image_destroy(&image);
+    return result;
+}
+
 static int run_com_registry(int argc, wchar_t **argv)
 {
     COMTRACE_COM_REGISTRY_CATALOG catalog;
@@ -836,6 +978,15 @@ int wmain(int argc, wchar_t **argv)
     if (argc == 1) {
         print_usage(argv[0]);
         return EXIT_SUCCESS;
+    }
+
+    if ((argc == 3 || argc == 4) && wcscmp(argv[1], L"--inspect-pe") == 0) {
+        int json_output = argc == 4 && wcscmp(argv[3], L"--json") == 0;
+        if (argc == 4 && !json_output) {
+            print_usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+        return run_pe_inspection(argv[2], json_output);
     }
 
     if (argc >= 2 && wcscmp(argv[1], L"--com-registry") == 0) {
