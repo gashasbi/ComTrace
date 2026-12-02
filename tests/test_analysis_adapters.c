@@ -5,6 +5,63 @@
 #include <string.h>
 
 
+
+static int test_com_timeline_adapter(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "com-source", "etl", "com.etl" };
+    COMTRACE_TIMELINE timeline;
+    COMTRACE_TIMELINE_EVENT event;
+    COMTRACE_ANALYSIS_STATUS status;
+    char *json = NULL;
+    size_t json_length = 0U;
+    comtrace_analysis_document_init(&document);
+    comtrace_timeline_init(&timeline);
+    memset(&event, 0, sizeof(event));
+    event.operation = L"CoCreateInstance";
+    event.phase = COMTRACE_TIMELINE_PHASE_START;
+    event.has_call_trace_id = TRUE;
+    event.call_trace_id = 77ULL;
+    event.process_id = 100U;
+    event.thread_id = 200U;
+    event.timestamp = 1000ULL;
+    if (comtrace_timeline_add_event(&timeline, &event) != COMTRACE_TIMELINE_SUCCESS) {
+        comtrace_timeline_destroy(&timeline);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    event.phase = COMTRACE_TIMELINE_PHASE_STOP;
+    event.timestamp = 1250ULL;
+    event.has_hresult = TRUE;
+    event.hresult = S_OK;
+    if (comtrace_timeline_add_event(&timeline, &event) != COMTRACE_TIMELINE_SUCCESS) {
+        comtrace_timeline_destroy(&timeline);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    status = comtrace_analysis_document_set_metadata(&document, "com-adapter-test", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_com_timeline(&document, &timeline, "com-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
+        strstr(json, "\"CoCreateInstance\"") == NULL ||
+        strstr(json, "\"call_trace_id\":\"77\"") == NULL) {
+        comtrace_analysis_json_free(json);
+        comtrace_timeline_destroy(&timeline);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_timeline_destroy(&timeline);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+}
+
 static int test_relationship_graph_adapter(void)
 {
     COMTRACE_ANALYSIS_DOCUMENT document;
@@ -106,6 +163,10 @@ int main(void)
     comtrace_analysis_json_free(json);
     comtrace_process_lifecycle_catalog_destroy(&catalog);
     comtrace_analysis_document_destroy(&document);
+    if (!test_com_timeline_adapter()) {
+        fputs("COM timeline adapter test failed\\n", stderr);
+        return 1;
+    }
     if (!test_relationship_graph_adapter()) {
         fputs("Relationship graph adapter test failed\\n", stderr);
         return 1;
