@@ -1858,6 +1858,66 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_registry_catalog(
     return COMTRACE_ANALYSIS_SUCCESS;
 }
 
+
+static COMTRACE_ANALYSIS_STATUS add_pe_child_entity(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const char *image_id,
+    const char *entity_id,
+    const char *evidence_id,
+    const char *relationship_id,
+    const char *entity_type,
+    const char *relationship_type,
+    const char *source_id,
+    const char *observed_value,
+    const char *notes,
+    const COMTRACE_ANALYSIS_PROPERTY_INPUT *identity,
+    size_t identity_count,
+    const COMTRACE_ANALYSIS_PROPERTY_INPUT *attributes,
+    size_t attribute_count)
+{
+    COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
+    COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT details;
+    COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence;
+    COMTRACE_ANALYSIS_ENTITY_INPUT entity;
+    COMTRACE_ANALYSIS_RELATIONSHIP_INPUT relationship;
+    const char *evidence_ids[1];
+    COMTRACE_ANALYSIS_STATUS status;
+
+    reference.source_id = source_id;
+    details.observed_value = observed_value;
+    details.decoder_name = "ComTrace.PE";
+    details.decoder_version = "1";
+    details.notes = notes;
+    evidence.evidence_id = evidence_id;
+    evidence.kind = "static_metadata";
+    evidence.source_references = &reference;
+    evidence.source_reference_count = 1U;
+    status = comtrace_analysis_document_add_evidence_full(
+        document, &evidence, NULL, &details);
+    if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+
+    evidence_ids[0] = evidence_id;
+    entity.entity_id = entity_id;
+    entity.type = entity_type;
+    entity.evidence_ids = evidence_ids;
+    entity.evidence_count = 1U;
+    status = comtrace_analysis_document_add_entity_full(
+        document, &entity, identity, identity_count, attributes, attribute_count);
+    if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+
+    relationship.relationship_id = relationship_id;
+    relationship.source_entity_id = image_id;
+    relationship.target_entity_id = entity_id;
+    relationship.type = relationship_type;
+    relationship.state = "observed";
+    relationship.confidence = "high";
+    relationship.evidence_ids = evidence_ids;
+    relationship.evidence_count = 1U;
+    relationship.attributes = NULL;
+    relationship.attribute_count = 0U;
+    return comtrace_analysis_document_add_relationship(document, &relationship);
+}
+
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_PE_IMAGE *image,
@@ -1868,7 +1928,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
     char machine[32], image_base[32], entry_point[32], size_of_image[32];
     char size_of_headers[32], checksum[32], characteristics[32], timestamp[32];
     char section_count[32], import_count[32], export_count[32];
-    COMTRACE_ANALYSIS_PROPERTY_INPUT image_identity[5], image_attributes[8];
+    char resource_count[32], tls_callback_count[32], debug_entry_count[32], load_config_size[32];
+    COMTRACE_ANALYSIS_PROPERTY_INPUT image_identity[5], image_attributes[12];
     size_t identity_count = 0U, attribute_count = 0U;
     COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
     COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT evidence_details;
@@ -1885,6 +1946,9 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
         (image->section_count_owned != 0U && image->sections == NULL) ||
         (image->import_count != 0U && image->imports == NULL) ||
         (image->export_count != 0U && image->exports == NULL) ||
+        (image->resource_count != 0U && image->resources == NULL) ||
+        (image->tls_callback_count != 0U && image->tls_callbacks == NULL) ||
+        (image->debug_entry_count != 0U && image->debug_entries == NULL) ||
         image->architecture[0] == '\0')
         return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
 
@@ -1903,7 +1967,11 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
         !format_unsigned(timestamp, sizeof(timestamp), image->timestamp) ||
         !format_unsigned(section_count, sizeof(section_count), image->section_count_owned) ||
         !format_unsigned(import_count, sizeof(import_count), image->import_count) ||
-        !format_unsigned(export_count, sizeof(export_count), image->export_count))
+        !format_unsigned(export_count, sizeof(export_count), image->export_count) ||
+        !format_unsigned(resource_count, sizeof(resource_count), image->resource_count) ||
+        !format_unsigned(tls_callback_count, sizeof(tls_callback_count), image->tls_callback_count) ||
+        !format_unsigned(debug_entry_count, sizeof(debug_entry_count), image->debug_entry_count) ||
+        !format_unsigned(load_config_size, sizeof(load_config_size), image->has_load_config ? image->load_config.declared_size : 0U))
         return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
 
     image_identity[identity_count].key = "module_name";
@@ -1933,6 +2001,14 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
     image_attributes[attribute_count++].value = import_count;
     image_attributes[attribute_count].key = "export_count";
     image_attributes[attribute_count++].value = export_count;
+    image_attributes[attribute_count].key = "resource_count";
+    image_attributes[attribute_count++].value = resource_count;
+    image_attributes[attribute_count].key = "tls_callback_count";
+    image_attributes[attribute_count++].value = tls_callback_count;
+    image_attributes[attribute_count].key = "debug_entry_count";
+    image_attributes[attribute_count++].value = debug_entry_count;
+    image_attributes[attribute_count].key = "load_config_size";
+    image_attributes[attribute_count++].value = load_config_size;
 
     reference.source_id = source_id;
     evidence_details.observed_value = module_name;
@@ -2192,6 +2268,217 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
         status = comtrace_analysis_document_add_relationship(document, &relationship);
         if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
     }
+
+    for (index = 0U; index < image->resource_count; ++index) {
+        const COMTRACE_PE_RESOURCE *item = &image->resources[index];
+        char entity_id[112], evidence_id[128], relationship_id[128];
+        char language_id[32], data_rva[32], data_size[32], code_page[32];
+        char manifest_length[32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[3], attributes[8];
+        size_t manifest_text_length = item->manifest_text != NULL ? strlen(item->manifest_text) : 0U;
+        int x, y, z;
+        x = snprintf(entity_id, sizeof(entity_id), "pe-resource-%zu-%zu", image_index, index);
+        y = snprintf(evidence_id, sizeof(evidence_id), "pe-resource-evidence-%zu-%zu", image_index, index);
+        z = snprintf(relationship_id, sizeof(relationship_id), "pe-resource-link-%zu-%zu", image_index, index);
+        if (x < 0 || (size_t)x >= sizeof(entity_id) ||
+            y < 0 || (size_t)y >= sizeof(evidence_id) ||
+            z < 0 || (size_t)z >= sizeof(relationship_id) ||
+            item->type_name == NULL || item->name == NULL || item->language_name == NULL ||
+            !format_unsigned(language_id, sizeof(language_id), item->language_id) ||
+            !format_unsigned(data_rva, sizeof(data_rva), item->data_rva) ||
+            !format_unsigned(data_size, sizeof(data_size), item->data_size) ||
+            !format_unsigned(code_page, sizeof(code_page), item->code_page) ||
+            !format_unsigned(manifest_length, sizeof(manifest_length), manifest_text_length))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        identity[0].key = "type_name";
+        identity[0].value = item->type_name;
+        identity[1].key = "name";
+        identity[1].value = item->name;
+        identity[2].key = "language";
+        identity[2].value = item->language_name;
+        attributes[0].key = "language_id";
+        attributes[0].value = item->has_language_id ? language_id : "unknown";
+        attributes[1].key = "data_rva";
+        attributes[1].value = data_rva;
+        attributes[2].key = "data_size";
+        attributes[2].value = data_size;
+        attributes[3].key = "code_page";
+        attributes[3].value = code_page;
+        attributes[4].key = "is_manifest";
+        attributes[4].value = item->is_manifest ? "true" : "false";
+        attributes[5].key = "manifest_text_length";
+        attributes[5].value = manifest_length;
+        attributes[6].key = "manifest_text_status";
+        attributes[6].value = !item->is_manifest ? "not_applicable" :
+            (item->manifest_text == NULL ? "unavailable_or_invalid_encoding" :
+             (manifest_text_length > 65536U ? "omitted_above_export_limit" : "included"));
+        attributes[7].key = "manifest_text";
+        attributes[7].value = item->manifest_text != NULL && manifest_text_length <= 65536U ?
+            item->manifest_text : "";
+        status = add_pe_child_entity(document, image_id, entity_id, evidence_id,
+            relationship_id, "binary_resource", "binary_module_has_resource",
+            source_id, item->manifest_text != NULL && manifest_text_length <= 65536U ?
+                item->manifest_text : item->name,
+            "Static PE resource directory entry; manifest text is included only when valid and bounded",
+            identity, 3U, attributes, 8U);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+
+
+    if (image->has_tls_directory) {
+        char entity_id[112], evidence_id[128], relationship_id[128];
+        char values[6][32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[1], attributes[6];
+        int x, y, z;
+        x = snprintf(entity_id, sizeof(entity_id), "pe-tls-directory-%zu", image_index);
+        y = snprintf(evidence_id, sizeof(evidence_id), "pe-tls-directory-evidence-%zu", image_index);
+        z = snprintf(relationship_id, sizeof(relationship_id), "pe-tls-directory-link-%zu", image_index);
+        if (x < 0 || (size_t)x >= sizeof(entity_id) ||
+            y < 0 || (size_t)y >= sizeof(evidence_id) ||
+            z < 0 || (size_t)z >= sizeof(relationship_id) ||
+            !format_unsigned(values[0], sizeof(values[0]), image->tls_start_raw_data_va) ||
+            !format_unsigned(values[1], sizeof(values[1]), image->tls_end_raw_data_va) ||
+            !format_unsigned(values[2], sizeof(values[2]), image->tls_index_va) ||
+            !format_unsigned(values[3], sizeof(values[3]), image->tls_zero_fill_size) ||
+            !format_unsigned(values[4], sizeof(values[4]), image->tls_characteristics) ||
+            !format_unsigned(values[5], sizeof(values[5]), image->tls_callback_count))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        identity[0].key = "kind";
+        identity[0].value = "tls_directory";
+        attributes[0].key = "start_raw_data_va";
+        attributes[0].value = values[0];
+        attributes[1].key = "end_raw_data_va";
+        attributes[1].value = values[1];
+        attributes[2].key = "index_va";
+        attributes[2].value = values[2];
+        attributes[3].key = "zero_fill_size";
+        attributes[3].value = values[3];
+        attributes[4].key = "characteristics";
+        attributes[4].value = values[4];
+        attributes[5].key = "callback_count";
+        attributes[5].value = values[5];
+        status = add_pe_child_entity(document, image_id, entity_id, evidence_id,
+            relationship_id, "binary_tls_directory", "binary_module_has_tls_directory",
+            source_id, values[5], "Static PE TLS directory metadata; callback addresses do not prove execution",
+            identity, 1U, attributes, 6U);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+
+    for (index = 0U; index < image->tls_callback_count; ++index) {
+        char entity_id[112], evidence_id[128], relationship_id[128], callback_rva[32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[1], attributes[1];
+        int x, y, z;
+        x = snprintf(entity_id, sizeof(entity_id), "pe-tls-callback-%zu-%zu", image_index, index);
+        y = snprintf(evidence_id, sizeof(evidence_id), "pe-tls-callback-evidence-%zu-%zu", image_index, index);
+        z = snprintf(relationship_id, sizeof(relationship_id), "pe-tls-callback-link-%zu-%zu", image_index, index);
+        if (x < 0 || (size_t)x >= sizeof(entity_id) ||
+            y < 0 || (size_t)y >= sizeof(evidence_id) ||
+            z < 0 || (size_t)z >= sizeof(relationship_id) ||
+            !format_unsigned(callback_rva, sizeof(callback_rva), image->tls_callbacks[index].rva))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        identity[0].key = "rva";
+        identity[0].value = callback_rva;
+        attributes[0].key = "observation";
+        attributes[0].value = "static_tls_callback_address";
+        status = add_pe_child_entity(document, image_id, entity_id, evidence_id,
+            relationship_id, "binary_tls_callback", "binary_module_has_tls_callback",
+            source_id, callback_rva, "Address listed in the static PE TLS callback array; execution is not established",
+            identity, 1U, attributes, 1U);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+
+    if (image->has_load_config) {
+        const COMTRACE_PE_LOAD_CONFIG *config = &image->load_config;
+        char entity_id[112], evidence_id[128], relationship_id[128];
+        char values[12][32];
+        static const char *const keys[11] = {
+            "declared_size", "timestamp", "major_version", "minor_version",
+            "security_cookie_va", "seh_handler_table_va", "seh_handler_count",
+            "guard_cf_check_va", "guard_cf_dispatch_va", "guard_cf_function_table_va",
+            "guard_cf_function_count"
+        };
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[1], attributes[12];
+        int x, y, z;
+        x = snprintf(entity_id, sizeof(entity_id), "pe-load-config-%zu", image_index);
+        y = snprintf(evidence_id, sizeof(evidence_id), "pe-load-config-evidence-%zu", image_index);
+        z = snprintf(relationship_id, sizeof(relationship_id), "pe-load-config-link-%zu", image_index);
+        if (x < 0 || (size_t)x >= sizeof(entity_id) ||
+            y < 0 || (size_t)y >= sizeof(evidence_id) ||
+            z < 0 || (size_t)z >= sizeof(relationship_id) ||
+            !format_unsigned(values[0], sizeof(values[0]), config->declared_size) ||
+            !format_unsigned(values[1], sizeof(values[1]), config->timestamp) ||
+            !format_unsigned(values[2], sizeof(values[2]), config->major_version) ||
+            !format_unsigned(values[3], sizeof(values[3]), config->minor_version) ||
+            !format_unsigned(values[4], sizeof(values[4]), config->security_cookie_va) ||
+            !format_unsigned(values[5], sizeof(values[5]), config->seh_handler_table_va) ||
+            !format_unsigned(values[6], sizeof(values[6]), config->seh_handler_count) ||
+            !format_unsigned(values[7], sizeof(values[7]), config->guard_cf_check_va) ||
+            !format_unsigned(values[8], sizeof(values[8]), config->guard_cf_dispatch_va) ||
+            !format_unsigned(values[9], sizeof(values[9]), config->guard_cf_function_table_va) ||
+            !format_unsigned(values[10], sizeof(values[10]), config->guard_cf_function_count))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        identity[0].key = "kind";
+        identity[0].value = "load_configuration";
+        for (x = 0; x < 11; ++x) {
+            attributes[x].key = keys[x];
+            attributes[x].value = values[x];
+        }
+        if (!format_unsigned(values[11], sizeof(values[11]), config->guard_flags))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        attributes[11].key = "guard_flags";
+        attributes[11].value = values[11];
+        status = add_pe_child_entity(document, image_id, entity_id, evidence_id,
+            relationship_id, "binary_load_configuration", "binary_module_has_load_configuration",
+            source_id, values[0], "Version-sized PE load configuration summary; only fields present in the declared structure size are read",
+            identity, 1U, attributes, 12U);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+
+    for (index = 0U; index < image->debug_entry_count; ++index) {
+        const COMTRACE_PE_DEBUG_ENTRY *item = &image->debug_entries[index];
+        char entity_id[112], evidence_id[128], relationship_id[128];
+        char values[6][32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[2], attributes[7];
+        int x, y, z;
+        x = snprintf(entity_id, sizeof(entity_id), "pe-debug-entry-%zu-%zu", image_index, index);
+        y = snprintf(evidence_id, sizeof(evidence_id), "pe-debug-entry-evidence-%zu-%zu", image_index, index);
+        z = snprintf(relationship_id, sizeof(relationship_id), "pe-debug-entry-link-%zu-%zu", image_index, index);
+        if (x < 0 || (size_t)x >= sizeof(entity_id) ||
+            y < 0 || (size_t)y >= sizeof(evidence_id) ||
+            z < 0 || (size_t)z >= sizeof(relationship_id) ||
+            !format_unsigned(values[0], sizeof(values[0]), item->type) ||
+            !format_unsigned(values[1], sizeof(values[1]), item->data_size) ||
+            !format_unsigned(values[2], sizeof(values[2]), item->data_rva) ||
+            !format_unsigned(values[3], sizeof(values[3]), item->data_offset) ||
+            !format_unsigned(values[4], sizeof(values[4]), item->timestamp) ||
+            !format_unsigned(values[5], sizeof(values[5]), item->pdb_age))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        identity[0].key = "debug_type";
+        identity[0].value = values[0];
+        identity[1].key = "data_rva";
+        identity[1].value = values[2];
+        attributes[0].key = "data_size";
+        attributes[0].value = values[1];
+        attributes[1].key = "data_offset";
+        attributes[1].value = values[3];
+        attributes[2].key = "timestamp";
+        attributes[2].value = values[4];
+        attributes[3].key = "has_pdb_info";
+        attributes[3].value = item->has_pdb_info ? "true" : "false";
+        attributes[4].key = "pdb_guid";
+        attributes[4].value = item->has_pdb_info ? item->pdb_guid : "";
+        attributes[5].key = "pdb_age";
+        attributes[5].value = values[5];
+        attributes[6].key = "pdb_path";
+        attributes[6].value = item->pdb_path != NULL ? item->pdb_path : "";
+        status = add_pe_child_entity(document, image_id, entity_id, evidence_id,
+            relationship_id, "binary_debug_entry", "binary_module_has_debug_entry",
+            source_id, item->pdb_path != NULL ? item->pdb_path : values[0],
+            "Static PE debug-directory record; CodeView PDB identity is reported as an embedded reference only",
+            identity, 2U, attributes, 7U);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+
     return COMTRACE_ANALYSIS_SUCCESS;
 }
 

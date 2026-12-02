@@ -72,6 +72,8 @@ Version 1 defines these entity families:
 | `dde_conversation`, `dde_transaction`, `dde_callback` | Existing DDE instance/conversation/transaction identifiers with process generation where known |
 | `ole_operation` | Source reference plus process/thread, operation kind, and activity identifiers |
 | `binary_module` | Source reference, image identity, architecture, and image range when known |
+| `binary_import`, `binary_section`, `binary_export` | Static import, section, and export table entries |
+| `binary_resource`, `binary_tls_directory`, `binary_tls_callback`, `binary_load_configuration`, `binary_debug_entry` | Static PE resource, manifest, TLS directory/callback, loader configuration, and debug-directory observations |
 | `registry_activation` | Registry source reference and the observed activation/registration values |
 
 An entity may contain multiple identity attributes and explicit `has_*`/presence semantics. An absent field is unknown, not zero, empty GUID, or a wildcard. Identity keys must include their namespace and scope.
@@ -89,7 +91,7 @@ A relationship contains:
 - `evidence_ids`
 - optional typed attributes
 
-Version 1 relationship types cover the current graph edges: process-owns-thread, process-calls-process, thread-initiates-call, call-targets-thread, thread-has-activity, activity-related-to, call-has-activity, process-owns-object, process-owns-lifetime-object, lifetime-object-has-CLSID, lifetime-object-exposes-IID, lifetime-object-has-activity, call-uses-object, object-has-CLSID, object-has-IPID, IPID-supports-IID, lifetime-object-maps-to-native-object, process-owns-RPC-call, thread-initiates-RPC-call, RPC-call-has-activity, RPC-call-uses-interface, RPC-call-correlates-with-RPC-call, process-completes-RPC-call, thread-completes-RPC-call, process-owns-DDE-conversation, process-owns-DDE-transaction, thread-initiates-DDE-transaction, DDE-transaction-in-conversation, DDE-transaction-has-correlation, DDE-transaction-exchanges-with, DDE-conversation-correlates-with, process-owns-OLE-operation, thread-initiates-OLE-operation, OLE-operation-has-activity, object-exposes-IID, OLE-operation-uses-data-object, RPC-call-correlates-with-COM-call, process-observes-OLE-operation, thread-completes-OLE-operation, process-owns-DDE-callback, thread-receives-DDE-callback, and DDE-callback-has-correlation. The `other` value is reserved for relationships not yet represented by a current core edge type.
+Version 1 relationship types cover the current graph edges: process-owns-thread, process-calls-process, thread-initiates-call, call-targets-thread, thread-has-activity, activity-related-to, call-has-activity, process-owns-object, process-owns-lifetime-object, lifetime-object-has-CLSID, lifetime-object-exposes-IID, lifetime-object-has-activity, call-uses-object, object-has-CLSID, object-has-IPID, IPID-supports-IID, lifetime-object-maps-to-native-object, process-owns-RPC-call, thread-initiates-RPC-call, RPC-call-has-activity, RPC-call-uses-interface, RPC-call-correlates-with-RPC-call, process-completes-RPC-call, thread-completes-RPC-call, process-owns-DDE-conversation, process-owns-DDE-transaction, thread-initiates-DDE-transaction, DDE-transaction-in-conversation, DDE-transaction-has-correlation, DDE-transaction-exchanges-with, DDE-conversation-correlates-with, process-owns-OLE-operation, thread-initiates-OLE-operation, OLE-operation-has-activity, object-exposes-IID, OLE-operation-uses-data-object, RPC-call-correlates-with-COM-call, process-observes-OLE-operation, thread-completes-OLE-operation, process-owns-DDE-callback, thread-receives-DDE-callback, and DDE-callback-has-correlation, binary-module-has-import, binary-module-contains-section, binary-module-has-export, binary-module-has-resource, binary-module-has-TLS-directory, binary-module-has-TLS-callback, binary-module-has-load-configuration, and binary-module-has-debug-entry. The `other` value is reserved for relationships not yet represented by a current core edge type.
 
 A relationship is not automatically causal. Temporal proximity alone is not sufficient evidence for a confirmed relationship. Missing identifiers remain unlinked. Multiple plausible matches must be represented as candidates/ambiguity rather than collapsed to one edge.
 
@@ -150,14 +152,14 @@ The shared model now has tested adapters for raw ETW event evidence, process lif
 
 The raw-event adapter intentionally stores a bounded 64-byte hexadecimal payload preview rather than duplicating arbitrary ETW payloads. The original ETL or CTRA remains the authoritative complete evidence source. RPC endpoint timestamps retain the ETW QPC domain and optional trace frequency.
 
-These adapters are reusable C APIs. They do not yet mean every CLI workflow automatically emits one combined analysis document. ETL inspection currently presents its existing text report; unified ETL-to-analysis JSON export and its end-to-end CLI validation remain follow-up integration work.
+The ETL inspection CLI supports --inspect capture.etl --analysis-json. It creates an ETL source record, adds raw event evidence with record ordinals and QPC metadata, and exports process lifecycle, COM lifetime, COM/OLE/RPC/DDE timelines, RPC endpoints, and the relationship graph in one validated document. The raw-event adapter stores a bounded 64-byte hexadecimal payload preview; the original ETL or CTRA remains authoritative for full payloads. The JSON path processes the complete trace rather than applying the text sample limit. Registry inventory, PE inspection, and trace comparison also support dedicated exports using the same schema. Domain adapters remain internal C implementation interfaces; include/comtrace_analysis.h exposes the analysis document API.
 
 ## Incremental migration plan
 
 1. Keep the versioned JSON schema and native parser/serializer aligned, with strict input validation and round-trip preservation of extension data.
 2. Keep domain-specific structures authoritative and add adapters with focused tests before changing existing analyzers.
-3. Integrate the tested adapters into a unified ETL analysis export without discarding the original ETL/CTRA evidence or changing CTRA v1/v2.
-4. Add end-to-end CLI validation for combined process, COM, RPC, OLE, DDE, endpoint, lifetime, and graph results, including unresolved and ambiguous correlations.
+3. [x] Integrate the tested adapters into a unified ETL analysis export without discarding the original ETL/CTRA evidence or changing CTRA v1/v2.
+4. Validate the real ETL analysis JSON CLI output and the combined process, COM, RPC, OLE, DDE, endpoint, lifetime, and graph results, including unresolved and ambiguous correlations.
 5. Consider SQLite as an indexed persistence layer only after the schema and JSON exchange contract stabilize.
 
 `COMTRACE_TRACE_COMPARISON` remains a comparison result referencing two source artifacts; it is not a replacement for either source's observations.

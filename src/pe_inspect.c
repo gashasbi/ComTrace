@@ -490,6 +490,17 @@ void comtrace_pe_image_destroy(COMTRACE_PE_IMAGE *image)
         free(image->exports[index].forwarder);
     }
     free(image->exports);
+    for (index = 0U; index < image->resource_count; ++index) {
+        free(image->resources[index].type_name);
+        free(image->resources[index].name);
+        free(image->resources[index].language_name);
+        free(image->resources[index].manifest_text);
+    }
+    free(image->resources);
+    free(image->tls_callbacks);
+    for (index = 0U; index < image->debug_entry_count; ++index)
+        free(image->debug_entries[index].pdb_path);
+    free(image->debug_entries);
     memset(image, 0, sizeof(*image));
 }
 
@@ -510,6 +521,10 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
     uint32_t import_rva = 0U, import_size = 0U;
     uint32_t delay_import_rva = 0U, delay_import_size = 0U;
     uint32_t export_rva = 0U, export_size = 0U;
+    COMTRACE_PE_DATA_DIRECTORY resource_directory = { 0U, 0U };
+    COMTRACE_PE_DATA_DIRECTORY tls_directory = { 0U, 0U };
+    COMTRACE_PE_DATA_DIRECTORY load_config_directory = { 0U, 0U };
+    COMTRACE_PE_DATA_DIRECTORY debug_directory = { 0U, 0U };
     size_t index;
     COMTRACE_PE_STATUS status;
 
@@ -565,6 +580,23 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
                 delay_import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress;
                 delay_import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].Size;
             }
+
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_RESOURCE) {
+                resource_directory.virtual_address = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_RESOURCE].VirtualAddress;
+                resource_directory.size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_RESOURCE].Size;
+            }
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_TLS) {
+                tls_directory.virtual_address = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].VirtualAddress;
+                tls_directory.size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].Size;
+            }
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG) {
+                load_config_directory.virtual_address = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG].VirtualAddress;
+                load_config_directory.size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG].Size;
+            }
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DEBUG) {
+                debug_directory.virtual_address = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG].VirtualAddress;
+                debug_directory.size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG].Size;
+            }
             strcpy_s(image->architecture, sizeof(image->architecture),
                 file_header.Machine == IMAGE_FILE_MACHINE_I386 ? "x86" : "unknown");
         } else if (magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
@@ -589,6 +621,23 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
             if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT) {
                 delay_import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress;
                 delay_import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].Size;
+            }
+
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_RESOURCE) {
+                resource_directory.virtual_address = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_RESOURCE].VirtualAddress;
+                resource_directory.size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_RESOURCE].Size;
+            }
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_TLS) {
+                tls_directory.virtual_address = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].VirtualAddress;
+                tls_directory.size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].Size;
+            }
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG) {
+                load_config_directory.virtual_address = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG].VirtualAddress;
+                load_config_directory.size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG].Size;
+            }
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DEBUG) {
+                debug_directory.virtual_address = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG].VirtualAddress;
+                debug_directory.size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG].Size;
             }
             strcpy_s(image->architecture, sizeof(image->architecture),
                 file_header.Machine == IMAGE_FILE_MACHINE_AMD64 ? "x64" :
@@ -626,6 +675,9 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
         status = parse_delay_imports(data, size, image, delay_import_rva, delay_import_size);
     if (status == COMTRACE_PE_SUCCESS)
         status = parse_exports(data, size, image, export_rva, export_size);
+    if (status == COMTRACE_PE_SUCCESS)
+        status = comtrace_pe_inspect_extra_data(data, size, image,
+            &resource_directory, &tls_directory, &load_config_directory, &debug_directory);
     if (status != COMTRACE_PE_SUCCESS) {
         comtrace_pe_image_destroy(image);
         return status;

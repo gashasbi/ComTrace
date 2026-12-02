@@ -82,6 +82,7 @@ add_library(ComTraceAnalysis STATIC
     src/object_identity_compare.c
     src/trace_compare.c
     src/pe_inspect.c
+    src/pe_metadata.c
 )
 target_include_directories(ComTraceAnalysis PUBLIC src)
 target_link_libraries(ComTraceAnalysis PUBLIC ComTraceEtw ComTraceArchiveIO ComTraceDataModel)
@@ -919,7 +920,6 @@ install(FILES
     include/comtrace_lifetime.h
     include/comtrace_dde.h
     include/comtrace_analysis.h
-    src/pe_inspect.h
     DESTINATION include
 )
 install(FILES README.md LICENSE DESTINATION .)

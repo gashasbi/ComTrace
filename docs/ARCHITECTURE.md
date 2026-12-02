@@ -45,12 +45,12 @@ ComTraceDdeInstrumentation
 |---|---|---|
 | `ComTraceEtw` | ETL event decoding and property formatting, owned event records, event catalog, COM/OLE/DDE event extraction, COM identity | `Tdh`, `Advapi32` |
 | `ComTraceArchiveIO` | CTRA reader and checksum implementation | `Advapi32` |
-| `ComTraceAnalysis` | COM lifetime analysis, process lifecycle, COM/OLE/RPC/DDE timelines, RPC endpoint model, relationship/protocol graphs, object identity comparison, trace comparison | `ComTraceEtw`, `ComTraceArchiveIO` |
+| `ComTraceAnalysis` | COM lifetime analysis, process lifecycle, COM/OLE/RPC/DDE timelines, RPC endpoint model, relationship/protocol graphs, object identity comparison, trace comparison, defensive PE32/PE32+ inspection and metadata adapters | `ComTraceEtw`, `ComTraceArchiveIO`, `ComTraceDataModel` |
 | `ComTraceInspection` | ETL inspection and property presentation | `ComTraceAnalysis`, `ComTraceEtw`, `Ws2_32` |
 | `ComTraceCapture` | ETW capture | `Advapi32` |
-| `ComTrace` | Primary CLI entry point and orchestration | `ComTraceInspection`, `ComTraceCapture`, `ComTraceComRegistry` |
+| `ComTrace` | Primary CLI entry point and orchestration | `ComTraceInspection`, `ComTraceCapture`, `ComTraceComRegistry`, `ComTraceAnalysis`, `ComTraceDataModel` |
 | `ComTraceComRegistry` | Read-only CLSID/IID registration inventory with explicit hive and registry-view provenance | `Advapi32`, `Ole32` |
-| `ComTraceArchive` | ETL-to-CTRA conversion and archive CLI; owns the writer/ETL adapter sources | `ComTraceArchiveIO`, `Advapi32` |
+| `ComTraceArchive` | ETL-to-CTRA conversion and archive CLI; owns the writer/ETL adapter sources | `ComTraceArchiveIO`, `ComTraceAnalysis`, `Advapi32` |
 | `ComTraceLifetimeInstrumentation` | Optional application-side COM lifetime instrumentation | `Advapi32`, `Ole32` |
 | `ComTraceDdeInstrumentation` | Optional application-side DDE instrumentation | `Advapi32` |
 
@@ -79,17 +79,19 @@ The archive test surface includes:
 | Lifecycle and analysis | `process_lifecycle.c`, `com_lifetime_analysis.c`, `object_identity_compare.c` | Resolve process generations, aggregate instrumented COM lifetimes, compare object identities |
 | Timelines | `com_timeline.c`, `ole_timeline.c`, `rpc_timeline.c`, `rpc_endpoint.c`, `dde_timeline.c` | Pair observations, preserve unmatched/ambiguous cases, correlate protocol activity |
 | Relationship graph | `relationship_graph.c`, `protocol_graph.c` | Build trace-local nodes and evidence-backed edges across COM/OLE/RPC/DDE/process observations |
+| Static PE analysis | `pe_inspect.c`, `pe_metadata.c` | Validate PE images and extract sections, imports/exports, resources/manifests, TLS metadata, load configuration, and CodeView/PDB references |
 | Trace comparison | `trace_compare.c` | Build per-trace summaries and compare event, object, lifetime, and timing data |
 | CTRA | `etl_archive.c`, `archive_writer.c`, `archive_reader.c`, `archive_checksum.c` | Convert ETL events to CTRA and validate/read/recover archives |
 | Application instrumentation | `com_lifetime.c`, `dde_instrumentation.c` | Optional APIs applications can use to emit additional lifecycle observations |
 
 ## Public and internal API boundaries
 
-The installed public headers currently expose the application instrumentation APIs. The COM registry catalog is currently an internal CLI/library boundary, not a promised stable external SDK:
-- `include/comtrace_lifetime.h`
-- `include/comtrace_dde.h`
+The installed public headers expose the application instrumentation APIs and the versioned analysis-document API:
+- include/comtrace_lifetime.h
+- include/comtrace_dde.h
+- include/comtrace_analysis.h
 
-The analysis, timeline, graph, ETL, and archive headers under `src/` are internal implementation interfaces. They must not be treated as a stable external SDK merely because multiple source files include them. A future SDK should be designed around explicit versioning, opaque handles where useful, ownership rules, and a deliberate C ABI.
+ComTraceDataModel is installed as a static library with comtrace_analysis.h. The analysis adapters, timeline, graph, ETL, archive, and PE headers under src/ remain internal implementation interfaces; they are not part of the installed SDK. In particular, pe_inspect.h is deliberately not installed as a public API because the PE reader remains an internal CLI/library boundary. The COM registry catalog is also internal. Any broader SDK should be designed around explicit versioning, opaque handles where useful, ownership rules, and a deliberate C ABI.
 
 The COM registry inventory is emitted as a separate versioned JSON document and does not extend CTRA. See [COM_FOUNDATION.md](COM_FOUNDATION.md) for scope and interpretation limits.
 
@@ -118,7 +120,7 @@ The current implementation has useful domain-specific structures:
 - Relationship graph nodes and edges.
 - Per-trace comparison summaries.
 
-These structures are not yet one shared, versioned analysis data model. [DATA_MODEL.md](DATA_MODEL.md) specifies the version 1 exchange model and incremental migration plan. Existing structures remain authoritative until tested adapters are introduced.
+The versioned comtrace.analysis model now provides a shared exchange format alongside the domain-specific structures. Tested C adapters export raw ETW evidence, process lifecycle, COM lifetime and timelines, OLE/RPC/DDE timelines, RPC endpoints, relationship graphs, registry inventory, PE metadata, and trace comparisons. ETL inspection can emit a combined analysis document with --inspect capture.etl --analysis-json; specialized registry, PE, and trace-comparison commands can also emit the same model. Existing domain structures remain authoritative, and the original ETL/CTRA files remain the complete raw evidence sources. See [DATA_MODEL.md](DATA_MODEL.md) for the schema, provenance rules, and migration status.
 
 ### Error and ownership model
 

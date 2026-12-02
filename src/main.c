@@ -90,7 +90,7 @@ static void print_usage(const wchar_t *program_name)
     wprintf(L"  & \"%ls\" --compare before.etl after.etl --analysis-json\n\n", program_name);
 
     wprintf(L"Inspect a PE image\n");
-    wprintf(L"  Read PE headers, sections, imports, delay imports, and exports.\n");
+    wprintf(L"  Read headers, sections, imports/exports, resources, manifests, TLS, load configuration, and PDB metadata.\n");
     wprintf(L"  Add --json for the central analysis document format.\n");
     wprintf(L"  & \"%ls\" --inspect-pe application.dll\n", program_name);
     wprintf(L"  & \"%ls\" --inspect-pe application.dll --json\n\n", program_name);
@@ -889,6 +889,25 @@ static char *wide_to_utf8(const wchar_t *value)
     return result;
 }
 
+
+static wchar_t *utf8_to_wide(const char *value)
+{
+    int required;
+    wchar_t *result;
+    if (value == NULL) return NULL;
+    required = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        value, -1, NULL, 0);
+    if (required <= 0) return NULL;
+    result = (wchar_t *)malloc((size_t)required * sizeof(*result));
+    if (result == NULL) return NULL;
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        value, -1, result, required) != required) {
+        free(result);
+        return NULL;
+    }
+    return result;
+}
+
 static int run_pe_inspection(const wchar_t *path, int json_output)
 {
     COMTRACE_PE_IMAGE image;
@@ -960,6 +979,65 @@ static int run_pe_inspection(const wchar_t *path, int json_output)
                 section->name, section->virtual_address, section->virtual_size,
                 section->raw_size, section->characteristics);
         }
+
+        wprintf(L"  Resources: %zu\n", image.resource_count);
+        for (index = 0U; index < image.resource_count; ++index) {
+            const COMTRACE_PE_RESOURCE *item = &image.resources[index];
+            wchar_t *type_name = utf8_to_wide(item->type_name);
+            wchar_t *name = utf8_to_wide(item->name);
+            wchar_t *language = utf8_to_wide(item->language_name);
+            wprintf(L"    %ls / %ls / %ls RVA=0x%08X size=%u code_page=%u\n",
+                type_name != NULL ? type_name : L"(invalid type name)",
+                name != NULL ? name : L"(invalid resource name)",
+                language != NULL ? language : L"(invalid language name)",
+                item->data_rva, item->data_size, item->code_page);
+            if (item->is_manifest) {
+                size_t manifest_length = item->manifest_text != NULL ?
+                    strlen(item->manifest_text) : 0U;
+                wprintf(L"      Manifest: %ls (%zu UTF-8 bytes)\n",
+                    item->manifest_text != NULL ? L"decoded" : L"not decoded",
+                    manifest_length);
+            }
+            free(type_name);
+            free(name);
+            free(language);
+        }
+        if (image.has_tls_directory) {
+            wprintf(L"  TLS directory: start=0x%llX end=0x%llX index=0x%llX zero_fill=%u characteristics=0x%08X\n",
+                (unsigned long long)image.tls_start_raw_data_va,
+                (unsigned long long)image.tls_end_raw_data_va,
+                (unsigned long long)image.tls_index_va,
+                image.tls_zero_fill_size, image.tls_characteristics);
+            wprintf(L"  TLS callbacks: %zu\n", image.tls_callback_count);
+            for (index = 0U; index < image.tls_callback_count; ++index)
+                wprintf(L"    RVA=0x%08X\n", image.tls_callbacks[index].rva);
+        }
+        if (image.has_load_config) {
+            const COMTRACE_PE_LOAD_CONFIG *config = &image.load_config;
+            wprintf(L"  Load configuration: size=%u\n", config->declared_size);
+            if (config->declared_size >= 12U)
+                wprintf(L"    Version=%u.%u timestamp=%u\n",
+                    config->major_version, config->minor_version, config->timestamp);
+            if (config->declared_size >= (image.is_64_bit ? 96U : 64U))
+                wprintf(L"    Security cookie VA: 0x%llX\n",
+                    (unsigned long long)config->security_cookie_va);
+            if (config->declared_size >= (image.is_64_bit ? 148U : 92U))
+                wprintf(L"    Guard flags: 0x%08X\n", config->guard_flags);
+        }
+        wprintf(L"  Debug entries: %zu\n", image.debug_entry_count);
+        for (index = 0U; index < image.debug_entry_count; ++index) {
+            const COMTRACE_PE_DEBUG_ENTRY *item = &image.debug_entries[index];
+            wprintf(L"    Type=%u timestamp=%u data_size=%u\n",
+                item->type, item->timestamp, item->data_size);
+            if (item->has_pdb_info) {
+                wchar_t *pdb_path = utf8_to_wide(item->pdb_path);
+                wprintf(L"      PDB GUID=%hs age=%u path=%ls\n",
+                    item->pdb_guid, item->pdb_age,
+                    pdb_path != NULL ? pdb_path : L"(unavailable UTF-8 path)");
+                free(pdb_path);
+            }
+        }
+
         wprintf(L"  Imports: %zu\n", image.import_count);
         for (index = 0U; index < image.import_count; ++index) {
             const COMTRACE_PE_IMPORT *item = &image.imports[index];

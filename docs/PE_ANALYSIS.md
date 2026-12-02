@@ -1,9 +1,19 @@
 # PE static inspection
 
-ComTrace's PE reader validates the DOS and NT headers, supports PE32 and PE32+, records machine/architecture, image base, entry point, image size, checksum, characteristics, and section metadata, and walks the export, static import, and delay-load import tables. It records named and ordinal imports and exports, including forwarded exports.
+ComTrace's bounded PE reader validates DOS and NT headers, PE32/PE32+ optional headers, sections, and file-backed RVA mappings. It records architecture, image metadata, named and ordinal imports/exports, delay imports, and forwarded exports.
 
-Static imports and delay-load imports are declarations in the image's import tables. They are not proof that a module was loaded in a particular process. Runtime module loads must remain separate observations backed by ETW or another runtime source.
+The reader also walks the resource directory with depth and entry limits. Resource type, name, language, data RVA, byte length, and code page are retained. RT_MANIFEST resources are decoded as UTF-8 or UTF-16LE when the payload is valid and no larger than 1 MiB; malformed or unsupported encodings remain represented as resource metadata without fabricated text.
 
-PE data can be exported into the central analysis model as a `binary_module` with `binary_section`, `binary_export`, and `binary_import` entities, linked by evidence-backed `binary_module_contains_section`, `binary_module_has_export`, and `binary_module_has_import` relationships. Each import is explicitly marked `static_import_table`; it is not treated as a runtime module-load observation.
+TLS inspection records the template VA fields, zero-fill and characteristics, and each validated callback RVA. The shared analysis JSON includes a `binary_tls_directory` entity with those directory fields plus one `binary_tls_callback` entity per listed callback. Load-configuration inspection is version-size-aware: it reads only fields covered by the structure's declared size and reports the security-cookie, SafeSEH, and Control Flow Guard pointer/count metadata that is present. Debug-directory entries are retained, and CodeView RSDS records expose the PDB GUID, age, and bounded path. A PDB path is a reference embedded in the binary, not proof that the PDB is available or matches a downloaded file.
 
-The current reader does not execute images and does not resolve forwarded exports, bound imports, API-set redirection, relocation results, or runtime loader state. A malformed or unsupported image is rejected rather than partially interpreted as a valid image. The parser API accepts an in-memory buffer for deterministic tests and a file path for normal use.
+Static imports and delay-load imports are declarations in the image's import tables. They are not proof that a module was loaded in a particular process. Runtime module loads must remain separate observations backed by ETW or another runtime source. Likewise, TLS callback RVAs and load-configuration metadata describe image contents, not runtime execution.
+
+The reader does not execute images or resolve forwarded exports, bound imports, API-set redirection, relocation results, or runtime loader state. Resource traversal is limited to three standard levels and 4,096 entries; TLS callback arrays are limited to 256 entries; CodeView paths and manifest extraction are bounded. A malformed or unsupported directory causes the PE inspection to fail rather than being silently reinterpreted.
+
+PE resources, TLS callbacks, load configuration, and debug-directory records are also exported as evidence-backed `binary_resource`, `binary_tls_callback`, `binary_load_configuration`, and `binary_debug_entry` entities. CodeView PDB GUID, age, and path remain static embedded references. PE data is exported into the central analysis model. The text CLI reports resource entries, manifest decode status, TLS directory/callback metadata, selected load-configuration values, and CodeView PDB identity. The JSON CLI preserves these observations in the shared model. The parser accepts an in-memory buffer for deterministic fixture testing and a file path for normal CLI use. Directory offsets, RVAs, arithmetic, and raw-data bounds are validated before access.
+
+## Format references
+
+- [Microsoft PE format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
+- [Microsoft symbol files](https://learn.microsoft.com/en-us/windows/win32/debug/symbol-files)
+- [CodeView RSDS PDB reference](https://github.com/dotnet/runtime/blob/main/docs/design/specs/PE-COFF.md)

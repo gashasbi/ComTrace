@@ -231,6 +231,11 @@
             "binary_import",
             "binary_section",
             "binary_export",
+            "binary_resource",
+            "binary_tls_directory",
+            "binary_tls_callback",
+            "binary_load_configuration",
+            "binary_debug_entry",
             "trace_comparison",
             "trace_event_type_diff",
             "trace_object_diff",
@@ -328,6 +333,11 @@
             "binary_module_has_import",
             "binary_module_contains_section",
             "binary_module_has_export",
+            "binary_module_has_resource",
+            "binary_module_has_tls_directory",
+            "binary_module_has_tls_callback",
+            "binary_module_has_load_configuration",
+            "binary_module_has_debug_entry",
             "other"
           ]
         },

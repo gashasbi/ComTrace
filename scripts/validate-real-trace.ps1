@@ -205,6 +205,7 @@ $environmentInfo = [ordered]@{
 }
 $archivePath = Join-Path $OutputDirectory "comtrace-$runId.ctra"
 $inspectPath = Join-Path $OutputDirectory "comtrace-$runId-inspect.txt"
+$analysisJsonPath = Join-Path $OutputDirectory "comtrace-$runId-analysis.json"
 $searchPath = Join-Path $OutputDirectory "comtrace-$runId-com-search.txt"
 $oleSearchPath = Join-Path $OutputDirectory "comtrace-$runId-ole-search.txt"
 $rundownSearchPath = Join-Path $OutputDirectory "comtrace-$runId-com-rundown-search.txt"
@@ -412,6 +413,27 @@ else {
         throw "ETL inspection report is empty: $inspectPath"
     }
 }
+
+Write-Host "Exporting ETL analysis JSON."
+$analysisJsonOutput = Invoke-NativeCommand -Executable $ComTraceExe -Arguments @("--inspect", $EtlPath, "--analysis-json") -Description "ETL analysis JSON export" -TimeoutSeconds $InspectionTimeoutSeconds
+Set-Content -LiteralPath $analysisJsonPath -Value $analysisJsonOutput -Encoding UTF8
+try {
+    $analysisDocument = $analysisJsonOutput | ConvertFrom-Json -AsHashtable -Depth 100
+}
+catch {
+    throw "ETL analysis JSON could not be parsed: $($_.Exception.Message)"
+}
+if ($analysisDocument.schema_id -ne "comtrace.analysis" -or
+    $analysisDocument.schema_version -ne 1 -or
+    $analysisDocument.sources.Count -ne 1 -or
+    $analysisDocument.sources[0].kind -ne "etl" -or
+    $analysisDocument.evidence.Count -eq 0 -or
+    $analysisDocument.entities.Count -eq 0) {
+    throw "ETL analysis JSON omitted its schema, ETL source, evidence, or derived entities. Review $analysisJsonPath"
+}
+$analysisEntityCount = [UInt64]$analysisDocument.entities.Count
+$analysisEvidenceCount = [UInt64]$analysisDocument.evidence.Count
+Remove-Variable analysisJsonOutput, analysisDocument
 
 $rpcTimelineMatch = [regex]::Match(
     $inspectOutput,
@@ -841,6 +863,9 @@ $summary = [ordered]@{
     environment = $environmentInfo
     etl_path = $EtlPath
     archive_path = $archivePath
+    analysis_json_path = $analysisJsonPath
+    analysis_entities = $analysisEntityCount
+    analysis_evidence = $analysisEvidenceCount
     events = $report.left.events
     event_types = $report.left.event_types
     process_start_events = $processStartCount

@@ -17,7 +17,7 @@ typedef struct {
 
 static int test_pe64(void)
 {
-    unsigned char bytes[1024] = { 0 };
+    unsigned char bytes[2048] = { 0 };
     IMAGE_DOS_HEADER dos;
     IMAGE_FILE_HEADER file_header;
     IMAGE_OPTIONAL_HEADER64 optional;
@@ -49,24 +49,36 @@ static int test_pe64(void)
     optional.SizeOfImage = 0x2000U;
     optional.SizeOfHeaders = 0x200U;
     optional.NumberOfRvaAndSizes = IMAGE_NUMBEROF_DIRECTORY_ENTRIES;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].VirtualAddress = 0x1100U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].Size = sizeof(IMAGE_TLS_DIRECTORY64);
     memcpy(bytes + optional_offset, &optional, sizeof(optional));
 
     memset(&section, 0, sizeof(section));
     memcpy(section.Name, ".text", 5U);
-    section.Misc.VirtualSize = 0x200U;
+    section.Misc.VirtualSize = 0x400U;
     section.VirtualAddress = 0x1000U;
-    section.SizeOfRawData = 0x200U;
+    section.SizeOfRawData = 0x400U;
     section.PointerToRawData = 0x200U;
     section.Characteristics = IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE;
     memcpy(bytes + section_offset, &section, sizeof(section));
 
 
+
+    {
+        IMAGE_TLS_DIRECTORY64 tls;
+        uint64_t callback_values[2] = { 0x140001010ULL, 0ULL };
+        memset(&tls, 0, sizeof(tls));
+        tls.AddressOfCallBacks = 0x140001140ULL;
+        memcpy(bytes + 0x300U, &tls, sizeof(tls));
+        memcpy(bytes + 0x340U, callback_values, sizeof(callback_values));
+    }
     status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
     if (status != COMTRACE_PE_SUCCESS || !image.is_64_bit ||
         image.machine != IMAGE_FILE_MACHINE_AMD64 ||
         strcmp(image.architecture, "x64") != 0 ||
         image.image_base != 0x140000000ULL ||
-        image.section_count_owned != 1U || image.import_count != 0U) {
+        image.section_count_owned != 1U || image.import_count != 0U ||
+        image.tls_callback_count != 1U || image.tls_callbacks[0].rva != 0x1010U) {
         comtrace_pe_image_destroy(&image);
         return 0;
     }
@@ -97,7 +109,7 @@ static int test_invalid_images(void)
 
 int main(void)
 {
-    unsigned char bytes[1024] = { 0 };
+    unsigned char bytes[2048] = { 0 };
     IMAGE_DOS_HEADER dos;
     IMAGE_FILE_HEADER file_header;
     IMAGE_OPTIONAL_HEADER32 optional;
@@ -138,13 +150,21 @@ int main(void)
     optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].Size = sizeof(TEST_DELAY_IMPORT_DESCRIPTOR) * 2U;
     optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress = 0x1120U;
     optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size = 0x80U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_RESOURCE].VirtualAddress = 0x11C0U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_RESOURCE].Size = 0x58U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].VirtualAddress = 0x1270U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].Size = 24U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG].VirtualAddress = 0x12B0U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG].Size = 92U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG].VirtualAddress = 0x1370U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG].Size = sizeof(IMAGE_DEBUG_DIRECTORY);
     memcpy(bytes + optional_offset, &optional, sizeof(optional));
 
     memset(&section, 0, sizeof(section));
     memcpy(section.Name, ".rdata", 6U);
-    section.Misc.VirtualSize = 0x200U;
+    section.Misc.VirtualSize = 0x400U;
     section.VirtualAddress = 0x1000U;
-    section.SizeOfRawData = 0x200U;
+    section.SizeOfRawData = 0x400U;
     section.PointerToRawData = 0x200U;
     section.Characteristics = IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ;
     memcpy(bytes + section_offset, &section, sizeof(section));
@@ -194,6 +214,57 @@ int main(void)
     }
 
 
+
+    {
+        const uint16_t counts[2] = { 0U, 1U };
+        const uint32_t type_entry[2] = { 24U, 0x80000018U };
+        const uint32_t name_entry[2] = { 1U, 0x80000030U };
+        const uint32_t language_entry[2] = { 1033U, 0x48U };
+        const uint32_t resource_data[4] = { 0x1260U, 11U, 65001U, 0U };
+        const char manifest[] = "<assembly/>";
+        const uint32_t tls_fields[6] = {
+            0x00401300U, 0x00401310U, 0x00401320U, 0x004012A0U, 0U, 0U
+        };
+        const uint32_t tls_callbacks[2] = { 0x00401300U, 0U };
+        unsigned char load_config[92] = { 0 };
+        IMAGE_DEBUG_DIRECTORY debug_directory;
+        GUID pdb_guid = { 0x12345678U, 0x1234U, 0x5678U,
+            { 0x90U, 0xabU, 0xcdU, 0xefU, 0x01U, 0x23U, 0x45U, 0x67U } };
+        uint32_t load_size = (uint32_t)sizeof(load_config);
+        uint32_t security_cookie = 0x00401350U;
+        uint32_t guard_flags = 0x500U;
+        uint32_t pdb_age = 2U;
+        const char pdb_path[] = "C:\\symbols\\fixture.pdb";
+        const uint32_t rsds_size = 24U + (uint32_t)sizeof(pdb_path);
+
+        memcpy(bytes + 0x3CCU, counts, sizeof(counts));
+        memcpy(bytes + 0x3D0U, type_entry, sizeof(type_entry));
+        memcpy(bytes + 0x3E4U, counts, sizeof(counts));
+        memcpy(bytes + 0x3E8U, name_entry, sizeof(name_entry));
+        memcpy(bytes + 0x3FCU, counts, sizeof(counts));
+        memcpy(bytes + 0x400U, language_entry, sizeof(language_entry));
+        memcpy(bytes + 0x408U, resource_data, sizeof(resource_data));
+        memcpy(bytes + 0x460U, manifest, sizeof(manifest) - 1U);
+        memcpy(bytes + 0x470U, tls_fields, sizeof(tls_fields));
+        memcpy(bytes + 0x4A0U, tls_callbacks, sizeof(tls_callbacks));
+        memcpy(load_config, &load_size, sizeof(load_size));
+        memcpy(load_config + 60U, &security_cookie, sizeof(security_cookie));
+        memcpy(load_config + 88U, &guard_flags, sizeof(guard_flags));
+        memcpy(bytes + 0x4B0U, load_config, sizeof(load_config));
+
+        memset(&debug_directory, 0, sizeof(debug_directory));
+        debug_directory.TimeDateStamp = 1700000000U;
+        debug_directory.Type = IMAGE_DEBUG_TYPE_CODEVIEW;
+        debug_directory.SizeOfData = rsds_size;
+        debug_directory.AddressOfRawData = 0x13B0U;
+        debug_directory.PointerToRawData = 0x5B0U;
+        memcpy(bytes + 0x570U, &debug_directory, sizeof(debug_directory));
+        memcpy(bytes + 0x5B0U, "RSDS", 4U);
+        memcpy(bytes + 0x5B4U, &pdb_guid, sizeof(pdb_guid));
+        memcpy(bytes + 0x5C4U, &pdb_age, sizeof(pdb_age));
+        memcpy(bytes + 0x5C8U, pdb_path, sizeof(pdb_path));
+    }
+
     status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
     if (status != COMTRACE_PE_SUCCESS || image.machine != IMAGE_FILE_MACHINE_I386 ||
         strcmp(image.architecture, "x86") != 0 || image.section_count_owned != 1U ||
@@ -204,7 +275,21 @@ int main(void)
         image.export_count != 2U || image.exports[0].name == NULL ||
         strcmp(image.exports[0].name, "CoCreateInstance") != 0 ||
         image.exports[0].forwarder != NULL || image.exports[1].forwarder == NULL ||
-        strcmp(image.exports[1].forwarder, "OLE32.CoCreateInstance") != 0) {
+        strcmp(image.exports[1].forwarder, "OLE32.CoCreateInstance") != 0 ||
+        image.resource_count != 1U || strcmp(image.resources[0].type_name, "#24") != 0 ||
+        strcmp(image.resources[0].name, "#1") != 0 ||
+        !image.resources[0].has_language_id || image.resources[0].language_id != 1033U ||
+        !image.resources[0].is_manifest || image.resources[0].manifest_text == NULL ||
+        strcmp(image.resources[0].manifest_text, "<assembly/>") != 0 ||
+        image.tls_callback_count != 1U || image.tls_callbacks[0].rva != 0x1300U ||
+        !image.has_tls_directory ||
+        !image.has_load_config || image.load_config.declared_size != 92U ||
+        image.load_config.security_cookie_va != 0x00401350U ||
+        image.load_config.guard_flags != 0x500U ||
+        image.debug_entry_count != 1U || !image.debug_entries[0].has_pdb_info ||
+        strcmp(image.debug_entries[0].pdb_path, "C:\\symbols\\fixture.pdb") != 0 ||
+        strcmp(image.debug_entries[0].pdb_guid, "12345678-1234-5678-90AB-CDEF01234567") != 0 ||
+        image.debug_entries[0].pdb_age != 2U) {
         fprintf(stderr, "status=%d machine=%u arch=%s sections=%zu imports=%zu module=%s symbol=%s exports=%zu export0=%s forwarder0=%s export1forwarder=%s\n",
             (int)status, (unsigned int)image.machine, image.architecture,
             image.section_count_owned, image.import_count,
@@ -246,7 +331,15 @@ int main(void)
             strstr(json, "CoCreateInstance") == NULL ||
             strstr(json, "OLE32.CoCreateInstance") == NULL ||
             strstr(json, "CreateFileW") == NULL ||
-            strstr(json, "MessageBoxW") == NULL) {
+            strstr(json, "MessageBoxW") == NULL ||
+            strstr(json, "binary_resource") == NULL ||
+            strstr(json, "binary_tls_directory") == NULL ||
+            strstr(json, "binary_module_has_tls_directory") == NULL ||
+            strstr(json, "binary_tls_callback") == NULL ||
+            strstr(json, "binary_load_configuration") == NULL ||
+            strstr(json, "binary_debug_entry") == NULL ||
+            strstr(json, "fixture.pdb") == NULL ||
+            strstr(json, "<assembly/>") == NULL) {
             comtrace_analysis_json_free(json);
             comtrace_analysis_document_destroy(&document);
             comtrace_pe_image_destroy(&image);
@@ -270,6 +363,21 @@ int main(void)
             return 1;
         }
         comtrace_pe_image_destroy(&image);
+    }
+
+    {
+        uint32_t self_referencing_directory = 0x80000000U;
+        memcpy(bytes + 0x3D4U, &self_referencing_directory, sizeof(self_referencing_directory));
+        status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
+        if (status != COMTRACE_PE_INVALID_IMAGE) {
+            comtrace_pe_image_destroy(&image);
+            fputs("PE resource cycle validation failed\n", stderr);
+            return 1;
+        }
+        {
+            const uint32_t restored_target = 0x80000018U;
+            memcpy(bytes + 0x3D4U, &restored_target, sizeof(restored_target));
+        }
     }
     if (!test_pe64() || !test_invalid_images()) {
         fputs("PE64 or malformed image test failed\\n", stderr);

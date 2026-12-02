@@ -93,7 +93,7 @@ static int valid_entity_type(const char *value)
     static const char *const allowed[] = {
         "process", "thread", "activity", "call", "com_object", "clsid", "iid",
         "ipid", "rpc_call", "rpc_interface", "dde_conversation", "dde_transaction",
-        "dde_callback", "ole_operation", "binary_module", "binary_import", "binary_section", "binary_export", "trace_comparison", "trace_event_type_diff", "trace_object_diff", "trace_lifetime_object_diff", "registry_activation"
+        "dde_callback", "ole_operation", "binary_module", "binary_import", "binary_section", "binary_export", "binary_resource", "binary_tls_directory", "binary_tls_callback", "binary_load_configuration", "binary_debug_entry", "trace_comparison", "trace_event_type_diff", "trace_object_diff", "trace_lifetime_object_diff", "registry_activation"
     };
     return is_one_of(value, allowed, sizeof(allowed) / sizeof(allowed[0]));
 }
@@ -118,7 +118,7 @@ static int valid_relationship_type(const char *value)
         "object_exposes_iid", "ole_operation_uses_data_object",
         "rpc_call_correlates_with_com_call", "process_observes_ole_operation",
         "thread_completes_ole_operation", "process_owns_dde_callback",
-        "thread_receives_dde_callback", "dde_callback_has_correlation", "binary_module_has_import", "binary_module_contains_section", "binary_module_has_export", "other"
+        "thread_receives_dde_callback", "dde_callback_has_correlation", "binary_module_has_import", "binary_module_contains_section", "binary_module_has_export", "binary_module_has_resource", "binary_module_has_tls_directory", "binary_module_has_tls_callback", "binary_module_has_load_configuration", "binary_module_has_debug_entry", "other"
     };
     return is_one_of(value, allowed, sizeof(allowed) / sizeof(allowed[0]));
 }
