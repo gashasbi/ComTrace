@@ -526,6 +526,21 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_com_timeline(
             attributes[attribute_count].key = "stop_timestamp";
             attributes[attribute_count++].value = stop_timestamp;
         }
+        if (record->has_start) {
+            if (!format_unsigned(start, sizeof(start), record->start_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "start_timestamp";
+            attributes[attribute_count++].value = start;
+        }
+        if (record->has_completion) {
+            if (!format_unsigned(completion, sizeof(completion), record->completion_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "completion_timestamp";
+            attributes[attribute_count++].value = completion;
+        }
+        if (record->has_callback) {
+            if (!format_unsigned(callback, sizeof(callback), record->callback_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "callback_timestamp";
+            attributes[attribute_count++].value = callback;
+        }
         if (record->has_duration) {
             if (!format_unsigned(duration, sizeof(duration), record->duration_ticks)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
             attributes[attribute_count].key = "duration_ticks";
@@ -958,9 +973,12 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
         const COMTRACE_DDE_TIMELINE_RECORD *record = &timeline->records[index];
         const char *type = record->transaction_instance_id != 0ULL ? "dde_transaction" :
             (record->conversation_id != 0ULL ? "dde_conversation" : "dde_callback");
-        char entity_id[64], evidence_id[80], pid[32], tid[32], transaction[32];
-        char correlation[32], item[1024], service[1024], topic[1024], result[32], duration[32];
-        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[5], attributes[12];
+        char entity_id[64], evidence_id[80], pid[32], tid[32], instance[32], conversation[32];
+        char conversation_correlation[32], transaction[32], correlation[32], transaction_id[32];
+        char item[1024], service[1024], topic[1024], result[32], duration[32];
+        char transaction_type[32], format[32], data_size[32], start[32], completion[32];
+        char callback[32], opened[32], closed[32], close_result[32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[8], attributes[20];
         size_t identity_count = 0U, attribute_count = 0U;
         COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
         COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT reference_details;
@@ -976,6 +994,10 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
         if (count < 0 || (size_t)count >= sizeof(evidence_id) ||
             !format_unsigned(pid, sizeof(pid), record->process_id) ||
             !format_unsigned(tid, sizeof(tid), record->thread_id) ||
+            !format_unsigned(instance, sizeof(instance), record->dde_instance_id) ||
+            !format_unsigned(transaction_type, sizeof(transaction_type), record->transaction_type) ||
+            !format_unsigned(format, sizeof(format), record->format) ||
+            !format_unsigned(data_size, sizeof(data_size), record->data_size) ||
             !wide_to_utf8(record->item, item, sizeof(item)) ||
             !wide_to_utf8(record->service, service, sizeof(service)) ||
             !wide_to_utf8(record->topic, topic, sizeof(topic)) ||
@@ -985,6 +1007,20 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
         identity[identity_count++].value = pid;
         identity[identity_count].key = "thread_id";
         identity[identity_count++].value = tid;
+        identity[identity_count].key = "dde_instance_id";
+        identity[identity_count++].value = instance;
+        if (record->conversation_id != 0ULL) {
+            if (!format_unsigned(conversation, sizeof(conversation), record->conversation_id))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "conversation_id";
+            identity[identity_count++].value = conversation;
+        }
+        if (record->conversation_correlation_id != 0ULL) {
+            if (!format_unsigned(conversation_correlation, sizeof(conversation_correlation),
+                record->conversation_correlation_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "conversation_correlation_id";
+            identity[identity_count++].value = conversation_correlation;
+        }
         if (record->transaction_instance_id != 0ULL) {
             if (!format_unsigned(transaction, sizeof(transaction), record->transaction_instance_id))
                 return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
@@ -997,6 +1033,12 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
             identity[identity_count].key = "transaction_correlation_id";
             identity[identity_count++].value = correlation;
         }
+        if (record->dde_transaction_id != 0U) {
+            if (!format_unsigned(transaction_id, sizeof(transaction_id), record->dde_transaction_id))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "dde_transaction_id";
+            identity[identity_count++].value = transaction_id;
+        }
         attributes[attribute_count].key = "item";
         attributes[attribute_count++].value = item;
         attributes[attribute_count].key = "service";
@@ -1005,6 +1047,12 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
         attributes[attribute_count++].value = topic;
         attributes[attribute_count].key = "result";
         attributes[attribute_count++].value = result;
+        attributes[attribute_count].key = "transaction_type";
+        attributes[attribute_count++].value = transaction_type;
+        attributes[attribute_count].key = "format";
+        attributes[attribute_count++].value = format;
+        attributes[attribute_count].key = "data_size";
+        attributes[attribute_count++].value = data_size;
         attributes[attribute_count].key = "role";
         attributes[attribute_count++].value = record->role == COMTRACE_DDE_ROLE_CLIENT ? "client" :
             (record->role == COMTRACE_DDE_ROLE_SERVER ? "server" : "unknown");
@@ -1016,6 +1064,20 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
         attributes[attribute_count++].value = record->invalid_duration_order ? "true" : "false";
         attributes[attribute_count].key = "metadata_mismatch";
         attributes[attribute_count++].value = record->metadata_mismatch ? "true" : "false";
+        if (record->has_opened) {
+            if (!format_unsigned(opened, sizeof(opened), record->opened_timestamp)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "opened_timestamp";
+            attributes[attribute_count++].value = opened;
+        }
+        if (record->has_closed) {
+            if (!format_unsigned(closed, sizeof(closed), record->closed_timestamp) ||
+                !format_unsigned(close_result, sizeof(close_result), record->close_result))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "closed_timestamp";
+            attributes[attribute_count++].value = closed;
+            attributes[attribute_count].key = "close_result";
+            attributes[attribute_count++].value = close_result;
+        }
         if (record->has_duration) {
             if (!format_unsigned(duration, sizeof(duration), record->duration_ticks))
                 return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
