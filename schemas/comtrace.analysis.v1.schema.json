@@ -221,6 +221,7 @@
             "binary_module",
             "binary_import",
             "binary_section",
+            "binary_export",
             "trace_comparison",
             "trace_event_type_diff",
             "trace_object_diff",
@@ -313,6 +314,7 @@
             "dde_callback_has_correlation",
             "binary_module_has_import",
             "binary_module_contains_section",
+            "binary_module_has_export",
             "other"
           ]
         },

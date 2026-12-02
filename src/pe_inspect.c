@@ -211,6 +211,169 @@ static int delay_address_to_rva(
     return 1;
 }
 
+
+static COMTRACE_PE_STATUS append_export(
+    COMTRACE_PE_IMAGE *image,
+    const char *name,
+    const char *forwarder,
+    uint32_t ordinal,
+    uint32_t function_rva)
+{
+    COMTRACE_PE_EXPORT *next;
+    size_t count = image->export_count;
+    if (count >= SIZE_MAX / sizeof(*next)) return COMTRACE_PE_ALLOCATION_FAILED;
+    next = (COMTRACE_PE_EXPORT *)realloc(image->exports, (count + 1U) * sizeof(*next));
+    if (next == NULL) return COMTRACE_PE_ALLOCATION_FAILED;
+    image->exports = next;
+    memset(&image->exports[count], 0, sizeof(image->exports[count]));
+    if (name != NULL) {
+        image->exports[count].name = (char *)malloc(strlen(name) + 1U);
+        if (image->exports[count].name == NULL) return COMTRACE_PE_ALLOCATION_FAILED;
+        strcpy_s(image->exports[count].name, strlen(name) + 1U, name);
+    }
+    if (forwarder != NULL) {
+        image->exports[count].forwarder = (char *)malloc(strlen(forwarder) + 1U);
+        if (image->exports[count].forwarder == NULL) {
+            free(image->exports[count].name);
+            image->exports[count].name = NULL;
+            return COMTRACE_PE_ALLOCATION_FAILED;
+        }
+        strcpy_s(image->exports[count].forwarder, strlen(forwarder) + 1U, forwarder);
+    }
+    image->exports[count].ordinal = ordinal;
+    image->exports[count].function_rva = function_rva;
+    image->export_count = count + 1U;
+    return COMTRACE_PE_SUCCESS;
+}
+
+static COMTRACE_PE_STATUS read_export_forwarder(
+    const unsigned char *data,
+    size_t size,
+    const COMTRACE_PE_IMAGE *image,
+    uint32_t export_rva,
+    uint32_t export_size,
+    uint32_t function_rva,
+    char **forwarder)
+{
+    size_t offset;
+    uint64_t directory_end = (uint64_t)export_rva + export_size;
+    *forwarder = NULL;
+    if ((uint64_t)function_rva < export_rva || (uint64_t)function_rva >= directory_end)
+        return COMTRACE_PE_SUCCESS;
+    if (!rva_to_offset(image, function_rva, 1U, size, &offset))
+        return COMTRACE_PE_INVALID_IMAGE;
+    *forwarder = copy_ascii_string(data, size, offset);
+    return *forwarder == NULL ? COMTRACE_PE_INVALID_IMAGE : COMTRACE_PE_SUCCESS;
+}
+
+static COMTRACE_PE_STATUS parse_exports(
+    const unsigned char *data,
+    size_t size,
+    COMTRACE_PE_IMAGE *image,
+    uint32_t directory_rva,
+    uint32_t directory_size)
+{
+    IMAGE_EXPORT_DIRECTORY directory;
+    size_t directory_offset;
+    size_t functions_offset = 0U, names_offset = 0U, ordinals_offset = 0U;
+    unsigned char *named_functions = NULL;
+    size_t index;
+    COMTRACE_PE_STATUS status = COMTRACE_PE_SUCCESS;
+
+    if (directory_rva == 0U && directory_size == 0U) return COMTRACE_PE_SUCCESS;
+    if (directory_rva == 0U || directory_size < sizeof(directory) ||
+        !rva_to_offset(image, directory_rva, sizeof(directory), size, &directory_offset))
+        return COMTRACE_PE_INVALID_IMAGE;
+    memcpy(&directory, data + directory_offset, sizeof(directory));
+    if (directory.NumberOfFunctions > 65536U || directory.NumberOfNames > 65536U ||
+        directory.NumberOfNames > directory.NumberOfFunctions ||
+        (directory.NumberOfFunctions != 0U && directory.AddressOfFunctions == 0U) ||
+        (directory.NumberOfNames != 0U &&
+         (directory.AddressOfNames == 0U || directory.AddressOfNameOrdinals == 0U)))
+        return COMTRACE_PE_INVALID_IMAGE;
+    if (directory.NumberOfFunctions != 0U) {
+        size_t bytes = (size_t)directory.NumberOfFunctions * sizeof(uint32_t);
+        if (!rva_to_offset(image, directory.AddressOfFunctions, bytes, size, &functions_offset))
+            return COMTRACE_PE_INVALID_IMAGE;
+        named_functions = (unsigned char *)calloc(directory.NumberOfFunctions, 1U);
+        if (named_functions == NULL) return COMTRACE_PE_ALLOCATION_FAILED;
+    }
+    if (directory.NumberOfNames != 0U) {
+        size_t name_bytes = (size_t)directory.NumberOfNames * sizeof(uint32_t);
+        size_t ordinal_bytes = (size_t)directory.NumberOfNames * sizeof(uint16_t);
+        if (!rva_to_offset(image, directory.AddressOfNames, name_bytes, size, &names_offset) ||
+            !rva_to_offset(image, directory.AddressOfNameOrdinals, ordinal_bytes, size, &ordinals_offset)) {
+            free(named_functions);
+            return COMTRACE_PE_INVALID_IMAGE;
+        }
+    }
+
+    for (index = 0U; index < directory.NumberOfNames; ++index) {
+        uint32_t name_rva, function_rva;
+        uint16_t ordinal_index;
+        size_t name_offset;
+        char *name;
+        char *forwarder = NULL;
+        uint64_t ordinal_value;
+        memcpy(&name_rva, data + names_offset + index * sizeof(name_rva), sizeof(name_rva));
+        memcpy(&ordinal_index, data + ordinals_offset + index * sizeof(ordinal_index), sizeof(ordinal_index));
+        if (ordinal_index >= directory.NumberOfFunctions ||
+            !rva_to_offset(image, name_rva, 1U, size, &name_offset)) {
+            status = COMTRACE_PE_INVALID_IMAGE;
+            goto cleanup;
+        }
+        memcpy(&function_rva,
+            data + functions_offset + (size_t)ordinal_index * sizeof(function_rva),
+            sizeof(function_rva));
+        if (function_rva == 0U) {
+            status = COMTRACE_PE_INVALID_IMAGE;
+            goto cleanup;
+        }
+        name = copy_ascii_string(data, size, name_offset);
+        if (name == NULL) {
+            status = COMTRACE_PE_INVALID_IMAGE;
+            goto cleanup;
+        }
+        status = read_export_forwarder(data, size, image, directory_rva,
+            directory_size, function_rva, &forwarder);
+        if (status == COMTRACE_PE_SUCCESS) {
+            ordinal_value = (uint64_t)directory.Base + ordinal_index;
+            if (ordinal_value > UINT32_MAX) status = COMTRACE_PE_INVALID_IMAGE;
+            else status = append_export(image, name, forwarder,
+                (uint32_t)ordinal_value, function_rva);
+        }
+        free(name);
+        free(forwarder);
+        if (status != COMTRACE_PE_SUCCESS) goto cleanup;
+        named_functions[ordinal_index] = 1U;
+    }
+
+    for (index = 0U; index < directory.NumberOfFunctions; ++index) {
+        uint32_t function_rva;
+        uint64_t ordinal_value;
+        char *forwarder = NULL;
+        if (named_functions[index]) continue;
+        memcpy(&function_rva,
+            data + functions_offset + index * sizeof(function_rva), sizeof(function_rva));
+        if (function_rva == 0U) continue;
+        ordinal_value = (uint64_t)directory.Base + index;
+        if (ordinal_value > UINT32_MAX) {
+            status = COMTRACE_PE_INVALID_IMAGE;
+            goto cleanup;
+        }
+        status = read_export_forwarder(data, size, image, directory_rva,
+            directory_size, function_rva, &forwarder);
+        if (status == COMTRACE_PE_SUCCESS)
+            status = append_export(image, NULL, forwarder, (uint32_t)ordinal_value, function_rva);
+        free(forwarder);
+        if (status != COMTRACE_PE_SUCCESS) goto cleanup;
+    }
+
+cleanup:
+    free(named_functions);
+    return status;
+}
+
 static COMTRACE_PE_STATUS parse_delay_imports(
     const unsigned char *data,
     size_t size,
@@ -322,6 +485,11 @@ void comtrace_pe_image_destroy(COMTRACE_PE_IMAGE *image)
         free(image->imports[index].symbol_name);
     }
     free(image->imports);
+    for (index = 0U; index < image->export_count; ++index) {
+        free(image->exports[index].name);
+        free(image->exports[index].forwarder);
+    }
+    free(image->exports);
     memset(image, 0, sizeof(*image));
 }
 
@@ -341,6 +509,7 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
     size_t section_bytes;
     uint32_t import_rva = 0U, import_size = 0U;
     uint32_t delay_import_rva = 0U, delay_import_size = 0U;
+    uint32_t export_rva = 0U, export_size = 0U;
     size_t index;
     COMTRACE_PE_STATUS status;
 
@@ -387,6 +556,16 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
                 import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
                 import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size;
             }
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_EXPORT) {
+                export_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
+                export_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
+            }
+
+            if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_EXPORT) {
+                export_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
+                export_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
+            }
+
             if (optional.NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT) {
                 delay_import_rva = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress;
                 delay_import_size = optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].Size;
@@ -446,6 +625,8 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
     status = parse_imports(data, size, image, import_rva, import_size);
     if (status == COMTRACE_PE_SUCCESS)
         status = parse_delay_imports(data, size, image, delay_import_rva, delay_import_size);
+    if (status == COMTRACE_PE_SUCCESS)
+        status = parse_exports(data, size, image, export_rva, export_size);
     if (status != COMTRACE_PE_SUCCESS) {
         comtrace_pe_image_destroy(image);
         return status;

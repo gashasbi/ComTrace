@@ -1642,7 +1642,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
     char image_id[80], image_evidence_id[96];
     char machine[32], image_base[32], entry_point[32], size_of_image[32];
     char size_of_headers[32], checksum[32], characteristics[32], timestamp[32];
-    char section_count[32], import_count[32];
+    char section_count[32], import_count[32], export_count[32];
     COMTRACE_ANALYSIS_PROPERTY_INPUT image_identity[5], image_attributes[7];
     size_t identity_count = 0U, attribute_count = 0U;
     COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
@@ -1659,6 +1659,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
         source_id == NULL || source_id[0] == '\0' ||
         (image->section_count_owned != 0U && image->sections == NULL) ||
         (image->import_count != 0U && image->imports == NULL) ||
+        (image->export_count != 0U && image->exports == NULL) ||
         image->architecture[0] == '\0')
         return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
 
@@ -1676,7 +1677,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
         !format_unsigned(characteristics, sizeof(characteristics), image->characteristics) ||
         !format_unsigned(timestamp, sizeof(timestamp), image->timestamp) ||
         !format_unsigned(section_count, sizeof(section_count), image->section_count_owned) ||
-        !format_unsigned(import_count, sizeof(import_count), image->import_count))
+        !format_unsigned(import_count, sizeof(import_count), image->import_count) ||
+        !format_unsigned(export_count, sizeof(export_count), image->export_count))
         return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
 
     image_identity[identity_count].key = "module_name";
@@ -1704,6 +1706,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
     image_attributes[attribute_count++].value = section_count;
     image_attributes[attribute_count].key = "static_import_count";
     image_attributes[attribute_count++].value = import_count;
+    image_attributes[attribute_count].key = "export_count";
+    image_attributes[attribute_count++].value = export_count;
 
     reference.source_id = source_id;
     evidence_details.observed_value = module_name;
@@ -1795,6 +1799,87 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
         section_relationship.attributes = NULL;
         section_relationship.attribute_count = 0U;
         status = comtrace_analysis_document_add_relationship(document, &section_relationship);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+
+
+    for (index = 0U; index < image->export_count; ++index) {
+        const COMTRACE_PE_EXPORT *item = &image->exports[index];
+        char export_entity_id[112], export_evidence_id[128], relationship_id[128];
+        char ordinal[32], function_rva[32], observed[1024];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[3], attributes[2];
+        size_t identity_count = 0U, attribute_count = 0U;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT export_reference;
+        COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT export_evidence_details;
+        COMTRACE_ANALYSIS_EVIDENCE_INPUT export_evidence;
+        COMTRACE_ANALYSIS_ENTITY_INPUT export_entity;
+        const char *export_evidence_ids[1];
+        COMTRACE_ANALYSIS_RELATIONSHIP_INPUT export_relationship;
+        int x, y, z;
+
+        x = snprintf(export_entity_id, sizeof(export_entity_id), "pe-export-%zu-%zu", image_index, index);
+        y = snprintf(export_evidence_id, sizeof(export_evidence_id), "pe-export-evidence-%zu-%zu", image_index, index);
+        z = snprintf(relationship_id, sizeof(relationship_id), "pe-export-link-%zu-%zu", image_index, index);
+        if (x < 0 || (size_t)x >= sizeof(export_entity_id) ||
+            y < 0 || (size_t)y >= sizeof(export_evidence_id) ||
+            z < 0 || (size_t)z >= sizeof(relationship_id) ||
+            !format_unsigned(ordinal, sizeof(ordinal), item->ordinal) ||
+            !format_unsigned(function_rva, sizeof(function_rva), item->function_rva))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        identity[identity_count].key = "ordinal";
+        identity[identity_count++].value = ordinal;
+        identity[identity_count].key = "function_rva";
+        identity[identity_count++].value = function_rva;
+        if (item->name != NULL) {
+            identity[identity_count].key = "name";
+            identity[identity_count++].value = item->name;
+        }
+        if (item->forwarder != NULL) {
+            attributes[attribute_count].key = "is_forwarder";
+            attributes[attribute_count++].value = "true";
+            attributes[attribute_count].key = "forwarder_target";
+            attributes[attribute_count++].value = item->forwarder;
+            count = snprintf(observed, sizeof(observed), "%s", item->forwarder);
+        } else {
+            attributes[attribute_count].key = "is_forwarder";
+            attributes[attribute_count++].value = "false";
+            count = snprintf(observed, sizeof(observed), "%s",
+                item->name != NULL ? item->name : ordinal);
+        }
+        if (count < 0 || (size_t)count >= sizeof(observed))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+        export_reference.source_id = source_id;
+        export_evidence_details.observed_value = observed;
+        export_evidence_details.decoder_name = "ComTrace.PE";
+        export_evidence_details.decoder_version = "1";
+        export_evidence_details.notes = "Static PE export table declaration";
+        export_evidence.evidence_id = export_evidence_id;
+        export_evidence.kind = "static_metadata";
+        export_evidence.source_references = &export_reference;
+        export_evidence.source_reference_count = 1U;
+        status = comtrace_analysis_document_add_evidence_full(
+            document, &export_evidence, NULL, &export_evidence_details);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        export_evidence_ids[0] = export_evidence_id;
+        export_entity.entity_id = export_entity_id;
+        export_entity.type = "binary_export";
+        export_entity.evidence_ids = export_evidence_ids;
+        export_entity.evidence_count = 1U;
+        status = comtrace_analysis_document_add_entity_full(
+            document, &export_entity, identity, identity_count, attributes, attribute_count);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        export_relationship.relationship_id = relationship_id;
+        export_relationship.source_entity_id = image_id;
+        export_relationship.target_entity_id = export_entity_id;
+        export_relationship.type = "binary_module_has_export";
+        export_relationship.state = "observed";
+        export_relationship.confidence = "high";
+        export_relationship.evidence_ids = export_evidence_ids;
+        export_relationship.evidence_count = 1U;
+        export_relationship.attributes = NULL;
+        export_relationship.attribute_count = 0U;
+        status = comtrace_analysis_document_add_relationship(document, &export_relationship);
         if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
     }
 

@@ -32,6 +32,13 @@ typedef struct {
 } COMTRACE_PE_IMPORT;
 
 typedef struct {
+    char *name;
+    char *forwarder;
+    uint32_t ordinal;
+    uint32_t function_rva;
+} COMTRACE_PE_EXPORT;
+
+typedef struct {
     uint16_t machine;
     uint16_t characteristics;
     uint16_t section_count;
@@ -47,6 +54,8 @@ typedef struct {
     size_t section_count_owned;
     COMTRACE_PE_IMPORT *imports;
     size_t import_count;
+    COMTRACE_PE_EXPORT *exports;
+    size_t export_count;
 } COMTRACE_PE_IMAGE;
 
 COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(

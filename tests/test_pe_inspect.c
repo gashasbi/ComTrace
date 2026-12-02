@@ -60,6 +60,26 @@ static int test_pe64(void)
     section.Characteristics = IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE;
     memcpy(bytes + section_offset, &section, sizeof(section));
 
+    {
+        IMAGE_EXPORT_DIRECTORY export_directory;
+        uint32_t functions[2] = { 0x1180U, 0x1190U };
+        uint32_t names[1] = { 0x1178U };
+        uint16_t ordinals[1] = { 0U };
+        memset(&export_directory, 0, sizeof(export_directory));
+        export_directory.Base = 1U;
+        export_directory.NumberOfFunctions = 2U;
+        export_directory.NumberOfNames = 1U;
+        export_directory.AddressOfFunctions = 0x1160U;
+        export_directory.AddressOfNames = 0x1168U;
+        export_directory.AddressOfNameOrdinals = 0x116CU;
+        memcpy(bytes + 0x320U, &export_directory, sizeof(export_directory));
+        memcpy(bytes + 0x360U, functions, sizeof(functions));
+        memcpy(bytes + 0x368U, names, sizeof(names));
+        memcpy(bytes + 0x36CU, ordinals, sizeof(ordinals));
+        memcpy(bytes + 0x378U, "CoCreateInstance", sizeof("CoCreateInstance"));
+        memcpy(bytes + 0x390U, "OLE32.CoCreateInstance", sizeof("OLE32.CoCreateInstance"));
+    }
+
     status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
     if (status != COMTRACE_PE_SUCCESS || !image.is_64_bit ||
         image.machine != IMAGE_FILE_MACHINE_AMD64 ||
@@ -135,6 +155,8 @@ int main(void)
     optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size = sizeof(IMAGE_IMPORT_DESCRIPTOR) * 2U;
     optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress = 0x10A0U;
     optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].Size = sizeof(TEST_DELAY_IMPORT_DESCRIPTOR) * 2U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress = 0x1120U;
+    optional.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size = 0x80U;
     memcpy(bytes + optional_offset, &optional, sizeof(optional));
 
     memset(&section, 0, sizeof(section));
@@ -176,7 +198,11 @@ int main(void)
         image.import_count != 2U || strcmp(image.imports[0].module_name, "KERNEL32.dll") != 0 ||
         strcmp(image.imports[0].symbol_name, "CreateFileW") != 0 ||
         strcmp(image.imports[1].module_name, "USER32.dll") != 0 ||
-        !image.imports[1].is_delay_import || strcmp(image.imports[1].symbol_name, "MessageBoxW") != 0) {
+        !image.imports[1].is_delay_import || strcmp(image.imports[1].symbol_name, "MessageBoxW") != 0 ||
+        image.export_count != 2U || image.exports[0].name == NULL ||
+        strcmp(image.exports[0].name, "CoCreateInstance") != 0 ||
+        image.exports[1].forwarder == NULL ||
+        strcmp(image.exports[1].forwarder, "OLE32.CoCreateInstance") != 0) {
         fprintf(stderr, "status=%d machine=%u arch=%s sections=%zu imports=%zu module=%s symbol=%s\\n",
             (int)status, (unsigned int)image.machine, image.architecture,
             image.section_count_owned, image.import_count,
@@ -210,6 +236,9 @@ int main(void)
             strstr(json, ".rdata") == NULL ||
             strstr(json, "static_import_table") == NULL ||
             strstr(json, "delay_import_table") == NULL ||
+            strstr(json, "binary_module_has_export") == NULL ||
+            strstr(json, "CoCreateInstance") == NULL ||
+            strstr(json, "OLE32.CoCreateInstance") == NULL ||
             strstr(json, "CreateFileW") == NULL ||
             strstr(json, "MessageBoxW") == NULL) {
             comtrace_analysis_json_free(json);
@@ -227,6 +256,7 @@ int main(void)
         memcpy(bytes + 0x240U, ordinal_thunk, sizeof(ordinal_thunk));
         status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
         if (status != COMTRACE_PE_SUCCESS || image.import_count != 2U ||
+            image.export_count != 2U ||
             !image.imports[0].by_ordinal || image.imports[0].ordinal != 42U ||
             !image.imports[1].is_delay_import) {
             comtrace_pe_image_destroy(&image);
