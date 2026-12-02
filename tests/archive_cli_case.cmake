@@ -251,7 +251,7 @@ elseif(CASE STREQUAL "inspect_valid")
     string(JSON analysis_raw_value GET "${analysis_output}" evidence 0 source_references 0 raw_value)
     string(JSON analysis_decoder GET "${analysis_output}" evidence 0 decoder name)
     if(NOT analysis_record_index EQUAL 1 OR
-       NOT analysis_provider_id MATCHES "12345678-9abc-def0-1234-56789abcdef0" OR
+       NOT analysis_provider_id MATCHES "12345678-9ABC-DEF0-1234-56789ABCDEF0" OR
        NOT analysis_event_id EQUAL 91 OR
        NOT analysis_timestamp EQUAL 123456789 OR
        NOT analysis_clock_domain STREQUAL "etw_qpc" OR
