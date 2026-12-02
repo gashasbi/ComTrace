@@ -55,10 +55,10 @@ int main(void)
 
     memset(&descriptor, 0, sizeof(descriptor));
     descriptor.OriginalFirstThunk = 0x1040U;
-    descriptor.Name = 0x1020U;
+    descriptor.Name = 0x1030U;
     descriptor.FirstThunk = 0x1060U;
     memcpy(bytes + 0x200U, &descriptor, sizeof(descriptor));
-    memcpy(bytes + 0x220U, "KERNEL32.dll", sizeof("KERNEL32.dll"));
+    memcpy(bytes + 0x230U, "KERNEL32.dll", sizeof("KERNEL32.dll"));
     memcpy(bytes + 0x240U, thunk, sizeof(thunk));
     memcpy(bytes + 0x280U, &hint, sizeof(hint));
     memcpy(bytes + 0x282U, "CreateFileW", sizeof("CreateFileW"));
