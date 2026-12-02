@@ -203,12 +203,16 @@ int main(void)
         strcmp(image.exports[0].name, "CoCreateInstance") != 0 ||
         image.exports[0].forwarder != NULL || image.exports[1].forwarder == NULL ||
         strcmp(image.exports[1].forwarder, "OLE32.CoCreateInstance") != 0) {
-        fprintf(stderr, "status=%d machine=%u arch=%s sections=%zu imports=%zu module=%s symbol=%s\n",
+        fprintf(stderr, "status=%d machine=%u arch=%s sections=%zu imports=%zu module=%s symbol=%s exports=%zu export0=%s forwarder0=%s export1forwarder=%s\n",
             (int)status, (unsigned int)image.machine, image.architecture,
             image.section_count_owned, image.import_count,
             image.import_count != 0U ? image.imports[0].module_name : "(none)",
             image.import_count != 0U && image.imports[0].symbol_name != NULL ?
-                image.imports[0].symbol_name : "(none)");
+                image.imports[0].symbol_name : "(none)",
+            image.export_count,
+            image.export_count != 0U && image.exports[0].name != NULL ? image.exports[0].name : "(none)",
+            image.export_count != 0U && image.exports[0].forwarder != NULL ? image.exports[0].forwarder : "(none)",
+            image.export_count > 1U && image.exports[1].forwarder != NULL ? image.exports[1].forwarder : "(none)");
         comtrace_pe_image_destroy(&image);
         fputs("PE inspection test failed\n", stderr);
         return 1;
