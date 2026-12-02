@@ -227,6 +227,7 @@ static int export_archive_analysis_json(const wchar_t *path)
     if (reader_status != COMTRACE_ARCHIVE_READER_SUCCESS) {
         fwprintf(stderr, L"Archive open failed. Status: %u Win32 error: %lu.\n",
             (unsigned int)reader_status, (unsigned long)reader.win32_error);
+        comtrace_archive_reader_close(&reader);
         goto cleanup;
     }
     reader_open = TRUE;

@@ -24,6 +24,14 @@ To display a larger sample:
 .\ComTrace.exe --inspect .\capture.etl 200
 ```
 
+Export all ETL events together with the decoded COM, OLE, RPC, DDE, process-lifecycle, and relationship-graph results in the central analysis document format:
+
+```powershell
+.\ComTrace.exe --inspect .\capture.etl --analysis-json
+```
+
+This writes one JSON document to standard output. Raw event evidence is retained for traceability; the decoded records and relationships are included when their providers and event fields are available.
+
 ## Find events
 
 Search COM events:
