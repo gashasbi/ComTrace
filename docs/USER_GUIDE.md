@@ -104,7 +104,7 @@ Export every archived event as raw evidence in the central analysis document for
 .\ComTraceArchive.exe --inspect .\\capture.ctra --analysis-json
 ```
 
-The JSON output preserves the CTRA source locator, event sequence, provider and event identity, ETW timestamp and clock frequency, process/thread identifiers, and a bounded hexadecimal preview of each event payload. It is raw event evidence; higher-level COM/OLE/RPC/DDE correlation is performed by the ETL inspection pipeline.
+The JSON output preserves the CTRA source locator, event sequence, provider and event identity, ETW timestamp and clock frequency, process/thread identifiers, and a bounded hexadecimal preview of the first 64 bytes of each event's user data. Extended-data items are not yet represented in this raw-evidence export. Higher-level COM/OLE/RPC/DDE correlation is performed by the ETL inspection pipeline.
 
 If an archive is damaged or incomplete, use recovery to scan for complete readable records:
 

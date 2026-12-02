@@ -5016,6 +5016,29 @@ static int inspect_etl_internal(
         result = EXIT_FAILURE;
     }
 
+    if (context.analysis_json) {
+        if (context.rpc_timeline_status != COMTRACE_RPC_TIMELINE_SUCCESS) {
+            fwprintf(stderr, L"RPC timeline processing failed with status %u.\\n",
+                (unsigned int)context.rpc_timeline_status);
+            result = EXIT_FAILURE;
+        }
+        if (context.rpc_endpoint_status != COMTRACE_RPC_ENDPOINT_SUCCESS) {
+            fwprintf(stderr, L"RPC endpoint catalog processing failed with status %u.\\n",
+                (unsigned int)context.rpc_endpoint_status);
+            result = EXIT_FAILURE;
+        }
+        if (context.process_lifecycle_failures != 0ULL) {
+            fwprintf(stderr, L"Process lifecycle decode failures: %llu\\n",
+                (unsigned long long)context.process_lifecycle_failures);
+            result = EXIT_FAILURE;
+        }
+        if (context.lifetime_decode_failures != 0ULL) {
+            fwprintf(stderr, L"COM lifetime decode failures: %llu\\n",
+                (unsigned long long)context.lifetime_decode_failures);
+            result = EXIT_FAILURE;
+        }
+    }
+
     if (context.analysis_json && result == EXIT_SUCCESS) {
         result = write_etl_analysis_json(&context);
     }
