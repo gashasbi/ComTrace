@@ -1552,12 +1552,14 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_registry_catalog(
 #define ADD_REGISTRY_WIDE(field) \
         do { \
             if (entry->field[0] != L'\0') { \
-                if (attribute_count >= 36U || \
+                size_t value_index = attribute_count - 5U; \
+                if (attribute_count >= 36U || value_index >= 32U || \
                     !wide_to_utf8_bounded(entry->field, sizeof(entry->field) / sizeof(entry->field[0]), \
-                        wide_values[attribute_count - 5U], sizeof(wide_values[0]))) \
+                        wide_values[value_index], sizeof(wide_values[0]))) \
                     return COMTRACE_ANALYSIS_INVALID_ARGUMENT; \
                 attributes[attribute_count].key = #field; \
-                attributes[attribute_count++].value = wide_values[attribute_count - 1U - 5U]; \
+                attributes[attribute_count].value = wide_values[value_index]; \
+                ++attribute_count; \
             } \
         } while (0)
 
