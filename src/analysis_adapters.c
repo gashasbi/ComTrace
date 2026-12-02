@@ -1200,7 +1200,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_lifetime_analysis(
         char create_count[32], add_ref_count[32], release_count[32], destroy_count[32];
         char release_zero_count[32], observation_count[32], first_seen[32], last_seen[32];
         COMTRACE_ANALYSIS_PROPERTY_INPUT identity[4], attributes[12];
-        size_t identity_count = 0U, attribute_count = 0U, ordinal = 0U;
+        size_t identity_count = 0U, attribute_count = 0U;
         COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
         COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT reference_details;
         COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT evidence_details;
@@ -1210,6 +1210,10 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_lifetime_analysis(
         COMTRACE_ANALYSIS_STATUS status;
         int count;
 
+        if ((record->interface_id_count != 0U && record->interface_ids == NULL) ||
+            (record->native_identity_count != 0U && record->native_identities == NULL) ||
+            (record->activity_id_count != 0U && record->activity_ids == NULL))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         count = snprintf(object_id, sizeof(object_id), "lifetime-object-%zu", index);
         if (count < 0 || (size_t)count >= sizeof(object_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         count = snprintf(evidence_id, sizeof(evidence_id), "lifetime-evidence-%zu", index);
@@ -1427,7 +1431,6 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_lifetime_analysis(
                 related_id, "lifetime_object_maps_to_native_object", evidence_id);
             if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
         }
-        ++ordinal;
     }
     return COMTRACE_ANALYSIS_SUCCESS;
 }
