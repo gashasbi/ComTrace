@@ -1878,7 +1878,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
         export_relationship.evidence_ids = export_evidence_ids;
         export_relationship.evidence_count = 1U;
         export_relationship.attributes = NULL;
-        export_relationship.export_attribute_count = 0U;
+        export_relationship.attribute_count = 0U;
         status = comtrace_analysis_document_add_relationship(document, &export_relationship);
         if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
     }
