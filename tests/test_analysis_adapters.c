@@ -398,6 +398,9 @@ static int test_trace_comparison_adapter(void)
         strstr(json, "trace_object_diff") == NULL ||
         strstr(json, "trace_lifetime_object_diff") == NULL ||
         strstr(json, "left-trace") == NULL || strstr(json, "right-trace") == NULL) {
+        fprintf(stderr, "trace compare status=%d json=%p length=%zu sources=%zu entities=%zu evidence=%zu\\n",
+            (int)status, (void *)json, json_length, document.source_count,
+            document.entity_count, document.evidence_count);
         comtrace_analysis_json_free(json);
         comtrace_analysis_document_destroy(&document);
         return 0;
