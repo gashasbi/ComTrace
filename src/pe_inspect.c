@@ -13,9 +13,10 @@ static char *copy_ascii_string(const unsigned char *data, size_t size, size_t of
 {
     size_t length = 0U;
     char *copy;
-    while (range_valid(size, offset + length, 1U) &&
-        data[offset + length] != 0U && length < 4096U) ++length;
-    if (length == 4096U || !range_valid(size, offset + length, 1U)) return NULL;
+    if (offset > size) return NULL;
+    while (length < 4096U && length < size - offset &&
+        data[offset + length] != 0U) ++length;
+    if (length == 4096U || length == size - offset) return NULL;
     copy = (char *)malloc(length + 1U);
     if (copy == NULL) return NULL;
     memcpy(copy, data + offset, length);
@@ -63,7 +64,7 @@ static COMTRACE_PE_STATUS append_import(
 {
     COMTRACE_PE_IMPORT *next;
     size_t count = image->import_count;
-    if (count == SIZE_MAX / sizeof(*next)) return COMTRACE_PE_ALLOCATION_FAILED;
+    if (count >= SIZE_MAX / sizeof(*next)) return COMTRACE_PE_ALLOCATION_FAILED;
     next = (COMTRACE_PE_IMPORT *)realloc(image->imports, (count + 1U) * sizeof(*next));
     if (next == NULL) return COMTRACE_PE_ALLOCATION_FAILED;
     image->imports = next;
@@ -96,7 +97,9 @@ static COMTRACE_PE_STATUS parse_imports(
     size_t descriptor_offset;
     size_t descriptor_count = import_size / sizeof(IMAGE_IMPORT_DESCRIPTOR);
     size_t descriptor_index;
-    if (import_rva == 0U || import_size == 0U) return COMTRACE_PE_SUCCESS;
+    if (import_rva == 0U && import_size == 0U) return COMTRACE_PE_SUCCESS;
+    if (import_rva == 0U || import_size < sizeof(IMAGE_IMPORT_DESCRIPTOR) ||
+        import_size % sizeof(IMAGE_IMPORT_DESCRIPTOR) != 0U) return COMTRACE_PE_INVALID_IMAGE;
     if (!rva_to_offset(image, import_rva, sizeof(IMAGE_IMPORT_DESCRIPTOR), size, &descriptor_offset))
         return COMTRACE_PE_INVALID_IMAGE;
 
@@ -128,8 +131,9 @@ static COMTRACE_PE_STATUS parse_imports(
             char *symbol_name = NULL;
             size_t thunk_size = image->is_64_bit ? sizeof(uint64_t) : sizeof(uint32_t);
             uint64_t ordinal_flag = image->is_64_bit ? IMAGE_ORDINAL_FLAG64 : IMAGE_ORDINAL_FLAG32;
-            if (!rva_to_offset(image, thunk_rva + (uint32_t)(thunk_index * thunk_size),
-                thunk_size, size, &thunk_offset)) {
+            uint64_t thunk_rva_value = (uint64_t)thunk_rva + (uint64_t)thunk_index * thunk_size;
+            if (thunk_rva_value > UINT32_MAX ||
+                !rva_to_offset(image, (uint32_t)thunk_rva_value, thunk_size, size, &thunk_offset)) {
                 free(module_name);
                 return COMTRACE_PE_INVALID_IMAGE;
             }
@@ -169,7 +173,7 @@ static COMTRACE_PE_STATUS parse_imports(
         free(module_name);
         if (thunk_index == 65536U) return COMTRACE_PE_INVALID_IMAGE;
     }
-    return COMTRACE_PE_SUCCESS;
+    return COMTRACE_PE_INVALID_IMAGE;
 }
 
 void comtrace_pe_image_destroy(COMTRACE_PE_IMAGE *image)
@@ -203,9 +207,9 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
     size_t index;
     COMTRACE_PE_STATUS status;
 
-    if (buffer == NULL || image == NULL || size < sizeof(dos))
-        return COMTRACE_PE_INVALID_ARGUMENT;
+    if (image == NULL) return COMTRACE_PE_INVALID_ARGUMENT;
     memset(image, 0, sizeof(*image));
+    if (buffer == NULL || size < sizeof(dos)) return COMTRACE_PE_INVALID_ARGUMENT;
     memcpy(&dos, data, sizeof(dos));
     if (dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew < 0)
         return COMTRACE_PE_INVALID_IMAGE;
@@ -270,8 +274,6 @@ COMTRACE_PE_STATUS comtrace_pe_inspect_buffer(
     }
 
     section_offset = optional_offset + file_header.SizeOfOptionalHeader;
-    if (file_header.NumberOfSections > SIZE_MAX / sizeof(IMAGE_SECTION_HEADER))
-        return COMTRACE_PE_INVALID_IMAGE;
     section_bytes = (size_t)file_header.NumberOfSections * sizeof(IMAGE_SECTION_HEADER);
     if (!range_valid(size, section_offset, section_bytes)) return COMTRACE_PE_INVALID_IMAGE;
     image->sections = (COMTRACE_PE_SECTION *)calloc(file_header.NumberOfSections, sizeof(*image->sections));

@@ -904,6 +904,7 @@ install(FILES
     include/comtrace_lifetime.h
     include/comtrace_dde.h
     include/comtrace_analysis.h
+    src/pe_inspect.h
     DESTINATION include
 )
 install(FILES README.md LICENSE DESTINATION .)
