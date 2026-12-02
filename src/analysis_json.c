@@ -81,6 +81,9 @@ static int append_ids(JSON_BUFFER *buffer, char *const *ids, size_t count)
     return append_text(buffer, "]");
 }
 
+static int append_properties(JSON_BUFFER *buffer,
+    const COMTRACE_ANALYSIS_PROPERTY *properties, size_t count);
+
 static int append_source(JSON_BUFFER *buffer, const COMTRACE_ANALYSIS_SOURCE *source)
 {
     if (!append_text(buffer, "{\"source_id\":") ||
