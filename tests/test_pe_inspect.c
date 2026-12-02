@@ -62,7 +62,7 @@ static int test_pe64(void)
 
     {
         IMAGE_EXPORT_DIRECTORY export_directory;
-        uint32_t functions[2] = { 0x1180U, 0x1190U };
+        uint32_t functions[2] = { 0x11B0U, 0x1190U };
         uint32_t names[1] = { 0x1178U };
         uint16_t ordinals[1] = { 0U };
         memset(&export_directory, 0, sizeof(export_directory));
@@ -201,7 +201,7 @@ int main(void)
         !image.imports[1].is_delay_import || strcmp(image.imports[1].symbol_name, "MessageBoxW") != 0 ||
         image.export_count != 2U || image.exports[0].name == NULL ||
         strcmp(image.exports[0].name, "CoCreateInstance") != 0 ||
-        image.exports[1].forwarder == NULL ||
+        image.exports[0].forwarder != NULL || image.exports[1].forwarder == NULL ||
         strcmp(image.exports[1].forwarder, "OLE32.CoCreateInstance") != 0) {
         fprintf(stderr, "status=%d machine=%u arch=%s sections=%zu imports=%zu module=%s symbol=%s\n",
             (int)status, (unsigned int)image.machine, image.architecture,
