@@ -1,6 +1,7 @@
 #include "analysis_adapters.h"
 
 #include <stdio.h>
+#include <limits.h>
 #include <string.h>
 
 static int format_unsigned(char *buffer, size_t capacity, unsigned long long value)
