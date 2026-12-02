@@ -942,3 +942,154 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_ole_timeline(
     }
     return COMTRACE_ANALYSIS_SUCCESS;
 }
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_DDE_TIMELINE *timeline,
+    const char *source_id)
+{
+    size_t index;
+    if (document == NULL || timeline == NULL || source_id == NULL || source_id[0] == '\0' ||
+        (timeline->record_count != 0U && timeline->records == NULL) ||
+        (timeline->exchange_count != 0U && timeline->exchanges == NULL))
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+    for (index = 0U; index < timeline->record_count; ++index) {
+        const COMTRACE_DDE_TIMELINE_RECORD *record = &timeline->records[index];
+        const char *type = record->transaction_instance_id != 0ULL ? "dde_transaction" :
+            (record->conversation_id != 0ULL ? "dde_conversation" : "dde_callback");
+        char entity_id[64], evidence_id[80], pid[32], tid[32], transaction[32];
+        char correlation[32], item[1024], service[1024], topic[1024], result[32], duration[32];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[5], attributes[12];
+        size_t identity_count = 0U, attribute_count = 0U;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT reference_details;
+        COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT evidence_details;
+        COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence;
+        COMTRACE_ANALYSIS_ENTITY_INPUT entity;
+        const char *evidence_ids[1];
+        COMTRACE_ANALYSIS_STATUS status;
+        int count;
+        count = snprintf(entity_id, sizeof(entity_id), "dde-record-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(entity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(evidence_id, sizeof(evidence_id), "dde-record-evidence-%zu", index);
+        if (count < 0 || (size_t)count >= sizeof(evidence_id) ||
+            !format_unsigned(pid, sizeof(pid), record->process_id) ||
+            !format_unsigned(tid, sizeof(tid), record->thread_id) ||
+            !wide_to_utf8(record->item, item, sizeof(item)) ||
+            !wide_to_utf8(record->service, service, sizeof(service)) ||
+            !wide_to_utf8(record->topic, topic, sizeof(topic)) ||
+            !format_unsigned(result, sizeof(result), record->result))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        identity[identity_count].key = "process_id";
+        identity[identity_count++].value = pid;
+        identity[identity_count].key = "thread_id";
+        identity[identity_count++].value = tid;
+        if (record->transaction_instance_id != 0ULL) {
+            if (!format_unsigned(transaction, sizeof(transaction), record->transaction_instance_id))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "transaction_instance_id";
+            identity[identity_count++].value = transaction;
+        }
+        if (record->transaction_correlation_id != 0ULL) {
+            if (!format_unsigned(correlation, sizeof(correlation), record->transaction_correlation_id))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            identity[identity_count].key = "transaction_correlation_id";
+            identity[identity_count++].value = correlation;
+        }
+        attributes[attribute_count].key = "item";
+        attributes[attribute_count++].value = item;
+        attributes[attribute_count].key = "service";
+        attributes[attribute_count++].value = service;
+        attributes[attribute_count].key = "topic";
+        attributes[attribute_count++].value = topic;
+        attributes[attribute_count].key = "result";
+        attributes[attribute_count++].value = result;
+        attributes[attribute_count].key = "role";
+        attributes[attribute_count++].value = record->role == COMTRACE_DDE_ROLE_CLIENT ? "client" :
+            (record->role == COMTRACE_DDE_ROLE_SERVER ? "server" : "unknown");
+        attributes[attribute_count].key = "asynchronous";
+        attributes[attribute_count++].value = record->asynchronous ? "true" : "false";
+        attributes[attribute_count].key = "succeeded";
+        attributes[attribute_count++].value = record->succeeded ? "true" : "false";
+        attributes[attribute_count].key = "invalid_duration_order";
+        attributes[attribute_count++].value = record->invalid_duration_order ? "true" : "false";
+        attributes[attribute_count].key = "metadata_mismatch";
+        attributes[attribute_count++].value = record->metadata_mismatch ? "true" : "false";
+        if (record->has_duration) {
+            if (!format_unsigned(duration, sizeof(duration), record->duration_ticks))
+                return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            attributes[attribute_count].key = "duration_ticks";
+            attributes[attribute_count++].value = duration;
+        }
+        reference.source_id = source_id;
+        memset(&reference_details, 0, sizeof(reference_details));
+        reference_details.has_record_index = 1;
+        reference_details.record_index = (unsigned long long)index;
+        reference_details.has_timestamp = record->has_start || record->has_opened ||
+            record->has_completion || record->has_callback;
+        if (reference_details.has_timestamp) {
+            ULONGLONG timestamp = record->has_start ? record->start_timestamp :
+                (record->has_opened ? record->opened_timestamp :
+                 (record->has_completion ? record->completion_timestamp : record->callback_timestamp));
+            if (timestamp > (ULONGLONG)LLONG_MAX) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+            reference_details.timestamp_value = (long long)timestamp;
+            reference_details.timestamp_clock_domain = "etw_qpc";
+        }
+        reference_details.raw_value = item;
+        evidence_details.observed_value = item;
+        evidence_details.decoder_name = "ComTrace.DdeTimeline";
+        evidence_details.decoder_version = "1";
+        evidence_details.notes = record->metadata_mismatch ? "DDE metadata mismatch" : "DDE timeline record";
+        evidence.evidence_id = evidence_id;
+        evidence.kind = "decoded_field";
+        evidence.source_references = &reference;
+        evidence.source_reference_count = 1U;
+        status = comtrace_analysis_document_add_evidence_full(
+            document, &evidence, &reference_details, &evidence_details);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+        evidence_ids[0] = evidence_id;
+        entity.entity_id = entity_id;
+        entity.type = type;
+        entity.evidence_ids = evidence_ids;
+        entity.evidence_count = 1U;
+        status = comtrace_analysis_document_add_entity_full(
+            document, &entity, identity, identity_count, attributes, attribute_count);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+
+    for (index = 0U; index < timeline->exchange_count; ++index) {
+        const COMTRACE_DDE_EXCHANGE *exchange = &timeline->exchanges[index];
+        char relationship_id[64], source_entity_id[64], target_entity_id[64], evidence_id[80];
+        const char *evidence_ids[1];
+        COMTRACE_ANALYSIS_RELATIONSHIP_INPUT relationship;
+        int a, b, c, d;
+        COMTRACE_ANALYSIS_STATUS status;
+        if (exchange->client_record_index >= timeline->record_count ||
+            exchange->server_record_index >= timeline->record_count ||
+            exchange->client_record_index == exchange->server_record_index)
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        a = snprintf(relationship_id, sizeof(relationship_id), "dde-exchange-%zu", index);
+        b = snprintf(source_entity_id, sizeof(source_entity_id), "dde-record-%zu", exchange->client_record_index);
+        c = snprintf(target_entity_id, sizeof(target_entity_id), "dde-record-%zu", exchange->server_record_index);
+        d = snprintf(evidence_id, sizeof(evidence_id), "dde-record-evidence-%zu", exchange->client_record_index);
+        if (a < 0 || (size_t)a >= sizeof(relationship_id) || b < 0 ||
+            (size_t)b >= sizeof(source_entity_id) || c < 0 ||
+            (size_t)c >= sizeof(target_entity_id) || d < 0 ||
+            (size_t)d >= sizeof(evidence_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        evidence_ids[0] = evidence_id;
+        relationship.relationship_id = relationship_id;
+        relationship.source_entity_id = source_entity_id;
+        relationship.target_entity_id = target_entity_id;
+        relationship.type = "dde_transaction_exchanges_with";
+        relationship.state = "inferred";
+        relationship.confidence = "unknown";
+        relationship.evidence_ids = evidence_ids;
+        relationship.evidence_count = 1U;
+        relationship.attributes = NULL;
+        relationship.attribute_count = 0U;
+        status = comtrace_analysis_document_add_relationship(document, &relationship);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+    return COMTRACE_ANALYSIS_SUCCESS;
+}

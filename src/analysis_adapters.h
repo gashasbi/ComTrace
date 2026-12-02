@@ -40,6 +40,12 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_ole_timeline(
     const char *source_id
 );
 
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_dde_timeline(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_DDE_TIMELINE *timeline,
+    const char *source_id
+);
+
 #ifdef __cplusplus
 }
 #endif

@@ -7,6 +7,58 @@
 
 
 
+
+static int test_dde_timeline_adapter(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "dde-source", "etl", "dde.etl" };
+    COMTRACE_DDE_TIMELINE timeline;
+    COMTRACE_DDE_TIMELINE_EVENT event;
+    COMTRACE_ANALYSIS_STATUS status;
+    char *json = NULL;
+    size_t json_length = 0U;
+    comtrace_analysis_document_init(&document);
+    comtrace_dde_timeline_init(&timeline);
+    memset(&event, 0, sizeof(event));
+    event.type = COMTRACE_DDE_TIMELINE_TRANSACTION_STARTED;
+    event.process_id = 10U;
+    event.thread_id = 20U;
+    event.dde_instance_id = 30U;
+    event.timestamp = 100ULL;
+    event.conversation_id = 40ULL;
+    event.transaction_instance_id = 50ULL;
+    event.transaction_correlation_id = 60ULL;
+    event.role = COMTRACE_DDE_ROLE_CLIENT;
+    event.item = L"Item";
+    event.service = L"Service";
+    event.topic = L"Topic";
+    if (comtrace_dde_timeline_add_event(&timeline, &event) != COMTRACE_DDE_TIMELINE_SUCCESS)
+        goto failure;
+    event.type = COMTRACE_DDE_TIMELINE_TRANSACTION_COMPLETED;
+    event.timestamp = 150ULL;
+    event.succeeded = TRUE;
+    if (comtrace_dde_timeline_add_event(&timeline, &event) != COMTRACE_DDE_TIMELINE_SUCCESS)
+        goto failure;
+    status = comtrace_analysis_document_set_metadata(&document, "dde-adapter-test", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_add_dde_timeline(&document, &timeline, "dde-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS) status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
+        strstr(json, "\"Item\"") == NULL || strstr(json, "\"dde_transaction\"") == NULL) {
+        comtrace_analysis_json_free(json);
+        goto failure;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_dde_timeline_destroy(&timeline);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+failure:
+    comtrace_dde_timeline_destroy(&timeline);
+    comtrace_analysis_document_destroy(&document);
+    return 0;
+}
+
 static int test_rpc_and_ole_timeline_adapters(void)
 {
     COMTRACE_ANALYSIS_DOCUMENT document;
@@ -230,6 +282,10 @@ int main(void)
     comtrace_analysis_json_free(json);
     comtrace_process_lifecycle_catalog_destroy(&catalog);
     comtrace_analysis_document_destroy(&document);
+    if (!test_dde_timeline_adapter()) {
+        fputs("DDE timeline adapter test failed\\n", stderr);
+        return 1;
+    }
     if (!test_rpc_and_ole_timeline_adapters()) {
         fputs("RPC/OLE timeline adapter test failed\\n", stderr);
         return 1;
