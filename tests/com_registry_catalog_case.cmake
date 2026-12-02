@@ -26,4 +26,11 @@ foreach(expected "\"kind\":\"clsid\"" "\"kind\":\"iid\"" "\"source_path\"" "\"pr
     endif()
 endforeach()
 
+
+execute_process(COMMAND "${COMTRACE_EXE}" --com-registry --json --analysis-json
+    RESULT_VARIABLE invalid_result OUTPUT_VARIABLE invalid_output ERROR_VARIABLE invalid_error TIMEOUT 30)
+if(invalid_result EQUAL 0)
+    message(FATAL_ERROR "Mutually exclusive COM registry output modes were accepted.")
+endif()
+
 message(STATUS "COM registry JSON CLI passed.")
