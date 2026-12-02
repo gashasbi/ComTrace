@@ -1763,8 +1763,14 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
             identity[import_identity_count].key = "symbol_name";
             identity[import_identity_count++].value = item->symbol_name;
         }
-        if (snprintf(observed, sizeof(observed), item->by_ordinal ? "%s!#%u" : "%s!%s",
-            item->module_name, item->by_ordinal ? (unsigned int)item->ordinal : item->symbol_name) < 0)
+        if (item->by_ordinal) {
+            count = snprintf(observed, sizeof(observed), "%s!#%u",
+                item->module_name, (unsigned int)item->ordinal);
+        } else {
+            count = snprintf(observed, sizeof(observed), "%s!%s",
+                item->module_name, item->symbol_name);
+        }
+        if (count < 0 || (size_t)count >= sizeof(observed))
             return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
 
         attributes[0].key = "import_kind";
