@@ -493,7 +493,8 @@ static int test_validate_metadata_and_provenance(void)
     comtrace_analysis_document_destroy(&document);
     return status == COMTRACE_ANALYSIS_INVALID_ARGUMENT;
 }
-\nint main(void)
+
+int main(void)
 {
     if (!test_valid_document()) { fputs("test_valid_document failed\\n", stderr); return 1; }
     if (!test_unresolved_source_reference()) { fputs("test_unresolved_source_reference failed\\n", stderr); return 1; }
