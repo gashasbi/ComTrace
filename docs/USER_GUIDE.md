@@ -86,6 +86,24 @@ Export the same registry inventory through the versioned central analysis docume
 
 The inventory is read-only. It reports registration metadata, not proof that a server is running or that activation will succeed. Check the partial-scan and truncation counters in JSON output. See [COM Foundation](COM_FOUNDATION.md) for field coverage and limitations.
 
+## Inspect a PE image
+
+Inspect a Windows executable or DLL without loading or executing it:
+
+```powershell
+.\ComTrace.exe --inspect-pe .\application.dll
+```
+
+The text report includes PE32/PE32+ headers, architecture, sections, named and ordinal imports/exports, delay imports, forwarded-export declarations, resources, manifest decode status, TLS directory and callback metadata, selected load-configuration fields, and CodeView/PDB identity.
+
+Use `--json` to export the image through the shared, versioned analysis-document format:
+
+```powershell
+.\ComTrace.exe --inspect-pe .\application.dll --json
+```
+
+The JSON document uses schema ID `comtrace.analysis` version 1 and includes evidence-backed binary-module and metadata entities. Static imports are declarations in the image; they do not prove that a DLL was loaded by a particular process. TLS callback metadata does not prove that a callback ran. ComTrace does not execute the image or resolve runtime loader state. See [PE static inspection](PE_ANALYSIS.md) for parsing bounds and limitations.
+
 ## Create and validate a portable archive
 
 Use `ComTraceArchive.exe` to convert an ETL trace into a portable CTRA archive. Run these commands from the folder containing the executable:

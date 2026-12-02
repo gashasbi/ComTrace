@@ -15,7 +15,8 @@ ComTrace CLI
   ├── ComTraceInspection
   │     ├── ComTraceAnalysis
   │     │     ├── ComTraceEtw
-  │     │     └── ComTraceArchiveIO
+  │     │     ├── ComTraceArchiveIO
+  │     │     └── ComTraceDataModel
   │     ├── ComTraceEtw
   │     └── Ws2_32
   ├── ComTraceCapture
@@ -146,9 +147,9 @@ Dependencies must point inward toward stable lower-level contracts. The core ana
 - [x] Add deterministic allocation-failure regression coverage for event-record ownership, archive reader allocation, and archive writer allocation/write/flush paths.
 - [x] Freeze and regression-document CTRA v1/v2 strict and recovery semantics, with reader/writer/checksum and ETL round-trip test coverage.
 - [x] Specify a versioned central data model, machine-readable JSON Schema, referential-integrity rules, and an incremental migration plan.
-- [ ] Complete Windows x64 Debug and Release builds/tests and an elevated ETL → CTRA → reader run for this branch.
+- [x] Complete Windows x64 Debug and Release builds/tests and an elevated ETL → CTRA → reader run for this branch.
 
-The model adapters and broader analysis migration are intentionally subsequent work after the schema contract is validated; existing COM/RPC/DDE/OLE structures remain unchanged in this infrastructure step.
+The `dev` branch has completed this infrastructure gate: Windows CI passes both Debug and Release builds/tests (89 tests per configuration), the elevated ETL → CTRA → reader integration, large-archive stress validation, and real-trace analysis JSON export. The local Debug build and all 89 tests also pass on the validated Windows x64 development machine. Domain adapters now export the supported COM, OLE, RPC, DDE, process, lifetime, endpoint, graph, registry, PE, and comparison data into the shared model. Source-specific structures remain authoritative within their analyzers, and an entity family may legitimately be absent when its provider or evidence was not present in the input trace. In the headless CI trace, OLE Performance and COM rundown providers did not emit events; their absence is reported as `NOT_EMITTED` rather than treated as proof of runtime OLE/rundown coverage.
 
 ## Migration rules
 

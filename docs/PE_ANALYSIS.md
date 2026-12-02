@@ -10,6 +10,17 @@ Static imports and delay-load imports are declarations in the image's import tab
 
 The reader does not execute images or resolve forwarded exports, bound imports, API-set redirection, relocation results, or runtime loader state. Resource traversal is limited to three standard levels and 4,096 entries; TLS callback arrays are limited to 256 entries; CodeView paths and manifest extraction are bounded. A malformed or unsupported directory causes the PE inspection to fail rather than being silently reinterpreted.
 
+## CLI usage
+
+Inspect an image in text form or export it as a `comtrace.analysis` version 1 document:
+
+```powershell
+.\ComTrace.exe --inspect-pe .\application.dll
+.\ComTrace.exe --inspect-pe .\application.dll --json
+```
+
+The JSON export uses the shared analysis schema and preserves source references and static-metadata evidence. It does not merge static image declarations with runtime ETW observations. The command reads the file only; it does not load or execute it.
+
 PE resources, TLS callbacks, load configuration, and debug-directory records are also exported as evidence-backed `binary_resource`, `binary_tls_callback`, `binary_load_configuration`, and `binary_debug_entry` entities. CodeView PDB GUID, age, and path remain static embedded references. PE data is exported into the central analysis model. The text CLI reports resource entries, manifest decode status, TLS directory/callback metadata, selected load-configuration values, and CodeView PDB identity. The JSON CLI preserves these observations in the shared model. The parser accepts an in-memory buffer for deterministic fixture testing and a file path for normal CLI use. Directory offsets, RVAs, arithmetic, and raw-data bounds are validated before access.
 
 ## Format references

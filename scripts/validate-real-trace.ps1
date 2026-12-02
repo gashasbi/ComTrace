@@ -425,14 +425,82 @@ catch {
 }
 if ($analysisDocument.schema_id -ne "comtrace.analysis" -or
     $analysisDocument.schema_version -ne 1 -or
+    [string]::IsNullOrWhiteSpace([string]$analysisDocument.document_id) -or
+    $null -eq $analysisDocument.created_at -or
     $analysisDocument.sources.Count -ne 1 -or
     $analysisDocument.sources[0].kind -ne "etl" -or
     $analysisDocument.evidence.Count -eq 0 -or
     $analysisDocument.entities.Count -eq 0) {
-    throw "ETL analysis JSON omitted its schema, ETL source, evidence, or derived entities. Review $analysisJsonPath"
+    throw "ETL analysis JSON omitted its schema, document metadata, ETL source, evidence, or derived entities. Review $analysisJsonPath"
 }
+
+$analysisSourceIds = @{}
+foreach ($source in $analysisDocument.sources) {
+    $sourceId = [string]$source.source_id
+    if ([string]::IsNullOrWhiteSpace($sourceId) -or $analysisSourceIds.ContainsKey($sourceId)) {
+        throw "ETL analysis JSON contains an empty or duplicate source ID: $sourceId"
+    }
+    $analysisSourceIds[$sourceId] = $true
+}
+
+$analysisEvidenceIds = @{}
+foreach ($evidence in $analysisDocument.evidence) {
+    $evidenceId = [string]$evidence.evidence_id
+    if ([string]::IsNullOrWhiteSpace($evidenceId) -or $analysisEvidenceIds.ContainsKey($evidenceId)) {
+        throw "ETL analysis JSON contains an empty or duplicate evidence ID: $evidenceId"
+    }
+    if ($null -eq $evidence.source_references -or $evidence.source_references.Count -eq 0) {
+        throw "ETL analysis evidence $evidenceId has no source references."
+    }
+    foreach ($reference in $evidence.source_references) {
+        $sourceId = [string]$reference.source_id
+        if (-not $analysisSourceIds.ContainsKey($sourceId)) {
+            throw "ETL analysis evidence $evidenceId refers to an unknown source: $sourceId"
+        }
+    }
+    $analysisEvidenceIds[$evidenceId] = $true
+}
+
+$analysisEntityIds = @{}
+foreach ($entity in $analysisDocument.entities) {
+    $entityId = [string]$entity.entity_id
+    if ([string]::IsNullOrWhiteSpace($entityId) -or $analysisEntityIds.ContainsKey($entityId)) {
+        throw "ETL analysis JSON contains an empty or duplicate entity ID: $entityId"
+    }
+    foreach ($evidenceId in @($entity.evidence_ids)) {
+        if (-not [string]::IsNullOrWhiteSpace([string]$evidenceId) -and
+            -not $analysisEvidenceIds.ContainsKey([string]$evidenceId)) {
+            throw "ETL analysis entity $entityId refers to unknown evidence: $evidenceId"
+        }
+    }
+    $analysisEntityIds[$entityId] = $true
+}
+
+$analysisRelationshipIds = @{}
+foreach ($relationship in $analysisDocument.relationships) {
+    $relationshipId = [string]$relationship.relationship_id
+    if ([string]::IsNullOrWhiteSpace($relationshipId) -or
+        $analysisRelationshipIds.ContainsKey($relationshipId)) {
+        throw "ETL analysis JSON contains an empty or duplicate relationship ID: $relationshipId"
+    }
+    if (-not $analysisEntityIds.ContainsKey([string]$relationship.source_entity_id) -or
+        -not $analysisEntityIds.ContainsKey([string]$relationship.target_entity_id)) {
+        throw "ETL analysis relationship $relationshipId has an unresolved entity endpoint."
+    }
+    if ($null -eq $relationship.evidence_ids -or $relationship.evidence_ids.Count -eq 0) {
+        throw "ETL analysis relationship $relationshipId has no evidence references."
+    }
+    foreach ($evidenceId in $relationship.evidence_ids) {
+        if (-not $analysisEvidenceIds.ContainsKey([string]$evidenceId)) {
+            throw "ETL analysis relationship $relationshipId refers to unknown evidence: $evidenceId"
+        }
+    }
+    $analysisRelationshipIds[$relationshipId] = $true
+}
+
 $analysisEntityCount = [UInt64]$analysisDocument.entities.Count
 $analysisEvidenceCount = [UInt64]$analysisDocument.evidence.Count
+$analysisRelationshipCount = [UInt64]$analysisDocument.relationships.Count
 Remove-Variable analysisJsonOutput, analysisDocument
 
 $rpcTimelineMatch = [regex]::Match(
@@ -866,6 +934,7 @@ $summary = [ordered]@{
     analysis_json_path = $analysisJsonPath
     analysis_entities = $analysisEntityCount
     analysis_evidence = $analysisEvidenceCount
+    analysis_relationships = $analysisRelationshipCount
     events = $report.left.events
     event_types = $report.left.event_types
     process_start_events = $processStartCount

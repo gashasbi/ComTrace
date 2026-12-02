@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document specifies the first version of a shared, exchange-oriented analysis model. The machine-readable JSON Schema is [comtrace.analysis.v1.schema.json](../schemas/comtrace.analysis.v1.schema.json). It is a schema contract and migration target; existing subsystem structures remain authoritative until an adapter is implemented and tested. This work does not change CTRA v1/v2 or imply that every entity type is already populated.
+This document specifies the first version of ComTrace's shared, exchange-oriented analysis model. The machine-readable JSON Schema is [comtrace.analysis.v1.schema.json](../schemas/comtrace.analysis.v1.schema.json). The native document API, JSON parser/serializer, and tested domain adapters implement this exchange layer alongside the existing subsystem models. Domain-specific structures remain authoritative within their analyzers; adapters project supported observations into the shared format. This work does not change CTRA v1/v2, and an entity family is absent when the input source contains no corresponding evidence.
 
 The model is intended to represent observations and their provenance, not to replace raw ETL/CTRA evidence or make uncertain correlations appear certain.
 
@@ -157,14 +157,16 @@ The ETL inspection CLI supports --inspect capture.etl --analysis-json. It create
 ## Incremental migration plan
 
 1. Keep the versioned JSON schema and native parser/serializer aligned, with strict input validation and round-trip preservation of extension data.
-2. Keep domain-specific structures authoritative and add adapters with focused tests before changing existing analyzers.
+2. [x] Keep domain-specific structures authoritative and add focused, independently tested adapters before changing existing analyzers.
 3. [x] Integrate the tested adapters into a unified ETL analysis export without discarding the original ETL/CTRA evidence or changing CTRA v1/v2.
-4. Validate the real ETL analysis JSON CLI output and the combined process, COM, RPC, OLE, DDE, endpoint, lifetime, and graph results, including unresolved and ambiguous correlations.
+4. [x] Validate real ETL analysis JSON output, including unique identifiers and source/entity/evidence relationship integrity; retain per-domain tests for process, COM, RPC, OLE, DDE, endpoint, lifetime, and graph adapters and their unmatched or ambiguous cases.
 5. Consider SQLite as an indexed persistence layer only after the schema and JSON exchange contract stabilize.
 
 `COMTRACE_TRACE_COMPARISON` remains a comparison result referencing two source artifacts; it is not a replacement for either source's observations.
 
 No existing subsystem should be migrated by deleting its evidence or by changing CTRA v1/v2.
+
+ETL analysis exports are data-dependent. A valid document may contain no OLE, DDE, rundown, or lifetime entities when the corresponding provider did not emit usable observations. The real-trace validation records provider emission separately; a headless CI run that reports OLE Performance or COM rundown as `NOT_EMITTED` does not establish those runtime event families as validated on an interactive desktop.
 
 
 ## Trace comparison export

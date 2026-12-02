@@ -7,6 +7,7 @@
 | Value and decoding | ETL value/property format, event record, event catalog, COM/OLE/DDE event tests | Input validation, typed value handling, event ownership, classification |
 | Domain analysis | COM lifetime analysis, process lifecycle, COM/RPC/OLE/DDE timelines | Lifecycle boundaries, unmatched observations, ambiguous correlations, timestamp ordering |
 | Graph and comparison | Relationship graph, protocol graph, object identity comparison, trace comparison | Identity keys, index consistency, evidence-backed relationships, growth and invalid-input handling |
+| Shared analysis and PE inspection | Analysis document/parser/serializer tests, domain-adapter tests, PE32/PE32+ fixtures, PE CLI self-inspection | Schema alignment, referential integrity, bounded binary parsing, static metadata provenance, malformed-directory rejection |
 | CTRA primitives | Archive checksum, writer, reader | CRC-32, serialization limits, v1/v2 compatibility, strict validation, recovery, failure cleanup |
 | End-to-end | ETL archive integration, CLI capture/inspect/archive tests, real COM/OLE validation | Windows API integration and cross-module behavior |
 | Stress | Archive stress tests | Large-file behavior, resource use, and repeated read/write paths |
@@ -54,6 +55,6 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## CI requirements
 
-The GitHub Actions workflow runs Release and Debug builds/tests on Windows x64 for pushes to `dev`, pull requests targeting `dev`, and manual dispatch. It also runs the large archive stress validation, package-content checks, script syntax checks, and the real COM/OLE ETL validation workflow.
+The GitHub Actions workflow runs Release and Debug builds/tests on Windows x64 for pushes to `dev`, pull requests targeting `dev`, and manual dispatch. It also runs the large archive stress validation, package-content checks, PowerShell syntax checks, PE CLI self-inspection, referential-integrity checks on the real ETL analysis JSON export, and the real COM/OLE ETL-to-CTRA validation workflow. Provider families that do not emit events on a headless runner remain explicitly reported as `NOT_EMITTED`.
 
 Do not mark Priority 1 validation complete until the pull-request CI is green and the local elevated ETW integration path has either passed or been explicitly recorded as unavailable.

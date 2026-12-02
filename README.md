@@ -12,6 +12,8 @@ ComTrace is a Windows x64 command-line tool that reads ETW traces and helps inve
 - Compare two traces.
 - Convert ETL traces into portable CTRA archives and check their integrity.
 - Inventory registered COM classes and interfaces across 32-bit and 64-bit registry views.
+- Inspect PE32 and PE32+ executables and DLLs for headers, sections, imports/exports, resources, manifests, TLS metadata, load configuration, and CodeView/PDB references.
+- Export ETL, COM registry, PE, and trace-comparison results through a versioned JSON analysis model.
 
 ## Get started
 
@@ -41,6 +43,13 @@ Compare two traces:
 
 ```powershell
 .\ComTrace.exe --compare .\before.etl .\after.etl
+```
+
+Inspect an executable or DLL without running it:
+
+```powershell
+.\ComTrace.exe --inspect-pe .\application.dll
+.\ComTrace.exe --inspect-pe .\application.dll --json
 ```
 
 Create and inspect an archive:
