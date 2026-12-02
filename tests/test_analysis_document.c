@@ -505,12 +505,13 @@ static int test_json_round_trip(void)
         "\"entities\":[{\"entity_id\":\"entity-1\",\"type\":\"process\","
         "\"identity\":{\"pid\":\"42\"},\"attributes\":{\"name\":\"sample\"},"
         "\"evidence_ids\":[\"evidence-1\"]}],"
-        "\"relationships\":[],\"extensions\":{\"custom\":{\"enabled\":true,\"items\":[1,\"x\"]}},"
+        "\"relationships\":[],
         "\"evidence\":[{\"evidence_id\":\"evidence-1\",\"kind\":\"raw_observation\","
         "\"source_references\":[{\"source_id\":\"source-1\",\"record_index\":7,"
         "\"timestamp\":{\"value\":456,\"clock_domain\":\"etw_qpc\",\"frequency\":10000000},"
         "\"raw_value\":\"value\"}],\"observed_value\":\"observed\","
-        "\"decoder\":{\"name\":\"test\",\"version\":\"1\"},\"notes\":\"round trip\"}]}";
+        "\"decoder\":{\"name\":\"test\",\"version\":\"1\"},\"notes\":\"round trip\"}],"
+        "\"extensions\":{\"custom\":{\"enabled\":true,\"items\":[1,\"x\"]}}}";
     COMTRACE_ANALYSIS_DOCUMENT document;
     char *serialized = NULL;
     size_t serialized_length = 0U;
