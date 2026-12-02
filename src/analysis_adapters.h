@@ -9,6 +9,7 @@
 #include "pe_inspect.h"
 #include "trace_compare.h"
 #include "event_record.h"
+#include "rpc_endpoint.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,6 +20,13 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_raw_event_record(
     const EVENT_RECORD *record,
     const char *source_id,
     unsigned long long record_index,
+    unsigned long long timestamp_frequency
+);
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_endpoint_catalog(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_RPC_ENDPOINT_CATALOG *catalog,
+    const char *source_id,
     unsigned long long timestamp_frequency
 );
 

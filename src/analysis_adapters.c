@@ -1572,6 +1572,141 @@ static int wide_to_utf8_bounded(
     return 1;
 }
 
+
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_rpc_endpoint_catalog(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const COMTRACE_RPC_ENDPOINT_CATALOG *catalog,
+    const char *source_id,
+    unsigned long long timestamp_frequency)
+{
+    size_t index;
+    if (document == NULL || catalog == NULL || source_id == NULL || source_id[0] == '\0' ||
+        (catalog->record_count != 0U && catalog->records == NULL) ||
+        timestamp_frequency > (unsigned long long)LLONG_MAX) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+
+    for (index = 0U; index < catalog->record_count; ++index) {
+        const COMTRACE_RPC_ENDPOINT_RECORD *record = &catalog->records[index];
+        char entity_id[80], evidence_id[96], interface_uuid[40];
+        char protocol[256], endpoint[512], location[16];
+        char process_id[32], observation_count[32], timestamp[32];
+        char active[8], has_registration[8], has_unregistration[8];
+        char observed[900], raw_value[180];
+        COMTRACE_ANALYSIS_PROPERTY_INPUT identity[1], attributes[8];
+        size_t attribute_count = 0U;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_INPUT reference;
+        COMTRACE_ANALYSIS_SOURCE_REFERENCE_DETAILS_INPUT reference_details;
+        COMTRACE_ANALYSIS_EVIDENCE_INPUT evidence;
+        COMTRACE_ANALYSIS_EVIDENCE_DETAILS_INPUT evidence_details;
+        COMTRACE_ANALYSIS_ENTITY_INPUT entity;
+        const char *evidence_ids[1];
+        COMTRACE_ANALYSIS_STATUS status;
+        ULONGLONG observed_timestamp = 0ULL;
+        int has_timestamp = 0;
+        int count;
+
+        if (!wide_to_utf8_bounded(record->protocol, _countof(record->protocol),
+                protocol, sizeof(protocol)) ||
+            !wide_to_utf8_bounded(record->endpoint, _countof(record->endpoint),
+                endpoint, sizeof(endpoint)) ||
+            !format_guid(interface_uuid, sizeof(interface_uuid), &record->interface_uuid) ||
+            (record->has_registration && record->register_timestamp > (ULONGLONG)LLONG_MAX) ||
+            (record->has_unregistration && record->unregister_timestamp > (ULONGLONG)LLONG_MAX)) {
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
+
+        count = snprintf(entity_id, sizeof(entity_id), "rpc-endpoint-%lu-%zu",
+            (unsigned long)record->event_process_id, index);
+        if (count < 0 || (size_t)count >= sizeof(entity_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        count = snprintf(evidence_id, sizeof(evidence_id), "rpc-endpoint-observation-%lu-%zu",
+            (unsigned long)record->event_process_id, index);
+        if (count < 0 || (size_t)count >= sizeof(evidence_id)) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        if (!format_unsigned(process_id, sizeof(process_id), record->event_process_id) ||
+            !format_unsigned(observation_count, sizeof(observation_count), record->observation_count))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+        switch (record->location) {
+        case COMTRACE_RPC_ENDPOINT_LOCATION_LOCAL: strcpy_s(location, sizeof(location), "local"); break;
+        case COMTRACE_RPC_ENDPOINT_LOCATION_NETWORK: strcpy_s(location, sizeof(location), "network"); break;
+        default: strcpy_s(location, sizeof(location), "unknown"); break;
+        }
+        strcpy_s(active, sizeof(active), record->is_active ? "true" : "false");
+        strcpy_s(has_registration, sizeof(has_registration), record->has_registration ? "true" : "false");
+        strcpy_s(has_unregistration, sizeof(has_unregistration), record->has_unregistration ? "true" : "false");
+
+        if (record->has_registration) {
+            observed_timestamp = record->register_timestamp;
+            has_timestamp = 1;
+        } else if (record->has_unregistration) {
+            observed_timestamp = record->unregister_timestamp;
+            has_timestamp = 1;
+        }
+        if (has_timestamp && !format_unsigned(timestamp, sizeof(timestamp), observed_timestamp))
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        if (snprintf(observed, sizeof(observed),
+                "process_id=%s;interface_uuid=%s;protocol=%s;endpoint=%s;location=%s;active=%s;observations=%s",
+                process_id, interface_uuid, protocol, endpoint, location, active, observation_count) < 0)
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        if (snprintf(raw_value, sizeof(raw_value),
+                "registered=%s;unregistered=%s;register_timestamp=%s;unregister_timestamp=%s",
+                has_registration, has_unregistration,
+                record->has_registration ? timestamp : "unknown",
+                record->has_unregistration && has_timestamp && !record->has_registration ? timestamp : "unknown") < 0)
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+
+        memset(&reference, 0, sizeof(reference));
+        reference.source_id = source_id;
+        memset(&reference_details, 0, sizeof(reference_details));
+        reference_details.provider_id = NULL;
+        if (has_timestamp) {
+            reference_details.has_timestamp = 1;
+            reference_details.timestamp_value = (long long)observed_timestamp;
+            reference_details.timestamp_clock_domain = "etw_qpc";
+            if (timestamp_frequency != 0ULL) {
+                reference_details.has_timestamp_frequency = 1;
+                reference_details.timestamp_frequency = (long long)timestamp_frequency;
+            }
+        }
+        reference_details.raw_value = raw_value;
+
+        memset(&evidence, 0, sizeof(evidence));
+        evidence.evidence_id = evidence_id;
+        evidence.kind = "decoded_field";
+        evidence.source_references = &reference;
+        evidence.source_reference_count = 1U;
+        memset(&evidence_details, 0, sizeof(evidence_details));
+        evidence_details.observed_value = observed;
+        evidence_details.decoder_name = "comtrace.rpc.endpoint-catalog";
+        evidence_details.decoder_version = "1";
+        evidence_details.notes = "RPC endpoint registration catalog record";
+
+        status = comtrace_analysis_document_add_evidence_full(
+            document, &evidence, &reference_details, &evidence_details);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+
+        identity[0].key = "interface_uuid";
+        identity[0].value = interface_uuid;
+        attributes[attribute_count++] = (COMTRACE_ANALYSIS_PROPERTY_INPUT){ "process_id", process_id };
+        attributes[attribute_count++] = (COMTRACE_ANALYSIS_PROPERTY_INPUT){ "protocol", protocol };
+        attributes[attribute_count++] = (COMTRACE_ANALYSIS_PROPERTY_INPUT){ "endpoint", endpoint };
+        attributes[attribute_count++] = (COMTRACE_ANALYSIS_PROPERTY_INPUT){ "location", location };
+        attributes[attribute_count++] = (COMTRACE_ANALYSIS_PROPERTY_INPUT){ "is_active", active };
+        attributes[attribute_count++] = (COMTRACE_ANALYSIS_PROPERTY_INPUT){ "has_registration", has_registration };
+        attributes[attribute_count++] = (COMTRACE_ANALYSIS_PROPERTY_INPUT){ "has_unregistration", has_unregistration };
+        attributes[attribute_count++] = (COMTRACE_ANALYSIS_PROPERTY_INPUT){ "observation_count", observation_count };
+        evidence_ids[0] = evidence_id;
+        entity.entity_id = entity_id;
+        entity.type = "rpc_interface";
+        entity.evidence_ids = evidence_ids;
+        entity.evidence_count = 1U;
+        status = comtrace_analysis_document_add_entity_full(
+            document, &entity, identity, 1U, attributes, attribute_count);
+        if (status != COMTRACE_ANALYSIS_SUCCESS) return status;
+    }
+    return COMTRACE_ANALYSIS_SUCCESS;
+}
+
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_registry_catalog(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_COM_REGISTRY_CATALOG *catalog,

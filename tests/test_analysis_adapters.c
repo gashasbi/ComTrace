@@ -411,8 +411,62 @@ static int test_trace_comparison_adapter(void)
 }
 
 
+
+static int test_rpc_endpoint_catalog_adapter(void)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source = { "rpc-source", "etl", "rpc.etl" };
+    COMTRACE_RPC_ENDPOINT_CATALOG catalog;
+    COMTRACE_RPC_ENDPOINT_RECORD record;
+    COMTRACE_ANALYSIS_STATUS status;
+    char *json = NULL;
+    size_t json_length = 0U;
+
+    memset(&catalog, 0, sizeof(catalog));
+    memset(&record, 0, sizeof(record));
+    record.event_process_id = 777U;
+    record.interface_uuid.Data1 = 0x87654321UL;
+    wcscpy_s(record.protocol, _countof(record.protocol), L"ncacn_ip_tcp");
+    wcscpy_s(record.endpoint, _countof(record.endpoint), L"135");
+    record.location = COMTRACE_RPC_ENDPOINT_LOCATION_NETWORK;
+    record.register_timestamp = 1234567ULL;
+    record.unregister_timestamp = 1239999ULL;
+    record.observation_count = 2ULL;
+    record.has_registration = TRUE;
+    record.has_unregistration = TRUE;
+    record.is_active = FALSE;
+    catalog.records = &record;
+    catalog.record_count = 1U;
+
+    comtrace_analysis_document_init(&document);
+    status = comtrace_analysis_document_set_metadata(&document, "rpc-endpoint-adapter-test", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_add_source(&document, &source);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_add_rpc_endpoint_catalog(&document, &catalog, "rpc-source", 10000000ULL);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
+        strstr(json, "ncacn_ip_tcp") == NULL || strstr(json, "\"location\":\"network\"") == NULL ||
+        strstr(json, "\"interface_uuid\":\"87654321-0000-0000-0000-000000000000\"") == NULL ||
+        strstr(json, "register_timestamp=1234567") == NULL) {
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+        return 0;
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_analysis_document_destroy(&document);
+    return 1;
+}
+
 static int test_raw_event_record_adapter(void)
 {
+    if (!test_rpc_endpoint_catalog_adapter()) {
+        fputs("RPC endpoint catalog adapter test failed\\n", stderr);
+        return 1;
+    }
     if (!test_raw_event_record_adapter()) {
         fputs("Raw event record adapter test failed\\n", stderr);
         return 1;
