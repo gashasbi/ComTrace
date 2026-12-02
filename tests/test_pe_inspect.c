@@ -64,6 +64,11 @@ int main(void)
     memcpy(bytes + 0x280U, &hint, sizeof(hint));
     memcpy(bytes + 0x282U, "CreateFileW", sizeof("CreateFileW"));
 
+    fprintf(stderr, "fixture dos=%04X e_lfanew=%ld sig=%08lX machine=%04X sections=%u optional=%u opt_size=%zu nt=%zu fh=%zu opt=%zu section=%zu\\n",
+        (unsigned int)dos.e_magic, (long)dos.e_lfanew, (unsigned long)signature,
+        (unsigned int)file_header.Machine, (unsigned int)file_header.NumberOfSections,
+        (unsigned int)file_header.SizeOfOptionalHeader, sizeof(optional),
+        nt, file_header_offset, optional_offset, section_offset);
     status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
     if (status != COMTRACE_PE_SUCCESS || image.machine != IMAGE_FILE_MACHINE_I386 ||
         strcmp(image.architecture, "x86") != 0 || image.section_count_owned != 1U ||
