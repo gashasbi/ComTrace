@@ -5,6 +5,8 @@
 #include <wchar.h>
 #include <string.h>
 
+static int format_guid(char *buffer, size_t capacity, const GUID *guid);
+
 static int format_unsigned(char *buffer, size_t capacity, unsigned long long value)
 {
     int count = snprintf(buffer, capacity, "%llu", value);
