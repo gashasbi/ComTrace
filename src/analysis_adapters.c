@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <limits.h>
+#include <wchar.h>
 #include <string.h>
 
 static int format_unsigned(char *buffer, size_t capacity, unsigned long long value)
@@ -243,6 +244,8 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_relationship_graph(
         char process_id[32], thread_id[32], generation[32], value[32];
         char guid[40], related_guid[40], label[512], observation_count[32];
         char first_seen[32], last_seen[32];
+        wchar_t bounded_label[129];
+        size_t label_length = 0U;
         COMTRACE_ANALYSIS_PROPERTY_INPUT identity[6];
         COMTRACE_ANALYSIS_PROPERTY_INPUT attributes[8];
         size_t identity_count = 0U, attribute_count = 0U;
@@ -292,8 +295,12 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_relationship_graph(
 
         attributes[attribute_count].key = "graph_node_type";
         attributes[attribute_count++].value = node_type_name;
-        if (node->label[0] != L'\0') {
-            converted = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, node->label, -1,
+        while (label_length < 128U && node->label[label_length] != L'\0') ++label_length;
+        if (label_length == 128U) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        if (label_length != 0U) {
+            wmemcpy(bounded_label, node->label, label_length);
+            bounded_label[label_length] = L'\0';
+            converted = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, bounded_label, -1,
                 label, (int)sizeof(label), NULL, NULL);
             if (converted <= 0) return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
             attributes[attribute_count].key = "label";
@@ -536,6 +543,9 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_com_timeline(
         reference_details.has_record_index = 1;
         reference_details.record_index = (unsigned long long)index;
         reference_details.has_timestamp = record->has_start || record->has_stop;
+        if (reference_details.has_timestamp &&
+            (record->has_start ? record->start_timestamp : record->stop_timestamp) > (ULONGLONG)LLONG_MAX)
+            return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
         reference_details.timestamp_value = (long long)(record->has_start ?
             record->start_timestamp : record->stop_timestamp);
         reference_details.timestamp_clock_domain = "etw_qpc";
