@@ -66,6 +66,7 @@ target_include_directories(ComTraceDataModel PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
 )
+set_target_properties(ComTraceDataModel PROPERTIES EXPORT_NAME DataModel)
 comtrace_apply_warnings(ComTraceDataModel)
 
 add_library(ComTraceAnalysis STATIC
@@ -118,6 +119,7 @@ target_include_directories(ComTraceLifetimeInstrumentation PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 target_link_libraries(ComTraceLifetimeInstrumentation PUBLIC Advapi32 Ole32)
+set_target_properties(ComTraceLifetimeInstrumentation PROPERTIES EXPORT_NAME LifetimeInstrumentation)
 comtrace_apply_warnings(ComTraceLifetimeInstrumentation)
 
 add_library(ComTraceDdeInstrumentation STATIC
@@ -128,6 +130,7 @@ target_include_directories(ComTraceDdeInstrumentation PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 target_link_libraries(ComTraceDdeInstrumentation PUBLIC Advapi32)
+set_target_properties(ComTraceDdeInstrumentation PROPERTIES EXPORT_NAME DdeInstrumentation)
 comtrace_apply_warnings(ComTraceDdeInstrumentation)
 
 add_executable(ComTraceComLifetimeFixture tests/com_lifetime_fixture.c)
@@ -916,6 +919,26 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "PE image:"
     )
 
+    if(CMAKE_CONFIGURATION_TYPES)
+        set(COMTRACE_MULTI_CONFIG TRUE)
+    else()
+        set(COMTRACE_MULTI_CONFIG FALSE)
+    endif()
+    add_test(
+        NAME comtrace_installed_public_api
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMTRACE_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            "-DCOMTRACE_CLIENT_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/tests/public_api_client"
+            "-DCOMTRACE_TEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/installed-public-api"
+            "-DCOMTRACE_CONFIGURATION=$<CONFIG>"
+            "-DCOMTRACE_GENERATOR=${CMAKE_GENERATOR}"
+            "-DCOMTRACE_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DCOMTRACE_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+            "-DCOMTRACE_MULTI_CONFIG=${COMTRACE_MULTI_CONFIG}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/public_api_install_case.cmake"
+    )
+    set_tests_properties(comtrace_installed_public_api PROPERTIES TIMEOUT 180)
+
     foreach(target
         ComTraceArchiveWriterTests
         ComTraceArchiveEtlTests
@@ -926,11 +949,35 @@ if(BUILD_TESTING)
     endforeach()
 endif()
 
-install(TARGETS ComTrace ComTraceArchive
+include(CMakePackageConfigHelpers)
+
+configure_package_config_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ComTraceConfig.cmake.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/ComTraceConfig.cmake"
+    INSTALL_DESTINATION lib/cmake/ComTrace
+)
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/ComTraceConfigVersion.cmake"
+    VERSION "${PROJECT_VERSION}"
+    COMPATIBILITY SameMajorVersion
+)
+
+install(TARGETS ComTrace ComTraceArchive ComTraceComLifetimeFixture
     RUNTIME DESTINATION .
 )
 install(TARGETS ComTraceLifetimeInstrumentation ComTraceDdeInstrumentation ComTraceDataModel
+    EXPORT ComTraceTargets
     ARCHIVE DESTINATION lib
+)
+install(EXPORT ComTraceTargets
+    FILE ComTraceTargets.cmake
+    NAMESPACE ComTrace::
+    DESTINATION lib/cmake/ComTrace
+)
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/ComTraceConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/ComTraceConfigVersion.cmake"
+    DESTINATION lib/cmake/ComTrace
 )
 install(FILES
     include/comtrace_lifetime.h

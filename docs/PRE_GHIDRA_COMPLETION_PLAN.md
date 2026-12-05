@@ -66,24 +66,34 @@ Exit gate: fixture corpus covers PE32/PE32+, malformed/truncated files, unusual 
 
 ### 5. Public API and modular architecture
 
-- Separate ETL ingestion, domain analysis, model serialization, static PE inspection, and presentation.
-- Decompose the oversized ETL inspection implementation by responsibility without changing observable CLI behavior.
-- Publish stable headers and documented ownership/error/versioning contracts.
-- Provide library targets and install/package rules for supported public APIs.
-- Keep CLI output as a client of the analysis APIs rather than the only way to access results.
+- [x] Separate ETL ingestion, domain analysis, model serialization, static PE inspection, and presentation into distinct build targets.
+- [ ] Decompose the oversized ETL inspection implementation by responsibility without changing observable CLI behavior.
+- [x] Publish stable headers and documented ownership/error/versioning contracts for the supported public C APIs.
+- [x] Export the public CMake package targets and install their headers and libraries.
+- [x] Build and run an independent sample client using only the installed package.
+- [ ] Add an explicit public API compatibility baseline for future versioned releases.
+- [x] Keep CLI output as a client of the analysis APIs for the versioned analysis-document API.
 
-Exit gate: external sample client builds using installed headers/libraries; API compatibility checks and package-content tests pass; CLI regression tests remain green.
+Exit gate: installed-package client builds and runs; API compatibility baseline is checked; package-content tests pass; CLI regression tests remain green.
 
 ### 6. Validation, performance, and release readiness
 
-- Maintain unit, integration, stress, malformed-input, and end-to-end test layers.
-- Add representative anonymized or synthetic trace fixtures with known expected results.
-- Measure large ETL/CTRA/PE inputs, peak memory, throughput, and repeated-run resource stability.
-- Validate Debug and Release on supported Windows x64 CI.
-- Maintain a manual Windows 10, Windows 11, and Windows Server matrix with exact build numbers and elevated/interactive test outcomes.
-- Verify release packaging, clean-machine installation, CLI help, and version metadata.
+- [x] Maintain unit, integration, stress, malformed-input, and end-to-end test layers in Debug and Release CI.
+- [ ] Complete a documented, reusable synthetic trace/PE fixture corpus with expected outputs across malformed and boundary cases.
+- [ ] Measure representative large ETL, CTRA, and PE inputs for throughput, peak memory, and repeated-run resource stability.
+- [x] Validate Debug and Release on supported Windows x64 CI.
+- [ ] Complete the manual Windows 10, Windows 11, and Windows Server matrix with exact build numbers and elevated/interactive outcomes.
+- [x] Verify staged installation and independent CMake-package client build/run in CI.
+- [ ] Run clean-machine package smoke tests and retain downloaded-package checksums.
+- [x] Validate CLI help and version commands in CTest.
 
 Exit gate: CI is green; elevated ETW integration has passed on a supported environment; interactive OLE validation has passed on a desktop where those events are emitted; stress and package checks pass; all unavailable matrix cells are explicitly marked unverified.
+
+## Current evidence and remaining manual gates
+
+The current Windows x64 CI run and local user validation cover Debug/Release CI builds, 91 CTest cases in the local Debug configuration, elevated ETL-to-CTRA integration, large archive stress, release-package construction, and real ETL/CTRA equivalence. The user's Windows 11 trace confirms COM and RPC telemetry and a valid CTRA round trip. It does not contain OLE Performance, COMRuntime, or RPCSS events; the independent provider check also observed no OLE Performance emission. Those families remain explicitly unverified on this Windows 11 image rather than being represented as parser failures or successful runtime coverage.
+
+The automated CI package check now verifies the installed public libraries and config package and builds/runs an external C consumer. The Windows 10 matrix, an interactive desktop trace with OLE events actually emitted, clean-machine installation, Application Verifier review, PE/ETL performance baselines, API compatibility baseline, and the internal decomposition of the ETL inspection source remain open gates. These cannot be honestly marked complete from a successful headless CI build alone.
 
 ## Suggested implementation order
 

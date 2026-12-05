@@ -82,8 +82,18 @@ jobs:
           if (-not (Test-Path (Join-Path $outputDirectory 'ComTraceOleActivityFixture.exe'))) {
             throw "OLE validation fixture was not copied as a release asset."
           }
-          if (-not (Test-Path (Join-Path $configurationDir 'ComTraceLifetimeInstrumentation.lib'))) {
-            throw "COM lifetime instrumentation library was not built."
+          foreach ($library in @('ComTraceLifetimeInstrumentation.lib', 'ComTraceDdeInstrumentation.lib', 'ComTraceDataModel.lib')) {
+            if (-not (Test-Path (Join-Path $configurationDir $library))) {
+              throw "Public library was not built: $library"
+            }
+          }
+          foreach ($header in @('comtrace_lifetime.h', 'comtrace_dde.h', 'comtrace_analysis.h')) {
+            if (-not (Test-Path (Join-Path $env:GITHUB_WORKSPACE "include/$header"))) {
+              throw "Public API header is missing: $header"
+            }
+          }
+          if (-not (Test-Path (Join-Path $env:GITHUB_WORKSPACE 'cmake/ComTraceConfig.cmake.in'))) {
+            throw "CMake package configuration template is missing."
           }
           if (-not (Test-Path (Join-Path $configurationDir 'ComTraceComLifetimeFixture.exe'))) {
             throw "COM lifetime fixture was not built."
