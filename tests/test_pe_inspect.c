@@ -269,6 +269,166 @@ static int test_pe_header_mutation_corpus(
     return 1;
 }
 
+
+static int test_pe_runtime_import_linking(const COMTRACE_PE_IMAGE *image)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT pe_source = { "pe-link-source", "pe", "fixture.exe" };
+    COMTRACE_ANALYSIS_SOURCE_INPUT runtime_source = { "runtime-link-source", "etl", "runtime.etl" };
+    COMTRACE_PROCESS_LIFETIME process_lifetime;
+    COMTRACE_PROCESS_LIFECYCLE_CATALOG process_catalog;
+    COMTRACE_IMAGE_LIFECYCLE_CATALOG image_catalog;
+    COMTRACE_IMAGE_EVENT image_events[3];
+    EVENT_RECORD raw_records[3];
+    wchar_t paths[3][MAX_PATH] = {
+        L"C:\\Windows\\System32\\KERNEL32.dll",
+        L"C:\\Windows\\System32\\USER32.dll",
+        L"D:\\Test\\USER32.dll"
+    };
+    const ULONGLONG record_indices[3] = { 501ULL, 502ULL, 503ULL };
+    const LONGLONG timestamps[3] = { 110LL, 120LL, 130LL };
+    size_t relationship_count;
+    size_t candidate_count = 0U;
+    size_t ambiguous_count = 0U;
+    size_t index;
+    char *json = NULL;
+    size_t json_length = 0U;
+    COMTRACE_ANALYSIS_STATUS status;
+    int result = 0;
+    const char *failure_stage = "initialization";
+
+    if (image == NULL) return 0;
+    memset(&process_lifetime, 0, sizeof(process_lifetime));
+    memset(&process_catalog, 0, sizeof(process_catalog));
+    memset(raw_records, 0, sizeof(raw_records));
+    memset(image_events, 0, sizeof(image_events));
+    comtrace_analysis_document_init(&document);
+    comtrace_image_lifecycle_catalog_init(&image_catalog);
+
+    failure_stage = "set_metadata";
+    status = comtrace_analysis_document_set_metadata(
+        &document, "pe-runtime-link-test", 1LL, "system_time");
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        failure_stage = "add_pe_source";
+        status = comtrace_analysis_document_add_source(&document, &pe_source);
+    }
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        failure_stage = "add_runtime_source";
+        status = comtrace_analysis_document_add_source(&document, &runtime_source);
+    }
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        failure_stage = "add_pe_image";
+        status = comtrace_analysis_add_pe_image(
+            &document, image, "fixture.exe", "pe-link-source");
+    }
+
+    process_lifetime.process_id = 777U;
+    process_lifetime.generation = 1ULL;
+    process_lifetime.first_seen_timestamp = 100LL;
+    process_lifetime.has_first_seen_timestamp = TRUE;
+    process_lifetime.started_during_trace = TRUE;
+    process_catalog.items = &process_lifetime;
+    process_catalog.count = 1U;
+    process_catalog.capacity = 1U;
+
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        failure_stage = "add_process_lifecycle";
+        status = comtrace_analysis_add_process_lifecycle(
+            &document, &process_catalog, "runtime-link-source");
+    }
+
+    for (index = 0U; status == COMTRACE_ANALYSIS_SUCCESS && index < 3U; ++index) {
+        raw_records[index].EventHeader.ProcessId = 777U;
+        raw_records[index].EventHeader.ThreadId = 888U;
+        raw_records[index].EventHeader.TimeStamp.QuadPart = timestamps[index];
+        failure_stage = "add_raw_event_record";
+        status = comtrace_analysis_add_raw_event_record(
+            &document,
+            &raw_records[index],
+            "runtime-link-source",
+            record_indices[index],
+            0ULL,
+            "etw_qpc");
+        if (status != COMTRACE_ANALYSIS_SUCCESS) break;
+
+        image_events[index].type = COMTRACE_IMAGE_EVENT_LOAD;
+        image_events[index].process_id = 777U;
+        image_events[index].image_base = 0x70000000ULL + (ULONGLONG)(index * 0x100000ULL);
+        image_events[index].image_size = 0x20000ULL;
+        image_events[index].timestamp = timestamps[index];
+        image_events[index].record_index = record_indices[index];
+        image_events[index].image_path = paths[index];
+        failure_stage = "image_lifecycle_catalog_add";
+        if (comtrace_image_lifecycle_catalog_add(&image_catalog, &image_events[index]) !=
+            COMTRACE_IMAGE_LIFECYCLE_SUCCESS) {
+            status = COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+        }
+    }
+
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        failure_stage = "add_image_lifecycle";
+        status = comtrace_analysis_add_image_lifecycle(
+            &document, &image_catalog, &process_catalog);
+    }
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        failure_stage = "link_pe_imports";
+        status = comtrace_analysis_link_pe_imports_to_runtime_modules(
+            &document, "pe-link-source", "runtime-link-source", 777U, 1ULL);
+    }
+    if (status != COMTRACE_ANALYSIS_SUCCESS) goto cleanup;
+
+    failure_stage = "check_relationship_counts";
+    for (index = 0U; index < document.relationship_count; ++index) {
+        const COMTRACE_ANALYSIS_RELATIONSHIP *relationship = &document.relationships[index];
+        if (relationship->type != NULL &&
+            strcmp(relationship->type, "binary_import_matches_runtime_module_candidate") == 0) {
+            if (relationship->state != NULL && strcmp(relationship->state, "candidate") == 0)
+                ++candidate_count;
+            if (relationship->state != NULL && strcmp(relationship->state, "ambiguous") == 0)
+                ++ambiguous_count;
+            if (relationship->evidence_count != 2U) goto cleanup;
+        }
+    }
+    if (candidate_count != 1U || ambiguous_count != 2U) goto cleanup;
+
+    failure_stage = "idempotency";
+    relationship_count = document.relationship_count;
+    status = comtrace_analysis_link_pe_imports_to_runtime_modules(
+        &document, "pe-link-source", "runtime-link-source", 777U, 1ULL);
+    if (status != COMTRACE_ANALYSIS_SUCCESS ||
+        document.relationship_count != relationship_count) goto cleanup;
+    failure_stage = "missing_process_generation";
+    if (comtrace_analysis_link_pe_imports_to_runtime_modules(
+            &document, "pe-link-source", "runtime-link-source", 777U, 2ULL) !=
+        COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE) goto cleanup;
+
+    failure_stage = "document_validate";
+    status = comtrace_analysis_document_validate(&document);
+    if (status == COMTRACE_ANALYSIS_SUCCESS)
+        status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+    if (status != COMTRACE_ANALYSIS_SUCCESS || json == NULL || json_length == 0U ||
+        strstr(json, "binary_import_matches_runtime_module_candidate") == NULL ||
+        strstr(json, "process_generation_and_case_insensitive_basename") == NULL ||
+        strstr(json, "candidate_path_count") == NULL) {
+        goto cleanup;
+    }
+
+    result = 1;
+    failure_stage = "complete";
+
+cleanup:
+    if (!result) {
+        fprintf(stderr,
+            "PE runtime import correlation stage=%s status=%d entities=%zu evidence=%zu relationships=%zu candidates=%zu ambiguous=%zu\\n",
+            failure_stage, (int)status, document.entity_count, document.evidence_count,
+            document.relationship_count, candidate_count, ambiguous_count);
+    }
+    comtrace_analysis_json_free(json);
+    comtrace_image_lifecycle_catalog_destroy(&image_catalog);
+    comtrace_analysis_document_destroy(&document);
+    return result;
+}
+
 int main(void)
 {
     unsigned char bytes[2048] = { 0 };
@@ -510,6 +670,11 @@ int main(void)
         }
         comtrace_analysis_json_free(json);
         comtrace_analysis_document_destroy(&document);
+    }
+    if (!test_pe_runtime_import_linking(&image)) {
+        comtrace_pe_image_destroy(&image);
+        fputs("PE runtime import correlation test failed\n", stderr);
+        return 1;
     }
     comtrace_pe_image_destroy(&image);
     {

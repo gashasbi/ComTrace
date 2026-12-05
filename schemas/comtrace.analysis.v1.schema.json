@@ -333,6 +333,7 @@
             "thread_receives_dde_callback",
             "dde_callback_has_correlation",
             "binary_module_has_import",
+            "binary_import_matches_runtime_module_candidate",
             "binary_module_contains_section",
             "binary_module_has_export",
             "binary_module_has_resource",

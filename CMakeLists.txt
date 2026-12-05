@@ -80,6 +80,7 @@ comtrace_apply_warnings(ComTraceDataModel)
 add_library(ComTraceAnalysis STATIC
     src/com_lifetime_analysis.c
     src/analysis_adapters.c
+    src/analysis_pe_runtime_link.c
     src/process_lifecycle.c
     src/image_lifecycle.c
     src/com_timeline.c

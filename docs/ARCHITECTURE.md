@@ -46,7 +46,7 @@ ComTraceDdeInstrumentation
 |---|---|---|
 | `ComTraceEtw` | ETL event decoding and property formatting, owned event records, event catalog, COM/OLE/DDE event extraction, COM identity | `Tdh`, `Advapi32` |
 | `ComTraceArchiveIO` | CTRA reader and checksum implementation | `Advapi32` |
-| `ComTraceAnalysis` | COM lifetime analysis, process lifecycle, COM/OLE/RPC/DDE timelines, RPC endpoint model, relationship/protocol graphs, object identity comparison, trace comparison, defensive PE32/PE32+ inspection and metadata adapters | `ComTraceEtw`, `ComTraceArchiveIO`, `ComTraceDataModel` |
+| `ComTraceAnalysis` | COM lifetime analysis, process lifecycle, COM/OLE/RPC/DDE timelines, RPC endpoint model, relationship/protocol graphs, object identity comparison, trace comparison, defensive PE32/PE32+ inspection, metadata adapters, and PE-import/runtime-image candidate correlation | `ComTraceEtw`, `ComTraceArchiveIO`, `ComTraceDataModel` |
 | `ComTraceInspection` | ETL inspection coordination, property rendering, search filtering, and graph/process/image summaries | `ComTraceAnalysis`, `ComTraceEtw`, `Ws2_32` |
 | `ComTraceCapture` | ETW capture | `Advapi32` |
 | `ComTrace` | Primary CLI entry point and orchestration | `ComTraceInspection`, `ComTraceCapture`, `ComTraceComRegistry`, `ComTraceAnalysis`, `ComTraceDataModel` |

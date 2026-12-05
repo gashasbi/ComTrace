@@ -72,6 +72,14 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_pe_image(
     const char *source_id
 );
 
+COMTRACE_ANALYSIS_STATUS comtrace_analysis_link_pe_imports_to_runtime_modules(
+    COMTRACE_ANALYSIS_DOCUMENT *document,
+    const char *pe_source_id,
+    const char *runtime_source_id,
+    DWORD process_id,
+    ULONGLONG process_generation
+);
+
 COMTRACE_ANALYSIS_STATUS comtrace_analysis_add_relationship_graph(
     COMTRACE_ANALYSIS_DOCUMENT *document,
     const COMTRACE_RELATIONSHIP_GRAPH *graph,
