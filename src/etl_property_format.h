@@ -25,6 +25,14 @@ int comtrace_etl_print_tdh_formatted_property(
     ULONG pointer_size
 );
 
+int comtrace_etl_get_mapped_numeric_value(
+    USHORT in_type,
+    const BYTE *value,
+    ULONG value_size,
+    ULONG pointer_size,
+    ULONG *number
+);
+
 int comtrace_etl_print_mapped_property_value(
     const EVENT_RECORD *event_record,
     const BYTE *metadata_buffer,

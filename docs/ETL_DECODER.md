@@ -42,7 +42,7 @@ The text inspector reports the clock domain and the ETW header loss counters. Th
 
 ## Maps
 
-Value maps and bitmap maps are decoded from `EVENT_MAP_INFO` entries. Inspection reports the map kind and name, resolved label, and original raw value. Bitmap output retains unknown bits as hexadecimal values.
+Value maps and bitmap maps are decoded from `EVENT_MAP_INFO` entries. Inspection reports the map kind and name, resolved label, and original raw value. Bitmap output retains unknown bits as hexadecimal values. Pointer and `SIZET` map inputs must match the trace header's pointer width exactly; values too wide for the 32-bit ETW map-entry value are left as raw data rather than truncated. Fixed-length TDH properties are also rejected when their declared size exceeds the bytes available in the event.
 
 WMI value maps that use string inputs are matched against the property's normalized ANSI or Unicode string. WMI `Values` and `BitValues` qualifiers without an explicit map are handled as index-based value maps or bitmaps.
 
