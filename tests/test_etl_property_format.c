@@ -164,6 +164,13 @@ static int test_mapped_numeric_value(void)
     static const BYTE pointer64_out_of_map_range[] = {
         0U, 0U, 0U, 0U, 1U, 0U, 0U, 0U
     };
+    static const BYTE boolean8[] = { 1U };
+    static const BYTE boolean16[] = { 1U, 0U };
+    static const BYTE boolean32[] = { 1U, 0U, 0U, 0U };
+    static const BYTE boolean64[] = { 1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U };
+    static const BYTE boolean64_out_of_map_range[] = {
+        0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U
+    };
     ULONG number = 0U;
 
     if (!comtrace_etl_get_mapped_numeric_value(
@@ -171,6 +178,40 @@ static int test_mapped_numeric_value(void)
             (ULONG)sizeof(uint32_value), 8U, &number) ||
         number != 0x12345678U) {
         fwprintf(stderr, L"UINT32 value-map conversion failed.\n");
+        return 0;
+    }
+
+    if (!comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean8,
+            (ULONG)sizeof(boolean8), 8U, &number) ||
+        number != 1U ||
+        !comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean16,
+            (ULONG)sizeof(boolean16), 8U, &number) ||
+        number != 1U ||
+        !comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean32,
+            (ULONG)sizeof(boolean32), 8U, &number) ||
+        number != 1U ||
+        !comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean64,
+            (ULONG)sizeof(boolean64), 8U, &number) ||
+        number != 1U ||
+        !comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean8,
+            (ULONG)sizeof(boolean8), 4U, &number) ||
+        number != 1U) {
+        fwprintf(stderr, L"Boolean value-map conversion rejected a supported width.\n");
+        return 0;
+    }
+
+    if (comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean64_out_of_map_range,
+            (ULONG)sizeof(boolean64_out_of_map_range), 8U, &number) ||
+        comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean32,
+            3U, 8U, &number)) {
+        fwprintf(stderr, L"Invalid Boolean value-map width or range was accepted.\n");
         return 0;
     }
 

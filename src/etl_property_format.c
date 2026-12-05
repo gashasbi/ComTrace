@@ -447,12 +447,24 @@ int comtrace_etl_get_mapped_numeric_value(
         return 1;
     }
     case TDH_INTYPE_UINT32:
-    case TDH_INTYPE_HEXINT32:
-    case TDH_INTYPE_BOOLEAN: {
+    case TDH_INTYPE_HEXINT32: {
         ULONG number_value;
         if (value_size != sizeof(number_value)) return 0;
         CopyMemory(&number_value, value, sizeof(number_value));
         *number = number_value;
+        return 1;
+    }
+    case TDH_INTYPE_BOOLEAN: {
+        ULONGLONG number_value = 0ULL;
+        if (value_size != sizeof(BYTE) &&
+            value_size != sizeof(USHORT) &&
+            value_size != sizeof(ULONG) &&
+            value_size != sizeof(ULONGLONG)) {
+            return 0;
+        }
+        CopyMemory(&number_value, value, value_size);
+        if (number_value > (ULONGLONG)ULONG_MAX) return 0;
+        *number = (ULONG)number_value;
         return 1;
     }
     case TDH_INTYPE_INT64: {

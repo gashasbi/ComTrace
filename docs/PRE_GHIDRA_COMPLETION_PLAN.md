@@ -34,7 +34,7 @@ Current implementation preserves ETL clock type and trace-header metadata in the
 
 - Audit provider enablement, session configuration, event loss counters, buffer loss, clock metadata, and capture shutdown.
 - Make capture summaries distinguish provider registration, provider enablement, emitted events, captured events, and missing telemetry.
-- Audit TDH decoding for scalar, array, structure, map, binary, Unicode, UTF-8, XML, JSON, pointer-sized, and malformed properties. Include pointer-width mismatch and metadata-length-versus-payload-length cases in the synthetic tests.
+- Audit TDH decoding for scalar, array, structure, map, binary, Unicode, UTF-8, XML, JSON, pointer-sized, and malformed properties. Include pointer-width mismatch, Boolean map widths, and metadata-length-versus-payload-length cases in the synthetic tests.
 - Record unsupported or undecodable properties without silently dropping evidence.
 - Expand provider/event catalog coverage based on real Windows traces and documented provider metadata.
 
