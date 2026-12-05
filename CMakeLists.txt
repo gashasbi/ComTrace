@@ -422,6 +422,11 @@ if(BUILD_TESTING)
     )
     set_tests_properties(comtrace_dde_instrumentation PROPERTIES RUN_SERIAL TRUE)
 
+    add_executable(ComTracePublicApiAbiProbe tests/public_api_abi_probe.c)
+    target_include_directories(ComTracePublicApiAbiProbe PRIVATE include)
+    comtrace_apply_warnings(ComTracePublicApiAbiProbe)
+    add_test(NAME comtrace_public_api_abi_probe COMMAND ComTracePublicApiAbiProbe)
+
     add_executable(ComTracePeTests tests/test_pe_inspect.c)
     target_link_libraries(ComTracePeTests PRIVATE ComTraceAnalysis)
     comtrace_apply_warnings(ComTracePeTests)

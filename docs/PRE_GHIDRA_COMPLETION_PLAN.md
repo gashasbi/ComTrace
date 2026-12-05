@@ -74,7 +74,7 @@ Exit gate: fixture corpus covers PE32/PE32+, malformed/truncated files, unusual 
 - [x] Build and run an independent sample client using only the installed package.
 - [x] Pin v0.4.0 COM Lifetime and DDE headers and compile/run a legacy client against the current installed libraries; the newer analysis-document API is explicitly outside that baseline.
 - [x] Define the pre-1.0 source/link compatibility boundary and the target 1.0 binary ABI policy in `docs/API_COMPATIBILITY.md`.
-- [ ] Freeze and verify the 1.0 public symbol/layout manifest and ABI compatibility gate before declaring a stable 1.0 ABI.
+- [ ] Freeze and verify the 1.0 public symbol/layout manifest and ABI compatibility gate before declaring a stable 1.0 ABI. The ComTracePublicApiAbiProbe target and scripts/export-public-api-abi.ps1 now generate structure sizes, alignments, field offsets, public function names, and public-header hashes; the approved 1.0 baseline and automated release comparison are still required.
 - [x] Keep CLI output as a client of the analysis APIs for the versioned analysis-document API.
 
 Exit gate: installed-package client builds and runs; API compatibility baseline is checked; package-content tests pass; CLI regression tests remain green.

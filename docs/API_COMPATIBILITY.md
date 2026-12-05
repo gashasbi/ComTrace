@@ -37,3 +37,14 @@ Before 1.0, any public structure that must evolve should be reviewed for an expl
 - Keep the existing v0.4.0 source/link compatibility client as a separate legacy guarantee.
 
 The current repository does not yet claim a frozen 1.0 ABI. The policy above defines the target contract; verification remains an explicit 1.0 release gate.
+
+## Generating a layout snapshot
+
+The `ComTracePublicApiAbiProbe` target emits a JSON inventory of the public analysis structures, including size, alignment, and every public field offset/size, together with the schema constants, status values, and declared public function names. The PowerShell helper adds SHA-256 hashes for the three installed public headers and the probe executable, plus host/toolset metadata:
+
+```powershell
+cmake --build .\build --config Debug --target ComTracePublicApiAbiProbe
+.\scripts\export-public-api-abi.ps1 -AbiProbeExe .\build\Debug\ComTracePublicApiAbiProbe.exe -OutputPath .\validation\public-api-abi-x64.json
+```
+
+Generate snapshots with the same target architecture and compiler configuration before comparing them. Header hashes make signature changes visible even when structure layouts do not change. This generator is an inventory tool, not a compatibility gate or a binary ABI promise; the frozen 1.0 baseline and release comparison policy remain open until the project explicitly adopts the 1.0 ABI.
