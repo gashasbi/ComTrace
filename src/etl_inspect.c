@@ -16,7 +16,6 @@
 #include <sddl.h>
 #include "etl_inspect.h"
 #include "etl_inspect_internal.h"
-#include "etl_lifecycle_internal.h"
 
 #include "etl_value.h"
 #include "com_event.h"

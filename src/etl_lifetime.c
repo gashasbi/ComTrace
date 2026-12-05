@@ -2,10 +2,12 @@
 #include <windows.h>
 #include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 #include "etl_inspect_internal.h"
 #include "com_identity.h"
+#include "com_event.h"
 #include "process_lifecycle.h"
 #include "com_lifetime_analysis.h"
 #include "relationship_graph.h"
