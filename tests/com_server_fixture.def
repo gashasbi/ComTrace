@@ -1,4 +1,4 @@
 LIBRARY ComTraceComServerFixture
 EXPORTS
-    DllGetClassObject
-    DllCanUnloadNow
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
