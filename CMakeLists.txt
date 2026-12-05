@@ -437,6 +437,7 @@ if(BUILD_TESTING)
             "-DPE_TEST_EXE=$<TARGET_FILE:ComTracePeTests>"
             "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
             "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/pe-file-cli-tests"
+            "-DPE_FIXTURE_MANIFEST=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/pe/v1/manifest.json"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/pe_file_cli_case.cmake"
     )
 

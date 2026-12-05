@@ -4,6 +4,8 @@ This document maps the synthetic evidence used by the automated tests. The C tes
 
 ## PE image corpus
 
+The public CLI fixture test is driven by the versioned contract in `tests/fixtures/pe/v1/manifest.json`. Each CTest run writes PE32 and PE32+ files to its build-tree fixture directory through the test generator, runs `--inspect-pe --json`, validates the analysis schema and required JSON content, and retains the actual JSON outputs beside the generated images for inspection. The generator and manifest are versioned source artifacts; the generated binary images are recreated deterministically for each test run rather than checked in as opaque binaries.
+
 | Fixture / test | Location | Coverage and expected behavior |
 |---|---|---|
 | PE32 image | `tests/test_pe_inspect.c` | Valid DOS/NT headers, PE32 optional header, one section, imports, exports, delay imports, forwarded exports, resources, manifest, TLS callbacks, load configuration, and CodeView RSDS/PDB identity. Expected: successful parse with declared architecture and metadata; JSON export preserves source/evidence references. |
@@ -55,7 +57,8 @@ This document maps the synthetic evidence used by the automated tests. The C tes
 
 ## Known corpus limitations
 
-- Most PE, model, event, and timeline fixtures are constructed by the test source at runtime. There is not yet a separately versioned directory of reusable binary PE/ETL fixtures with golden JSON outputs.
+- PE32 and PE32+ files are now generated on disk from a versioned fixture manifest and inspected through the CLI. The generated images are not checked in as binary files; the manifest records stable architecture and JSON-content expectations.
+- There is not yet a versioned ETL fixture corpus or full golden JSON output set for every subsystem. The PE manifest checks stable contract fragments rather than byte-for-byte JSON, because timestamps and absolute source locators are intentionally dynamic.
 - The checked-in test assertions are expected outcomes, but not every subsystem has a stable text/JSON golden file suitable for diff-based regression comparison.
 - A synthetic ETL provider fixture should remain separate from real-provider validation. Synthetic ETW emission can validate parser/round-trip behavior but cannot prove that a particular Windows provider emits the same event family on a target OS.
 - Real OLE/COM rundown provider emission, the Windows 10/Windows Server matrix, and clean-machine package verification remain manual validation gates.

@@ -82,7 +82,7 @@ Exit gate: installed-package client builds and runs; API compatibility baseline 
 ### 6. Validation, performance, and release readiness
 
 - [x] Maintain unit, integration, stress, malformed-input, and end-to-end test layers in Debug and Release CI.
-- [ ] Complete a documented, reusable synthetic trace/PE fixture corpus with expected outputs across malformed and boundary cases. `docs/SYNTHETIC_FIXTURES.md` catalogs current generated-in-memory coverage and identifies the remaining need for a versioned on-disk corpus and golden outputs.
+- [ ] Complete a documented, reusable synthetic trace/PE fixture corpus with expected outputs across malformed and boundary cases. PE32/PE32+ are now generated as on-disk test inputs from the versioned `tests/fixtures/pe/v1/manifest.json` contract, and their actual CLI JSON outputs are retained in the build tree. A versioned ETL fixture corpus and full stable golden outputs across the other subsystems are still needed.
 - [ ] Measure representative large ETL, CTRA, and PE inputs for throughput, peak memory, and repeated-run resource stability. The local runner in `scripts/benchmark-analysis.ps1` records input/executable SHA-256 hashes, end-to-end CLI wall time, CPU time, sampled peak working set/private bytes, and peak handle count; representative measurements and a dedicated same-process resource-stability review are still required.
 - [x] Validate Debug and Release on supported Windows x64 CI.
 - [ ] Complete the manual Windows 10, Windows 11, and Windows Server matrix with exact build numbers and elevated/interactive outcomes.
