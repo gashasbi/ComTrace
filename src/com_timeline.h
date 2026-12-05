@@ -56,6 +56,9 @@ typedef struct {
     COMTRACE_COM_OBJECT_IDENTITY object_identity;
     BOOL has_activity_ids;
     COMTRACE_ACTIVITY_IDS activity_ids;
+    size_t pending_next_index;
+    size_t pending_previous_index;
+    size_t pending_position;
 } COMTRACE_TIMELINE_RECORD;
 
 typedef struct {
@@ -65,6 +68,8 @@ typedef struct {
     size_t *pending_indices;
     size_t pending_count;
     size_t pending_capacity;
+    size_t *pending_hash_slots;
+    size_t pending_hash_capacity;
     ULONGLONG missing_call_trace_ids;
     ULONGLONG missing_activity_ids;
     ULONGLONG unmatched_stops;

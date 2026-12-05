@@ -729,6 +729,71 @@ static int test_process_thread_fallback_rejects_mismatched_keys(void)
     return 1;
 }
 
+static int test_large_interleaved_pending_set(void)
+{
+    COMTRACE_TIMELINE timeline;
+    COMTRACE_TIMELINE_EVENT event;
+    const size_t operation_count = 4096U;
+    size_t index;
+
+    comtrace_timeline_init(&timeline);
+    ZeroMemory(&event, sizeof(event));
+
+    event.operation = L"COM_ClientSyncCall";
+    event.has_call_trace_id = TRUE;
+    event.process_id = 100U;
+    event.thread_id = 200U;
+    event.phase = COMTRACE_TIMELINE_PHASE_START;
+
+    for (index = 0U; index < operation_count; ++index) {
+        event.call_trace_id = (ULONGLONG)index + 1ULL;
+        event.timestamp = 1000ULL + (ULONGLONG)index;
+        if (comtrace_timeline_add_event(&timeline, &event) !=
+            COMTRACE_TIMELINE_SUCCESS) {
+            comtrace_timeline_destroy(&timeline);
+            return 0;
+        }
+    }
+
+    if (timeline.record_count != operation_count ||
+        comtrace_timeline_pending_count(&timeline) != operation_count) {
+        comtrace_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    event.phase = COMTRACE_TIMELINE_PHASE_STOP;
+    for (index = 0U; index < operation_count; ++index) {
+        const COMTRACE_TIMELINE_RECORD *record;
+
+        event.call_trace_id = (ULONGLONG)index + 1ULL;
+        event.timestamp = 10000ULL + (ULONGLONG)index;
+        if (comtrace_timeline_add_event(&timeline, &event) !=
+            COMTRACE_TIMELINE_SUCCESS) {
+            comtrace_timeline_destroy(&timeline);
+            return 0;
+        }
+
+        record = comtrace_timeline_get(&timeline, index);
+        if (record == NULL ||
+            !record->has_start ||
+            !record->has_stop ||
+            record->match_type != COMTRACE_TIMELINE_MATCH_CALL_TRACE_ID) {
+            comtrace_timeline_destroy(&timeline);
+            return 0;
+        }
+    }
+
+    if (comtrace_timeline_count(&timeline) != operation_count ||
+        comtrace_timeline_pending_count(&timeline) != 0U ||
+        timeline.unmatched_stops != 0ULL) {
+        comtrace_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    comtrace_timeline_destroy(&timeline);
+    return 1;
+}
+
 static int test_invalid_input(void)
 {
     COMTRACE_TIMELINE timeline;
@@ -763,6 +828,7 @@ int main(void)
         !test_process_thread_pairing_uses_lifo_order() ||
         !test_process_thread_fallback_rejects_mismatched_keys() ||
         !test_out_of_order_timestamps() ||
+        !test_large_interleaved_pending_set() ||
         !test_invalid_input()) {
         fputs("COM timeline tests failed.\n", stderr);
         return 1;
