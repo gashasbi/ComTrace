@@ -70,3 +70,5 @@ RPC, DDE, and OLE timeline ingestion and cross-layer graph-link operations are t
 ## Compatibility policy
 
 These conventions are additive. Existing subsystem-specific enums, structures, and function signatures remain source-compatible. Any future common error object or allocator abstraction must be introduced through new APIs or a versioned public surface, not by silently changing existing layouts.
+
+The source-compatibility baseline currently covers the COM Lifetime and DDE public headers from release v0.4.0. CI compiles and runs a downstream consumer against those pinned headers and the current installed libraries. This is a source/link compatibility check, not a binary ABI guarantee. The analysis-document API was introduced after v0.4.0 and has no v0.4.0 header baseline.

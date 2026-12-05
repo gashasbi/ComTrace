@@ -71,7 +71,8 @@ Exit gate: fixture corpus covers PE32/PE32+, malformed/truncated files, unusual 
 - [x] Publish stable headers and documented ownership/error/versioning contracts for the supported public C APIs.
 - [x] Export the public CMake package targets and install their headers and libraries.
 - [x] Build and run an independent sample client using only the installed package.
-- [ ] Add an explicit public API compatibility baseline for future versioned releases.
+- [x] Pin v0.4.0 COM Lifetime and DDE headers and compile/run a legacy client against the current installed libraries; the newer analysis-document API is explicitly outside that baseline.
+- [ ] Define and verify a binary ABI compatibility policy before declaring a stable 1.0 ABI.
 - [x] Keep CLI output as a client of the analysis APIs for the versioned analysis-document API.
 
 Exit gate: installed-package client builds and runs; API compatibility baseline is checked; package-content tests pass; CLI regression tests remain green.

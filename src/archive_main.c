@@ -6,6 +6,7 @@
 #include "archive_reader.h"
 #include "analysis_adapters.h"
 #include "etl_clock.h"
+#include "comtrace_version.h"
 #include "comtrace_analysis.h"
 
 static void print_usage(void)
@@ -100,7 +101,7 @@ static int inspect_archive(const wchar_t *path)
         comtrace_archive_event_destroy(&event);
     }
 
-    wprintf(L"ComTraceArchive 0.4.0\n");
+    wprintf(L"ComTraceArchive %ls\n", COMTRACE_VERSION_WIDE);
     wprintf(L"Archive: %ls\n\n", path);
     wprintf(L"Archive validation: PASS\n");
     wprintf(L"Events read: %llu\n", (unsigned long long)events_read);
@@ -366,7 +367,7 @@ static int recover_archive(const wchar_t *path)
         return EXIT_FAILURE;
     }
 
-    wprintf(L"ComTraceArchive 0.4.0\n");
+    wprintf(L"ComTraceArchive %ls\n", COMTRACE_VERSION_WIDE);
     wprintf(L"Archive: %ls\n\n", path);
     wprintf(
         L"Records recovered: %llu\n",
@@ -392,7 +393,7 @@ int wmain(int argc, wchar_t **argv)
     }
 
     if (argc == 2 && wcscmp(argv[1], L"--version") == 0) {
-        wprintf(L"ComTraceArchive 0.4.0\n");
+        wprintf(L"ComTraceArchive %ls\n", COMTRACE_VERSION_WIDE);
         return EXIT_SUCCESS;
     }
 

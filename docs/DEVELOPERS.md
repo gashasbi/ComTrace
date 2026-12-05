@@ -45,3 +45,9 @@ The CI suite installs the package into a clean staging prefix, configures and bu
 - [Real trace validation](REAL_TRACE_VALIDATION.md)
 - [Archive performance](ARCHIVE_PERFORMANCE.md)
 - [Release checklist](RELEASE_CHECKLIST.md)
+
+## API compatibility and version identity
+
+The installed package currently exports source-compatible C targets for the DataModel, COM Lifetime, and DDE instrumentation libraries. CI compiles a clean downstream client against installed headers and targets; it also recompiles that client against the pinned v0.4.0 COM Lifetime and DDE headers to guard their source/link compatibility.
+
+The product version is generated from the CMake project version and is shared by the ComTrace CLI, ComTraceArchive, and ETW capture startup output. The current test suite checks the public CLI version strings. This does not constitute a stable binary ABI promise.

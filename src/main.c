@@ -12,8 +12,8 @@
 #include "pe_inspect.h"
 #include "analysis_adapters.h"
 #include "comtrace_analysis.h"
+#include "comtrace_version.h"
 
-#define COMTRACE_VERSION "0.4.0"
 #define ARRAY_COUNT(values) (sizeof(values) / sizeof((values)[0]))
 
 typedef struct {
@@ -243,7 +243,7 @@ static int list_providers(void)
         return EXIT_FAILURE;
     }
 
-    wprintf(L"ComTrace %hs\n", COMTRACE_VERSION);
+    wprintf(L"ComTrace %hs\n", COMTRACE_VERSION_STRING);
     wprintf(L"COM/RPC ETW provider inventory\n");
     wprintf(L"Source: Windows Trace Data Helper\n\n");
 
@@ -1278,7 +1278,7 @@ int wmain(int argc, wchar_t **argv)
         }
 
         if (wcscmp(argv[1], L"--version") == 0) {
-            wprintf(L"ComTrace %hs\n", COMTRACE_VERSION);
+            wprintf(L"ComTrace %hs\n", COMTRACE_VERSION_STRING);
             return EXIT_SUCCESS;
         }
 

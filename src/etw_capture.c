@@ -8,6 +8,7 @@
 #include <string.h>
 #include <wchar.h>
 #include "etw_capture.h"
+#include "comtrace_version.h"
 
 static const WCHAR trace_session_name[] = L"ComTrace COM Perf Capture";
 
@@ -704,7 +705,7 @@ int comtrace_capture_com_perf(
 
     handler_registered = TRUE;
 
-    wprintf(L"ComTrace 0.2.0\n");
+    wprintf(L"ComTrace %ls\n", COMTRACE_VERSION_WIDE);
     wprintf(L"ETW capture started.\n");
     wprintf(L"Clock: QPC (Wnode.ClientContext=1).\n");
     wprintf(L"Provider enablement does not guarantee event emission; verify actual events in the ETL.\n");

@@ -4,6 +4,14 @@ cmake_policy(SET CMP0091 NEW)
 
 project(ComTrace VERSION 0.4.0 LANGUAGES C RC)
 
+set(COMTRACE_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${COMTRACE_GENERATED_INCLUDE_DIR}")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/comtrace_version.h.in"
+    "${COMTRACE_GENERATED_INCLUDE_DIR}/comtrace_version.h"
+    @ONLY
+)
+
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/schemas/comtrace.analysis.v1.schema.json" COMTRACE_ANALYSIS_SCHEMA_JSON)
 string(JSON COMTRACE_ANALYSIS_SCHEMA_ID ERROR_VARIABLE COMTRACE_ANALYSIS_SCHEMA_ERROR GET "${COMTRACE_ANALYSIS_SCHEMA_JSON}" properties schema_id const)
 if(COMTRACE_ANALYSIS_SCHEMA_ERROR OR NOT COMTRACE_ANALYSIS_SCHEMA_ID STREQUAL "comtrace.analysis")
@@ -103,7 +111,7 @@ comtrace_apply_warnings(ComTraceInspection)
 add_library(ComTraceCapture STATIC
     src/etw_capture.c
 )
-target_include_directories(ComTraceCapture PUBLIC src)
+target_include_directories(ComTraceCapture PUBLIC src PRIVATE "${COMTRACE_GENERATED_INCLUDE_DIR}")
 target_link_libraries(ComTraceCapture PUBLIC Advapi32)
 comtrace_apply_warnings(ComTraceCapture)
 
@@ -152,7 +160,7 @@ target_link_libraries(ComTraceComServerClient PRIVATE Ole32 Advapi32)
 comtrace_apply_warnings(ComTraceComServerClient)
 
 add_executable(ComTrace src/main.c)
-target_include_directories(ComTrace PRIVATE src)
+target_include_directories(ComTrace PRIVATE src "${COMTRACE_GENERATED_INCLUDE_DIR}")
 target_link_libraries(ComTrace PRIVATE ComTraceInspection ComTraceCapture ComTraceComRegistry ComTraceAnalysis ComTraceDataModel)
 comtrace_apply_warnings(ComTrace)
 
@@ -162,7 +170,7 @@ add_executable(ComTraceArchive
     src/etl_archive.c
     src/archive_writer.c
 )
-target_include_directories(ComTraceArchive PRIVATE src)
+target_include_directories(ComTraceArchive PRIVATE src "${COMTRACE_GENERATED_INCLUDE_DIR}")
 target_link_libraries(ComTraceArchive PRIVATE ComTraceArchiveIO ComTraceAnalysis Advapi32)
 comtrace_apply_warnings(ComTraceArchive)
 
@@ -863,6 +871,13 @@ if(BUILD_TESTING)
         PROPERTIES PASS_REGULAR_EXPRESSION "What would you like to do"
     )
     add_test(NAME comtrace_version COMMAND ComTrace --version)
+    set_tests_properties(comtrace_version PROPERTIES
+        PASS_REGULAR_EXPRESSION "ComTrace ${PROJECT_VERSION}"
+    )
+    add_test(NAME comtrace_archive_version COMMAND ComTraceArchive --version)
+    set_tests_properties(comtrace_archive_version PROPERTIES
+        PASS_REGULAR_EXPRESSION "ComTraceArchive ${PROJECT_VERSION}"
+    )
     add_test(NAME comtrace_provider_inventory COMMAND ComTrace --providers)
     add_test(NAME comtrace_invalid_argument COMMAND ComTrace --invalid)
     add_test(

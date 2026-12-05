@@ -60,23 +60,25 @@ if(NOT build_result EQUAL 0)
     message(FATAL_ERROR "External ComTrace client build failed.\n${build_output}\n${build_error}")
 endif()
 
-if(COMTRACE_MULTI_CONFIG)
-    set(client_executable "${client_build_dir}/${COMTRACE_CONFIGURATION}/ComTraceInstalledClient.exe")
-else()
-    set(client_executable "${client_build_dir}/ComTraceInstalledClient.exe")
-endif()
-if(NOT EXISTS "${client_executable}")
-    message(FATAL_ERROR "External client executable was not created: ${client_executable}")
-endif()
+foreach(client_name IN ITEMS ComTraceInstalledClient ComTraceInstalledV040Client)
+    if(COMTRACE_MULTI_CONFIG)
+        set(client_executable "${client_build_dir}/${COMTRACE_CONFIGURATION}/${client_name}.exe")
+    else()
+        set(client_executable "${client_build_dir}/${client_name}.exe")
+    endif()
+    if(NOT EXISTS "${client_executable}")
+        message(FATAL_ERROR "External client executable was not created: ${client_executable}")
+    endif()
 
-execute_process(
-    COMMAND "${client_executable}"
-    RESULT_VARIABLE run_result
-    OUTPUT_VARIABLE run_output
-    ERROR_VARIABLE run_error
-)
-if(NOT run_result EQUAL 0 OR NOT run_output MATCHES "Installed ComTrace public API: PASS")
-    message(FATAL_ERROR "External ComTrace client failed.\n${run_output}\n${run_error}")
-endif()
+    execute_process(
+        COMMAND "${client_executable}"
+        RESULT_VARIABLE run_result
+        OUTPUT_VARIABLE run_output
+        ERROR_VARIABLE run_error
+    )
+    if(NOT run_result EQUAL 0 OR NOT run_output MATCHES "Installed ComTrace public API: PASS")
+        message(FATAL_ERROR "External ComTrace client ${client_name} failed.\n${run_output}\n${run_error}")
+    endif()
+endforeach()
 
-message(STATUS "Installed ComTrace public API: PASS")
+message(STATUS "Installed ComTrace public API and v0.4.0 compatibility clients: PASS")
