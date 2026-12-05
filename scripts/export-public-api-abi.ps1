@@ -45,8 +45,10 @@ try {
 catch {
     throw "ABI probe did not produce valid JSON: $($_.Exception.Message)"
 }
-if ($layout.manifest_format -ne 1 -or $layout.types.Count -eq 0) {
-    throw "ABI probe output is missing the expected manifest format or public type layouts."
+$typeCount = @($layout.types.PSObject.Properties).Count
+$functionCount = @($layout.public_functions).Count
+if ($layout.manifest_format -ne 1 -or $typeCount -eq 0 -or $functionCount -eq 0) {
+    throw "ABI probe output is missing the expected manifest format, public type layouts, or public function names."
 }
 
 $outputDirectory = Split-Path -Path $OutputPath -Parent
@@ -78,5 +80,5 @@ $fullOutputPath = [System.IO.Path]::GetFullPath($OutputPath)
 
 Write-Host "Public API layout manifest: $fullOutputPath"
 Write-Host ("Target architecture: {0}" -f $layout.target.architecture)
-Write-Host ("Public types: {0}" -f $layout.types.Count)
-Write-Host ("Public functions: {0}" -f $layout.public_functions.Count)
+Write-Host ("Public types: {0}" -f $typeCount)
+Write-Host ("Public functions: {0}" -f $functionCount)
