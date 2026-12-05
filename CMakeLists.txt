@@ -243,6 +243,7 @@ if(BUILD_TESTING)
             "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
             "-DCLIENT_EXE=$<TARGET_FILE:ComTraceComServerClient>"
             "-DSERVER_DLL=$<TARGET_FILE:ComTraceComServerFixture>"
+            "-DCOMTRACE_ARCHIVE_EXE=$<TARGET_FILE:ComTraceArchive>"
             "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/com-server-activation-tests"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/com_server_activation_case.cmake"
     )
@@ -424,8 +425,41 @@ if(BUILD_TESTING)
 
     add_executable(ComTracePublicApiAbiProbe tests/public_api_abi_probe.c)
     target_include_directories(ComTracePublicApiAbiProbe PRIVATE include)
+    target_link_libraries(ComTracePublicApiAbiProbe PRIVATE
+        ComTraceDataModel
+        ComTraceLifetimeInstrumentation
+        ComTraceDdeInstrumentation
+    )
     comtrace_apply_warnings(ComTracePublicApiAbiProbe)
     add_test(NAME comtrace_public_api_abi_probe COMMAND ComTracePublicApiAbiProbe)
+
+    find_program(COMTRACE_POWERSHELL_EXECUTABLE NAMES pwsh powershell)
+    if(COMTRACE_POWERSHELL_EXECUTABLE)
+        add_test(
+            NAME comtrace_public_api_abi_export
+            COMMAND "${COMTRACE_POWERSHELL_EXECUTABLE}"
+                -NoProfile
+                -ExecutionPolicy Bypass
+                -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/export-public-api-abi.ps1"
+                -AbiProbeExe "$<TARGET_FILE:ComTracePublicApiAbiProbe>"
+                -OutputPath "${CMAKE_CURRENT_BINARY_DIR}/public-api-abi-candidate-$<CONFIG>.json"
+        )
+        add_test(
+            NAME comtrace_public_api_abi_comparator
+            COMMAND "${COMTRACE_POWERSHELL_EXECUTABLE}"
+                -NoProfile
+                -ExecutionPolicy Bypass
+                -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compare-public-api-abi.ps1"
+                -SelfTest
+        )
+    endif()
+
+    add_test(
+        NAME comtrace_etl_golden_manifest
+        COMMAND "${CMAKE_COMMAND}"
+            "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/etl_golden_manifest_case.cmake"
+    )
 
     add_executable(ComTracePeTests tests/test_pe_inspect.c)
     target_link_libraries(ComTracePeTests PRIVATE ComTraceAnalysis)

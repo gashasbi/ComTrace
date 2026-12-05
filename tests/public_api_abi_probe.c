@@ -50,52 +50,84 @@ static void write_type(
             fields, sizeof(fields) / sizeof(fields[0]), first); \
     } while (0)
 
+typedef void (*ABI_GENERIC_FUNCTION)(void);
+
+typedef struct {
+    const char *name;
+    ABI_GENERIC_FUNCTION address;
+} ABI_PUBLIC_FUNCTION_REFERENCE;
+
+#define ABI_PUBLIC_FUNCTION(function_name) \
+    { #function_name, (ABI_GENERIC_FUNCTION)function_name }
+
+static const ABI_PUBLIC_FUNCTION_REFERENCE public_functions[] = {
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_init),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_destroy),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_set_metadata),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_set_metadata_ex),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_to_json),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_json_free),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_from_json),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_add_source),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_set_source_details),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_add_entity),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_add_entity_full),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_add_evidence),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_add_evidence_ex),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_add_evidence_full),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_add_relationship),
+    ABI_PUBLIC_FUNCTION(comtrace_analysis_document_validate),
+    ABI_PUBLIC_FUNCTION(comtrace_lifetime_initialize),
+    ABI_PUBLIC_FUNCTION(comtrace_lifetime_shutdown),
+    ABI_PUBLIC_FUNCTION(comtrace_lifetime_object_created),
+    ABI_PUBLIC_FUNCTION(comtrace_lifetime_add_ref),
+    ABI_PUBLIC_FUNCTION(comtrace_lifetime_release),
+    ABI_PUBLIC_FUNCTION(comtrace_lifetime_object_destroyed),
+    ABI_PUBLIC_FUNCTION(comtrace_lifetime_bind_native_identity),
+    ABI_PUBLIC_FUNCTION(comtrace_dde_initialize),
+    ABI_PUBLIC_FUNCTION(comtrace_dde_shutdown),
+    ABI_PUBLIC_FUNCTION(comtrace_dde_conversation_opened),
+    ABI_PUBLIC_FUNCTION(comtrace_dde_conversation_closed),
+    ABI_PUBLIC_FUNCTION(comtrace_dde_transaction_started),
+    ABI_PUBLIC_FUNCTION(comtrace_dde_transaction_completed),
+    ABI_PUBLIC_FUNCTION(comtrace_dde_transaction_completed_ex),
+    ABI_PUBLIC_FUNCTION(comtrace_dde_callback_received)
+};
+
+#undef ABI_PUBLIC_FUNCTION
+
+static int verify_public_function_symbols(void)
+{
+    size_t index;
+
+    for (index = 0U; index < sizeof(public_functions) / sizeof(public_functions[0]); ++index) {
+        ABI_GENERIC_FUNCTION volatile address = public_functions[index].address;
+        if (address == NULL) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 static void write_public_functions(void)
 {
-    static const char *const names[] = {
-        "comtrace_analysis_document_init",
-        "comtrace_analysis_document_destroy",
-        "comtrace_analysis_document_set_metadata",
-        "comtrace_analysis_document_set_metadata_ex",
-        "comtrace_analysis_document_to_json",
-        "comtrace_analysis_json_free",
-        "comtrace_analysis_document_from_json",
-        "comtrace_analysis_document_add_source",
-        "comtrace_analysis_document_set_source_details",
-        "comtrace_analysis_document_add_entity",
-        "comtrace_analysis_document_add_entity_full",
-        "comtrace_analysis_document_add_evidence",
-        "comtrace_analysis_document_add_evidence_ex",
-        "comtrace_analysis_document_add_evidence_full",
-        "comtrace_analysis_document_add_relationship",
-        "comtrace_analysis_document_validate",
-        "comtrace_lifetime_initialize",
-        "comtrace_lifetime_shutdown",
-        "comtrace_lifetime_object_created",
-        "comtrace_lifetime_add_ref",
-        "comtrace_lifetime_release",
-        "comtrace_lifetime_object_destroyed",
-        "comtrace_lifetime_bind_native_identity",
-        "comtrace_dde_initialize",
-        "comtrace_dde_shutdown",
-        "comtrace_dde_conversation_opened",
-        "comtrace_dde_conversation_closed",
-        "comtrace_dde_transaction_started",
-        "comtrace_dde_transaction_completed",
-        "comtrace_dde_transaction_completed_ex",
-        "comtrace_dde_callback_received"
-    };
     size_t index;
 
     printf("[");
-    for (index = 0U; index < sizeof(names) / sizeof(names[0]); ++index) {
-        printf("%s\"%s\"", index == 0U ? "" : ",", names[index]);
+    for (index = 0U; index < sizeof(public_functions) / sizeof(public_functions[0]); ++index) {
+        printf("%s\"%s\"", index == 0U ? "" : ",", public_functions[index].name);
     }
     printf("]");
 }
 
 int main(void)
 {
+    if (!verify_public_function_symbols()) {
+        fputs("A public API function symbol is unresolved.\n", stderr);
+        return 1;
+    }
+
     printf("{\"manifest_format\":1,\"target\":{");
     printf("\"architecture\":\"%s\",", sizeof(void *) == 8U ? "x64" : "x86");
     printf("\"pointer_size\":%zu,\"size_t_size\":%zu,\"long_size\":%zu,",

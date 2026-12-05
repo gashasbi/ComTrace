@@ -176,6 +176,17 @@ static VOID WINAPI identity_event_callback(PEVENT_RECORD event_record)
                 ++context->failures;
             }
         }
+        status = comtrace_extract_com_object_identity(event_record, &object_identity);
+        if (status != COMTRACE_IDENTITY_SUCCESS ||
+            object_identity.has_clsid ||
+            object_identity.has_iid ||
+            object_identity.has_ipid ||
+            object_identity.has_oid ||
+            object_identity.has_call_trace_id) {
+            fwprintf(stderr, L"RPC UUID properties were misclassified as COM object identity: status=%u\n",
+                (unsigned int)status);
+            ++context->failures;
+        }
         return;
     }
 

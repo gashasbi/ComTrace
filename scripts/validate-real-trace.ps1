@@ -29,6 +29,55 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function New-ProviderValidationStatus {
+    param(
+        [string]$ProviderGuid,
+        [UInt64]$EventsObserved,
+        [UInt64]$ClassifiedEventsInSample,
+        [bool]$RequiredForValidation,
+        [string]$Note,
+        [int]$SampleLimit = 10000,
+        [switch]$ClassificationNotMeasured
+    )
+
+    $sampleCapped = $EventsObserved -gt [UInt64]$SampleLimit
+    if ($EventsObserved -eq 0) {
+        $classificationStatus = "NOT_EMITTED"
+    }
+    elseif ($ClassificationNotMeasured) {
+        $classificationStatus = "PRESENT_NOT_MEASURED"
+    }
+    elseif ($sampleCapped -and $ClassifiedEventsInSample -eq 0) {
+        $classificationStatus = "PRESENT_UNCLASSIFIED_SAMPLE_CAPPED"
+    }
+    elseif ($sampleCapped -and $ClassifiedEventsInSample -lt [UInt64]$SampleLimit) {
+        $classificationStatus = "PARTIALLY_CLASSIFIED_SAMPLE_CAPPED"
+    }
+    elseif ($sampleCapped) {
+        $classificationStatus = "CLASSIFICATION_SAMPLE_CAPPED"
+    }
+    elseif ($ClassifiedEventsInSample -eq 0) {
+        $classificationStatus = "PRESENT_UNCLASSIFIED"
+    }
+    elseif ($ClassifiedEventsInSample -lt $EventsObserved) {
+        $classificationStatus = "PARTIALLY_CLASSIFIED"
+    }
+    else {
+        $classificationStatus = "CLASSIFIED"
+    }
+
+    return [ordered]@{
+        provider_guid = $ProviderGuid
+        required_for_validation = $RequiredForValidation
+        events_observed = $EventsObserved
+        classified_events_in_sample = $ClassifiedEventsInSample
+        search_sample_limit = $SampleLimit
+        search_sample_capped = $sampleCapped
+        classification_status = $classificationStatus
+        note = $Note
+    }
+}
+
 function ConvertTo-NativeArgument {
     param([string]$Argument)
 
@@ -672,6 +721,10 @@ if (-not $match.Success) {
 }
 
 $comEventCount = [UInt64]::Parse($match.Groups[1].Value)
+$comClassifiedEventCount = [regex]::Matches($searchOutput, "(?im)^\s*com_event=").Count
+if ($comClassifiedEventCount -gt $comEventCount) {
+    throw "COM classified event count exceeds the provider event total."
+}
 if ($comEventCount -eq 0) {
     throw "No COM Performance events were found in the ETL. Review the capture conditions and $searchPath"
 }
@@ -725,6 +778,10 @@ if (-not $oleEventMatch.Success -or -not $oleSummaryMatch.Success) {
 }
 
 $oleEventCount = [UInt64]::Parse($oleEventMatch.Groups[1].Value)
+$oleClassifiedEventCount = [regex]::Matches($oleSearchOutput, "(?im)^\s*ole_event=").Count
+if ($oleClassifiedEventCount -gt $oleEventCount) {
+    throw "OLE classified event count exceeds the provider event total."
+}
 $oleValidationStatus = "PASS"
 $oleClipboardOperations = [UInt64]::Parse($oleSummaryMatch.Groups[1].Value)
 $oleDragDropOperations = [UInt64]::Parse($oleSummaryMatch.Groups[2].Value)
@@ -747,13 +804,15 @@ $oleDataObjectPropertyCount = [regex]::Matches(
     "(?im)^\s*property\[\d+\] name=[^\r\n]*DataObject"
 ).Count
 
-if (($oleEventCount -eq 0 -or
-     ($oleClipboardOperations -eq 0 -and $oleDragDropOperations -eq 0)) -and $AllowMissingOleEvents) {
+if ($oleEventCount -eq 0 -and $AllowMissingOleEvents) {
     $oleValidationStatus = "NOT_EMITTED"
-    Write-Warning "The OLE-Perf provider emitted no clipboard or drag-and-drop lifecycle events on this Windows environment. OLE unit tests remain enabled."
-} elseif ($oleEventCount -eq 0 -or
-          ($oleClipboardOperations -eq 0 -and $oleDragDropOperations -eq 0) -or
-          $oleTimelineMatched -eq 0) {
+    Write-Warning "The OLE-Perf provider emitted no events on this Windows environment. OLE unit tests remain enabled."
+} elseif ($oleEventCount -eq 0) {
+    throw "The OLE-Perf provider emitted no events. Review capture conditions and $oleSearchPath"
+} elseif ($oleClipboardOperations -eq 0 -and $oleDragDropOperations -eq 0 -and $AllowMissingOleEvents) {
+    $oleValidationStatus = "PRESENT_NO_SUPPORTED_LIFECYCLE_EVENTS"
+    Write-Warning "The OLE-Perf provider emitted events, but no supported clipboard or drag-and-drop lifecycle event was observed. This is not classified as NOT_EMITTED."
+} elseif ($oleClipboardOperations -eq 0 -and $oleDragDropOperations -eq 0 -or $oleTimelineMatched -eq 0) {
     throw "OLE validation requires at least one clipboard or drag-and-drop operation and a matched start/stop pair. Review $oleSearchPath"
 }
 
@@ -799,6 +858,10 @@ if (-not $comRuntimeEventMatch.Success) {
     throw "The COMRuntime search output did not contain an event count. Review $comRuntimeSearchPath"
 }
 $comRuntimeEventCount = [UInt64]::Parse($comRuntimeEventMatch.Groups[1].Value)
+$comRuntimeClassifiedEventCount = [regex]::Matches($comRuntimeSearchOutput, "(?im)^\s*com_runtime_event=").Count
+if ($comRuntimeClassifiedEventCount -gt $comRuntimeEventCount) {
+    throw "COMRuntime classified event count exceeds the provider event total."
+}
 $comRuntimeStubRundownCount = [regex]::Matches(
     $comRuntimeSearchOutput,
     "(?im)^\s*com_runtime_event=PrematureStubRundown"
@@ -878,6 +941,9 @@ $rpcssClassifiedEventCount = [regex]::Matches(
     $rpcssSearchOutput,
     "(?im)^\s*rpcss_event="
 ).Count
+if ($rpcssClassifiedEventCount -gt $rpcssEventCount) {
+    throw "RPCSS classified event count exceeds the provider event total."
+}
 
 Write-Host "Converting ETL to CTRA."
 $archiveOutput = Invoke-NativeCommand -Executable $ComTraceArchiveExe -Arguments @($EtlPath, $archivePath) -Description "ETL to CTRA conversion"
@@ -949,8 +1015,20 @@ if ($captureNewTrace) {
     $oleFixtureReport = $oleFixturePath
 }
 
+$providerValidation = [ordered]@{
+    com_performance = New-ProviderValidationStatus -ProviderGuid "{B8D6861B-D20F-4EEC-BBAE-87E0DD80602B}" -EventsObserved $comEventCount -ClassifiedEventsInSample $comClassifiedEventCount -RequiredForValidation $true -Note "Required native COM Performance event stream; event classification counts are bounded by the search sample."
+    ole_performance = New-ProviderValidationStatus -ProviderGuid "{84958368-7DA7-49A0-B33D-07FABB879626}" -EventsObserved $oleEventCount -ClassifiedEventsInSample $oleClassifiedEventCount -RequiredForValidation (-not $AllowMissingOleEvents) -Note "Interactive validation requires supported clipboard or drag-and-drop lifecycle pairs. PRESENT_NO_SUPPORTED_LIFECYCLE_EVENTS is distinct from NOT_EMITTED."
+    com_rundown = New-ProviderValidationStatus -ProviderGuid $rundownProviderGuid -EventsObserved $rundownEventCount -ClassifiedEventsInSample 0 -RequiredForValidation $false -Note "Provider event count and extracted OID/IID/IPID observations are recorded; event classification coverage is not measured." -ClassificationNotMeasured
+    com_runtime = New-ProviderValidationStatus -ProviderGuid $comRuntimeProviderGuid -EventsObserved $comRuntimeEventCount -ClassifiedEventsInSample $comRuntimeClassifiedEventCount -RequiredForValidation $false -Note "Optional COMRuntime classification includes manifest-recognized events such as PrematureStubRundown."
+    rpc = New-ProviderValidationStatus -ProviderGuid $rpcProviderGuid -EventsObserved $rpcEventCount -ClassifiedEventsInSample $rpcClassifiedEventCount -RequiredForValidation $captureNewTrace -Note "FunctionTrace records are counted separately from RPC client/server call events."
+    rpcss = New-ProviderValidationStatus -ProviderGuid $rpcssProviderGuid -EventsObserved $rpcssEventCount -ClassifiedEventsInSample $rpcssClassifiedEventCount -RequiredForValidation $false -Note "Optional RPCSS interface-registration event classification."
+}
+
 $summary = [ordered]@{
+    schema_id = "comtrace.validation"
+    schema_version = 1
     result = "PASS"
+    provider_validation = $providerValidation
     environment = $environmentInfo
     etl_path = $EtlPath
     archive_path = $archivePath
@@ -971,6 +1049,7 @@ $summary = [ordered]@{
     process_graph_known_generations = $processGraphKnownGenerations
     process_graph_unknown_generations = $processGraphUnknownGenerations
     com_events = $comEventCount
+    com_classified_events = $comClassifiedEventCount
     com_rundown_validation_status = $rundownValidationStatus
     com_rundown_events = $rundownEventCount
     com_rundown_identity_values_reported = $rundownIdentityValueCount
@@ -1026,6 +1105,7 @@ $summary = [ordered]@{
     rpcss_duplicate_registrations = $rpcssDuplicateRegistrations
     ole_validation_status = $oleValidationStatus
     ole_events = $oleEventCount
+    ole_classified_events = $oleClassifiedEventCount
     ole_clipboard_operations = $oleClipboardOperations
     ole_drag_drop_operations = $oleDragDropOperations
     ole_do_drag_drop_invocations = $oleDoDragDropInvocations
@@ -1073,11 +1153,11 @@ Write-Host "Kernel Process Start events: $processStartCount"
 Write-Host "Kernel Process End events: $processEndCount"
 Write-Host "Kernel Process decode failures: $processDecodeFailures"
 Write-Host "Graph Process generations: known=$processGraphKnownGenerations unknown=$processGraphUnknownGenerations"
-Write-Host "COM Performance events: $comEventCount"
+Write-Host "COM Performance events: $comEventCount (classified=$comClassifiedEventCount)"
 Write-Host "COM rundown validation status: $rundownValidationStatus"
 Write-Host "COM rundown events: $rundownEventCount"
 Write-Host "COM rundown identity values reported: $rundownIdentityValueCount"
-Write-Host "COMRuntime events: $comRuntimeEventCount"
+Write-Host "COMRuntime events: $comRuntimeEventCount (classified=$comRuntimeClassifiedEventCount)"
 Write-Host "COM PrematureStubRundown events: $comRuntimeStubRundownCount"
 Write-Host "RPC events: $rpcEventCount (classified=$rpcClassifiedEventCount)"
 Write-Host "RPC client calls: start=$rpcClientCallStartCount stop=$rpcClientCallStopCount stop_diagnostics=$rpcClientCallStopDiagnosticCount"
@@ -1091,7 +1171,7 @@ Write-Host "RPC outcomes: failed=$rpcFailedCalls missing_status=$rpcCallsWithout
 Write-Host "RPCSS endpoint catalog: records=$rpcssEndpointRecords active=$rpcssActiveRegistrations unmatched_unregistrations=$rpcssUnmatchedUnregistrations"
 Write-Host "Protocol graph: rpc_calls=$rpcGraphCalls rpc_pairs=$rpcGraphPairs rpc_com_links=$rpcComGraphLinks dde_exchanges=$ddeGraphExchanges dde_callbacks=$ddeGraphCallbacks dde_callback_links=$ddeGraphCallbackLinks ole_data_objects=$oleDataObjectLinks"
 Write-Host "OLE validation status: $oleValidationStatus"
-Write-Host "OLE Performance events: $oleEventCount"
+Write-Host "OLE Performance events: $oleEventCount (classified=$oleClassifiedEventCount)"
 Write-Host "OLE clipboard operations: $oleClipboardOperations"
 Write-Host "OLE drag and drop operations: $oleDragDropOperations (DoDragDrop=$oleDoDragDropInvocations)"
 Write-Host "OLE start/stop pairs matched: $oleTimelineMatched"

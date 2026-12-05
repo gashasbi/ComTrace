@@ -116,6 +116,7 @@ jobs:
             (Join-Path $env:GITHUB_WORKSPACE 'scripts/validate-real-trace.ps1')
             (Join-Path $env:GITHUB_WORKSPACE 'scripts/benchmark-analysis.ps1')
             (Join-Path $env:GITHUB_WORKSPACE 'scripts/export-public-api-abi.ps1')
+            (Join-Path $env:GITHUB_WORKSPACE 'scripts/compare-public-api-abi.ps1')
           )
           foreach ($scriptPath in $scriptPaths) {
             $tokens = $null
@@ -146,14 +147,29 @@ jobs:
           if ($manifest.manifest_format -ne 1 -or
               $layout.manifest_format -ne 1 -or
               $layout.target.architecture -ne 'x64' -or
-              $typeCount -ne 16 -or
-              $functionCount -ne 31 -or
-              $headerCount -ne 3 -or
+              $typeCount -lt 16 -or
+              $functionCount -lt 31 -or
+              $headerCount -lt 3 -or
               $layout.analysis_status.size -lt 1 -or
-              $layout.analysis_status.alignment -lt 1) {
+              $layout.analysis_status.alignment -lt 1 -or
+              $null -eq $manifest.public_function_declarations) {
             throw "Public API layout manifest failed its structural validation."
           }
           Write-Host "Public API ABI inventory: types=$typeCount functions=$functionCount headers=$headerCount"
+          $abiCompareScript = Join-Path $env:GITHUB_WORKSPACE 'scripts/compare-public-api-abi.ps1'
+          & $abiCompareScript -SelfTest
+          if (-not $?) {
+            throw "Public API ABI comparator self-test failed."
+          }
+          $approvedBaseline = Join-Path $env:GITHUB_WORKSPACE 'abi/baselines/1.0/windows-x64.json'
+          if (Test-Path -LiteralPath $approvedBaseline -PathType Leaf) {
+            & $abiCompareScript -BaselinePath $approvedBaseline -CandidatePath $manifestPath
+            if (-not $?) {
+              throw "Public API ABI compatibility gate failed."
+            }
+          } else {
+            Write-Host "No approved 1.0 ABI baseline is present; this manifest is an inventory only."
+          }
       - name: Validate real COM and OLE ETL and CTRA round trip
         timeout-minutes: 15
         shell: pwsh
