@@ -7,12 +7,13 @@
 | Value and decoding | ETL value/property format, event record, event catalog, COM/OLE/DDE event tests | Input validation, typed value handling, event ownership, classification |
 | Domain analysis | COM lifetime analysis, process lifecycle, COM/OLE/RPC/DDE timelines | Lifecycle boundaries, unmatched observations, ambiguous correlations, timestamp ordering |
 | Graph and comparison | Relationship graph, protocol graph, object identity comparison, trace comparison | Identity keys, index consistency, evidence-backed relationships, growth and invalid-input handling |
-| Shared analysis and PE inspection | Analysis document/parser/serializer tests, domain-adapter tests, PE32/PE32+ fixtures, PE CLI self-inspection, kernel image-event fixture tests | Schema alignment, referential integrity, bounded binary parsing, static metadata provenance, pointer-width-aware runtime image decoding, malformed-event rejection |
+| Shared analysis and PE inspection | Analysis document/parser/serializer tests, domain-adapter tests, PE32/PE32+ in-memory fixtures, versioned on-disk PE32/PE32+ CLI contract (`comtrace_pe_file_cli`), PE CLI self-inspection, kernel image-event fixture tests | Schema alignment, referential integrity, bounded binary parsing, file-based inspection, static metadata provenance, pointer-width-aware runtime image decoding, malformed-event rejection |
+| Public API compatibility | Installed-package C client, v0.4.0 legacy-header client, `comtrace_public_api_abi_probe` | Installed CMake targets, source/link compatibility for the pinned legacy APIs, and target-toolset public structure sizes, alignments, and field offsets; this probe is not yet the frozen 1.0 ABI gate |
 | CTRA primitives | Archive checksum, writer, reader | CRC-32, serialization limits, v1/v2 compatibility, strict validation, recovery, failure cleanup |
 | End-to-end | ETL archive integration, CLI capture/inspect/archive tests, real COM/OLE validation | Windows API integration and cross-module behavior |
 | Stress | Archive stress tests | Large-file behavior, resource use, and repeated read/write paths |
 
-See [SYNTHETIC_FIXTURES.md](SYNTHETIC_FIXTURES.md) for the concrete generated fixture catalog, malformed-input boundaries, and expected behavior. Most unit fixtures are generated in memory; the document explicitly distinguishes these from real ETL/provider validation and identifies the still-open on-disk golden-fixture corpus work.
+See [SYNTHETIC_FIXTURES.md](SYNTHETIC_FIXTURES.md) for the concrete generated fixture catalog, malformed-input boundaries, and expected behavior. The versioned `comtrace_pe_file_cli` test generates temporary PE32/PE32+ files and validates their file-based JSON inspection path. Most other unit fixtures remain generated in memory; real ETL/provider validation and the reusable ETL/golden-fixture corpus are tracked separately.
 
 ## Archive regression requirements
 
