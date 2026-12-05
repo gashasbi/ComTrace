@@ -83,7 +83,7 @@ Exit gate: installed-package client builds and runs; API compatibility baseline 
 
 - [x] Maintain unit, integration, stress, malformed-input, and end-to-end test layers in Debug and Release CI.
 - [ ] Complete a documented, reusable synthetic trace/PE fixture corpus with expected outputs across malformed and boundary cases. `docs/SYNTHETIC_FIXTURES.md` catalogs current generated-in-memory coverage and identifies the remaining need for a versioned on-disk corpus and golden outputs.
-- [ ] Measure representative large ETL, CTRA, and PE inputs for throughput, peak memory, and repeated-run resource stability. The local runner in `scripts/benchmark-analysis.ps1` records end-to-end CLI wall time, CPU time, and sampled peak working set; representative measurements and retained input hashes are still required.
+- [ ] Measure representative large ETL, CTRA, and PE inputs for throughput, peak memory, and repeated-run resource stability. The local runner in `scripts/benchmark-analysis.ps1` records input/executable SHA-256 hashes, end-to-end CLI wall time, CPU time, sampled peak working set/private bytes, and peak handle count; representative measurements and a dedicated same-process resource-stability review are still required.
 - [x] Validate Debug and Release on supported Windows x64 CI.
 - [ ] Complete the manual Windows 10, Windows 11, and Windows Server matrix with exact build numbers and elevated/interactive outcomes.
 - [x] Verify staged installation and independent CMake-package client build/run in CI.

@@ -54,6 +54,9 @@ function Invoke-BenchmarkRun {
         [string[]]$Arguments,
         [string]$InputFile,
         [long]$InputBytes,
+        [string]$InputSha256,
+        [string]$ExecutableSha256,
+        [string]$Configuration,
         [int]$Iteration
     )
 
@@ -65,14 +68,30 @@ function Invoke-BenchmarkRun {
     $process = Start-Process -FilePath $Executable -ArgumentList $argumentLine -PassThru -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -ErrorAction Stop
 
     $peakWorkingSetBytes = [long]0
+    $peakPrivateBytes = [long]0
+    $peakHandleCount = 0
+    $resourceSampleCount = 0
     try {
-        try { $peakWorkingSetBytes = [long]$process.WorkingSet64 } catch { $peakWorkingSetBytes = [long]0 }
+        try {
+            $process.Refresh()
+            $peakWorkingSetBytes = [long]$process.WorkingSet64
+            $peakPrivateBytes = [long]$process.PrivateMemorySize64
+            $peakHandleCount = [int]$process.HandleCount
+            $resourceSampleCount++
+        }
+        catch {
+        }
         while ($true) {
             $process.Refresh()
             if ($process.HasExited) { break }
             try {
                 $workingSet = [long]$process.WorkingSet64
+                $privateBytes = [long]$process.PrivateMemorySize64
+                $handleCount = [int]$process.HandleCount
                 if ($workingSet -gt $peakWorkingSetBytes) { $peakWorkingSetBytes = $workingSet }
+                if ($privateBytes -gt $peakPrivateBytes) { $peakPrivateBytes = $privateBytes }
+                if ($handleCount -gt $peakHandleCount) { $peakHandleCount = $handleCount }
+                $resourceSampleCount++
             }
             catch {
             }
@@ -84,7 +103,11 @@ function Invoke-BenchmarkRun {
         $process.Refresh()
         try {
             $finalWorkingSetBytes = [long]$process.WorkingSet64
+            $finalPrivateBytes = [long]$process.PrivateMemorySize64
+            $finalHandleCount = [int]$process.HandleCount
             if ($finalWorkingSetBytes -gt $peakWorkingSetBytes) { $peakWorkingSetBytes = $finalWorkingSetBytes }
+            if ($finalPrivateBytes -gt $peakPrivateBytes) { $peakPrivateBytes = $finalPrivateBytes }
+            if ($finalHandleCount -gt $peakHandleCount) { $peakHandleCount = $finalHandleCount }
         }
         catch {
         }
@@ -104,7 +127,10 @@ function Invoke-BenchmarkRun {
             operation = $Operation
             iteration = $Iteration
             executable = $Executable
+            executable_sha256 = $ExecutableSha256
+            configuration = $Configuration
             input_path = $InputFile
+            input_sha256 = $InputSha256
             input_bytes = $InputBytes
             input_mib = [math]::Round($inputMiB, 3)
             elapsed_ms = [math]::Round($elapsedMilliseconds, 2)
@@ -113,6 +139,10 @@ function Invoke-BenchmarkRun {
             cpu_cores_used_average = [math]::Round(($process.TotalProcessorTime.TotalMilliseconds / $elapsedMilliseconds), 3)
             peak_working_set_bytes = $peakWorkingSetBytes
             peak_working_set_mib = [math]::Round(($peakWorkingSetBytes / 1MB), 2)
+            peak_private_bytes = $peakPrivateBytes
+            peak_private_mib = [math]::Round(($peakPrivateBytes / 1MB), 2)
+            peak_handle_count = $peakHandleCount
+            resource_sample_count = $resourceSampleCount
             stdout_bytes = $stdoutBytes
             stderr_bytes = $stderrBytes
             exit_code = $process.ExitCode
@@ -145,13 +175,39 @@ $jobs = @(
     @{ Name = "pe-analysis-json"; Executable = $ComTraceExe; Arguments = @("--inspect-pe", $PePath, "--json"); Input = $PePath }
 )
 
+$inputMetadata = @{}
+$executableMetadata = @{}
+foreach ($job in $jobs) {
+    if (-not $inputMetadata.ContainsKey($job.Input)) {
+        $inputFile = Get-Item -LiteralPath $job.Input
+        $inputMetadata[$job.Input] = [pscustomobject]@{
+            path = $job.Input
+            size_bytes = [long]$inputFile.Length
+            sha256 = (Get-FileHash -LiteralPath $job.Input -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    }
+    if (-not $executableMetadata.ContainsKey($job.Executable)) {
+        $executableFile = Get-Item -LiteralPath $job.Executable
+        $executableMetadata[$job.Executable] = [pscustomobject]@{
+            path = $job.Executable
+            size_bytes = [long]$executableFile.Length
+            sha256 = (Get-FileHash -LiteralPath $job.Executable -Algorithm SHA256).Hash.ToLowerInvariant()
+            file_version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($job.Executable).FileVersion
+            product_version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($job.Executable).ProductVersion
+            configuration = Split-Path -Path (Split-Path -Path $job.Executable -Parent) -Leaf
+        }
+    }
+}
+
 $results = @()
 foreach ($job in $jobs) {
-    $inputBytes = (Get-Item -LiteralPath $job.Input).Length
+    $inputInfo = $inputMetadata[$job.Input]
+    $executableInfo = $executableMetadata[$job.Executable]
+    $inputBytes = $inputInfo.size_bytes
     Write-Host ("[{0}] input={1:N2} MiB, repeats={2}" -f $job.Name, ($inputBytes / 1MB), $RepeatCount)
     for ($iteration = 1; $iteration -le $RepeatCount; $iteration++) {
         Write-Host ("[{0}] run {1}/{2}" -f $job.Name, $iteration, $RepeatCount)
-        $result = Invoke-BenchmarkRun -Operation $job.Name -Executable $job.Executable -Arguments $job.Arguments -InputFile $job.Input -InputBytes $inputBytes -Iteration $iteration
+        $result = Invoke-BenchmarkRun -Operation $job.Name -Executable $job.Executable -Arguments $job.Arguments -InputFile $job.Input -InputBytes $inputBytes -InputSha256 $inputInfo.sha256 -ExecutableSha256 $executableInfo.sha256 -Configuration $executableInfo.configuration -Iteration $iteration
         $results += $result
         Write-Host ("  exit={0} elapsed={1:N2} ms throughput={2:N2} MiB/s peak_working_set={3:N2} MiB cpu={4:N2} ms" -f $result.exit_code, $result.elapsed_ms, $result.input_mib_per_second, $result.peak_working_set_mib, $result.cpu_ms)
         if (-not $result.successful) { Write-Warning ("{0} failed; see {1}" -f $job.Name, $result.stderr_path) }
@@ -177,6 +233,8 @@ foreach ($group in ($results | Group-Object -Property operation)) {
         average_elapsed_ms = [math]::Round((($group.Group | Measure-Object -Property elapsed_ms -Average).Average), 2)
         average_input_mib_per_second = [math]::Round((($group.Group | Measure-Object -Property input_mib_per_second -Average).Average), 3)
         peak_working_set_mib = [math]::Round((($group.Group | Measure-Object -Property peak_working_set_mib -Maximum).Maximum), 2)
+        peak_private_mib = [math]::Round((($group.Group | Measure-Object -Property peak_private_mib -Maximum).Maximum), 2)
+        peak_handle_count = [int](($group.Group | Measure-Object -Property peak_handle_count -Maximum).Maximum)
         average_cpu_ms = [math]::Round((($group.Group | Measure-Object -Property cpu_ms -Average).Average), 2)
     }
 }
@@ -186,14 +244,19 @@ $report = [pscustomobject]@{
     created_utc = [DateTime]::UtcNow.ToString("o")
     machine = $env:COMPUTERNAME
     os_version = [Environment]::OSVersion.Version.ToString()
-    process_architecture_64_bit = [Environment]::Is64BitProcess
+    host_is_64_bit_os = [Environment]::Is64BitOperatingSystem
+    host_process_architecture = $env:PROCESSOR_ARCHITECTURE
     repeat_count = $RepeatCount
     working_set_sample_interval_ms = 100
+    inputs = @($inputMetadata.Values)
+    executables = @($executableMetadata.Values)
     measurement_notes = @(
         "Wall time and process CPU time include process startup and CLI output serialization.",
-        "Peak working set is sampled every 100 ms and may miss shorter peaks.",
+        "Peak working set, private bytes, and handle count are sampled every 100 ms and may miss shorter peaks.",
         "Input MiB/s divides complete input file size by wall time; it is comparative, not a parser-only throughput guarantee.",
-        "Use the same machine, build configuration, power profile, and input files when comparing revisions."
+        "Input and executable SHA-256 hashes identify the exact files measured.",
+        "Each repetition is a separate process; peak metrics describe individual process runs, not same-process leak growth.",
+        "Use the same machine, build configuration, power profile, and input hashes when comparing revisions."
     )
     summary = $summary
     runs = $results

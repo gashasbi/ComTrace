@@ -24,13 +24,14 @@ The runner invokes:
 - `ComTraceArchive.exe --inspect <ctra>`
 - `ComTrace.exe --inspect-pe <pe> --json`
 
-It saves per-run standard output and error, a machine-readable `benchmark-report.json`, and a `benchmark-runs.csv`. The report records wall time, process CPU time, sampled peak working set, input size, and input MiB/s for every repetition, plus per-operation summary values.
+It saves per-run standard output and error, a machine-readable `benchmark-report.json`, and a `benchmark-runs.csv`. The report records SHA-256 hashes and sizes for every input and executable, executable file/product versions, build-configuration folder, wall time, process CPU time, sampled peak working set, sampled peak private bytes, peak handle count, and input MiB/s for every repetition, plus per-operation summary values.
 
 ## Measurement interpretation
 
 - Wall time includes process startup, decoding, analysis, serialization, and CLI output writing.
 - ETL analysis JSON can be substantially larger than the input ETL. Standard output is redirected to an output file to avoid retaining the complete JSON in the PowerShell process.
-- Peak working set is sampled every 100 ms. Short-lived peaks can be missed; use Windows Performance Recorder or Process Monitor for higher-resolution memory investigation.
+- Peak working set, private bytes, and handle count are sampled every 100 ms. Short-lived peaks can be missed; use Windows Performance Recorder or Process Monitor for higher-resolution memory investigation.
+- Each repetition launches a fresh process. Peak private bytes and handle count help compare individual runs, but this is not a same-process leak test. Use Application Verifier or a dedicated repeated-operation harness when investigating retained handles or native heap growth.
 - Input MiB/s is input-file size divided by end-to-end wall time. It is a useful comparative metric, not a parser-only throughput measurement.
 - Run the same command with the same input files, build configuration, machine power profile, and repeat count when comparing commits. Avoid comparing a warm-cache run with a cold-cache run without recording that distinction.
 - Keep the raw output files and report with the input-file hashes when preserving a benchmark baseline. Do not compare Debug and Release results as though they were the same build.
