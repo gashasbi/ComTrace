@@ -302,10 +302,8 @@ void comtrace_etl_add_rpc_timeline_event(
     const wchar_t *operation = NULL;
     const wchar_t *phase = NULL;
     COMTRACE_ACTIVITY_IDS activity_ids;
+    COMTRACE_RPC_EVENT_PROPERTIES properties;
     COMTRACE_RPC_TIMELINE_EVENT timeline_event;
-    wchar_t protocol[64];
-    wchar_t network_address[128];
-    wchar_t endpoint[128];
 
     if (context == NULL ||
         event_record == NULL ||
@@ -326,9 +324,7 @@ void comtrace_etl_add_rpc_timeline_event(
 
     ZeroMemory(&timeline_event, sizeof(timeline_event));
     ZeroMemory(&activity_ids, sizeof(activity_ids));
-    ZeroMemory(protocol, sizeof(protocol));
-    ZeroMemory(network_address, sizeof(network_address));
-    ZeroMemory(endpoint, sizeof(endpoint));
+    ZeroMemory(&properties, sizeof(properties));
     timeline_event.operation = operation;
     timeline_event.phase = wcscmp(phase, L"start") == 0
         ? COMTRACE_RPC_TIMELINE_PHASE_START
@@ -342,58 +338,33 @@ void comtrace_etl_add_rpc_timeline_event(
         COMTRACE_IDENTITY_SUCCESS) {
         timeline_event.activity_ids = &activity_ids;
     }
-    if (comtrace_extract_guid_property(
-            event_record,
-            L"InterfaceUuid",
-            &timeline_event.interface_uuid
-        ) == COMTRACE_IDENTITY_SUCCESS) {
+
+    (void)comtrace_extract_rpc_event_properties(
+        event_record,
+        timeline_event.phase == COMTRACE_RPC_TIMELINE_PHASE_STOP,
+        &properties
+    );
+
+    if (properties.has_interface_uuid) {
+        timeline_event.interface_uuid = properties.interface_uuid;
         timeline_event.has_interface_uuid = TRUE;
     }
-    if (comtrace_extract_uint32_property(
-            event_record,
-            L"ProcNum",
-            &timeline_event.procedure_number
-        ) == COMTRACE_IDENTITY_SUCCESS) {
+    if (properties.has_procedure_number) {
+        timeline_event.procedure_number = properties.procedure_number;
         timeline_event.has_procedure_number = TRUE;
     }
-    if (comtrace_extract_string_property(
-            event_record,
-            L"Protocol",
-            protocol,
-            _countof(protocol)
-        ) == COMTRACE_IDENTITY_SUCCESS) {
-        timeline_event.protocol = protocol;
+    if (properties.has_protocol) {
+        timeline_event.protocol = properties.protocol;
     }
-    if (comtrace_extract_string_property(
-            event_record,
-            L"NetworkAddress",
-            network_address,
-            _countof(network_address)
-        ) == COMTRACE_IDENTITY_SUCCESS) {
-        timeline_event.network_address = network_address;
+    if (properties.has_network_address) {
+        timeline_event.network_address = properties.network_address;
     }
-    if (comtrace_extract_string_property(
-            event_record,
-            L"Endpoint",
-            endpoint,
-            _countof(endpoint)
-        ) == COMTRACE_IDENTITY_SUCCESS) {
-        timeline_event.endpoint = endpoint;
+    if (properties.has_endpoint) {
+        timeline_event.endpoint = properties.endpoint;
     }
-
-    if (timeline_event.phase == COMTRACE_RPC_TIMELINE_PHASE_STOP) {
-        if (comtrace_extract_uint32_property(
-                event_record,
-                L"Status",
-                &timeline_event.status
-            ) == COMTRACE_IDENTITY_SUCCESS ||
-            comtrace_extract_uint32_property(
-                event_record,
-                L"ErrorCode",
-                &timeline_event.status
-            ) == COMTRACE_IDENTITY_SUCCESS) {
-            timeline_event.has_status = TRUE;
-        }
+    if (properties.has_status) {
+        timeline_event.has_status = TRUE;
+        timeline_event.status = properties.status;
     }
 
     if (comtrace_rpc_timeline_add_event(

@@ -67,6 +67,28 @@ typedef struct {
     BOOL has_related_activity_id;
 } COMTRACE_ACTIVITY_IDS;
 
+typedef struct {
+    GUID interface_uuid;
+    ULONG procedure_number;
+    ULONG status;
+    wchar_t protocol[64];
+    wchar_t network_address[128];
+    wchar_t endpoint[128];
+    BOOL has_interface_uuid;
+    BOOL has_procedure_number;
+    BOOL has_status;
+    BOOL has_protocol;
+    BOOL has_network_address;
+    BOOL has_endpoint;
+} COMTRACE_RPC_EVENT_PROPERTIES;
+
+COMTRACE_IDENTITY_STATUS comtrace_extract_rpc_event_properties(
+    const EVENT_RECORD *event_record,
+    BOOL include_status,
+    COMTRACE_RPC_EVENT_PROPERTIES *properties
+);
+
+
 COMTRACE_IDENTITY_STATUS comtrace_extract_activity_ids(
     const EVENT_RECORD *event_record,
     COMTRACE_ACTIVITY_IDS *activity_ids
