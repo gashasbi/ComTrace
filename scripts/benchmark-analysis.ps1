@@ -92,7 +92,7 @@ function Invoke-BenchmarkRun {
         $stderrCopyTask = $process.StandardError.BaseStream.CopyToAsync($stderrStream)
 
         try {
-            $process.Refresh()
+            [void]$process.Refresh()
             $peakWorkingSetBytes = [long]$process.WorkingSet64
             $peakPrivateBytes = [long]$process.PrivateMemorySize64
             $peakHandleCount = [int]$process.HandleCount
@@ -102,7 +102,7 @@ function Invoke-BenchmarkRun {
         }
 
         while ($true) {
-            $process.Refresh()
+            [void]$process.Refresh()
             if ($process.HasExited) { break }
             try {
                 $workingSet = [long]$process.WorkingSet64
@@ -118,14 +118,14 @@ function Invoke-BenchmarkRun {
             Start-Sleep -Milliseconds 100
         }
 
-        $process.WaitForExit()
+        [void]$process.WaitForExit()
         $exitCode = [int]$process.ExitCode
         $cpuMilliseconds = $process.TotalProcessorTime.TotalMilliseconds
-        $stdoutCopyTask.GetAwaiter().GetResult()
-        $stderrCopyTask.GetAwaiter().GetResult()
-        $stdoutStream.Flush()
-        $stderrStream.Flush()
-        $stopwatch.Stop()
+        [void]$stdoutCopyTask.GetAwaiter().GetResult()
+        [void]$stderrCopyTask.GetAwaiter().GetResult()
+        [void]$stdoutStream.Flush()
+        [void]$stderrStream.Flush()
+        [void]$stopwatch.Stop()
 
         $elapsedMilliseconds = [math]::Max(0.001, $stopwatch.Elapsed.TotalMilliseconds)
         $inputMiB = $InputBytes / 1MB
@@ -168,24 +168,24 @@ function Invoke-BenchmarkRun {
         }
     }
     finally {
-        $stopwatch.Stop()
+        [void]$stopwatch.Stop()
         try {
             if ($process -ne $null -and -not $process.HasExited) {
-                $process.Kill()
-                $process.WaitForExit()
+                [void]$process.Kill()
+                [void]$process.WaitForExit()
             }
         }
         catch {
         }
         if ($stdoutCopyTask -ne $null) {
-            try { $stdoutCopyTask.GetAwaiter().GetResult() } catch {}
+            try { [void]$stdoutCopyTask.GetAwaiter().GetResult() } catch {}
         }
         if ($stderrCopyTask -ne $null) {
-            try { $stderrCopyTask.GetAwaiter().GetResult() } catch {}
+            try { [void]$stderrCopyTask.GetAwaiter().GetResult() } catch {}
         }
-        $stdoutStream.Dispose()
-        $stderrStream.Dispose()
-        $process.Dispose()
+        [void]$stdoutStream.Dispose()
+        [void]$stderrStream.Dispose()
+        [void]$process.Dispose()
     }
 }
 
@@ -238,11 +238,21 @@ foreach ($job in $jobs) {
     Write-Host ("[{0}] input={1:N2} MiB, repeats={2}" -f $job.Name, ($inputBytes / 1MB), $RepeatCount)
     for ($iteration = 1; $iteration -le $RepeatCount; $iteration++) {
         Write-Host ("[{0}] run {1}/{2}" -f $job.Name, $iteration, $RepeatCount)
-        $result = Invoke-BenchmarkRun -Operation $job.Name -Executable $job.Executable -Arguments $job.Arguments -InputFile $job.Input -InputBytes $inputBytes -InputSha256 $inputInfo.sha256 -ExecutableSha256 $executableInfo.sha256 -Configuration $executableInfo.configuration -Iteration $iteration
+        $runOutput = @(Invoke-BenchmarkRun -Operation $job.Name -Executable $job.Executable -Arguments $job.Arguments -InputFile $job.Input -InputBytes $inputBytes -InputSha256 $inputInfo.sha256 -ExecutableSha256 $executableInfo.sha256 -Configuration $executableInfo.configuration -Iteration $iteration)
+        $validRunOutput = @($runOutput | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties["operation"] })
+        if ($validRunOutput.Count -ne 1) {
+            throw ("Benchmark runner returned {0} valid result records for {1} run {2}; expected exactly one." -f $validRunOutput.Count, $job.Name, $iteration)
+        }
+        $result = $validRunOutput[0]
         $results += $result
         Write-Host ("  exit={0} elapsed={1:N2} ms throughput={2:N2} MiB/s peak_working_set={3:N2} MiB cpu={4:N2} ms" -f $result.exit_code, $result.elapsed_ms, $result.input_mib_per_second, $result.peak_working_set_mib, $result.cpu_ms)
         if (-not $result.successful) { Write-Warning ("{0} failed; see {1}" -f $job.Name, $result.stderr_path) }
     }
+}
+
+$expectedRunCount = $jobs.Count * $RepeatCount
+if ($results.Count -ne $expectedRunCount) {
+    throw ("Benchmark collected {0} result records; expected {1}." -f $results.Count, $expectedRunCount)
 }
 
 $summary = @()
