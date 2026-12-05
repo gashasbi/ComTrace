@@ -247,26 +247,54 @@ foreach ($job in $jobs) {
 
 $summary = @()
 foreach ($group in ($results | Group-Object -Property operation)) {
-    $times = @($group.Group | Sort-Object -Property elapsed_ms)
+    $groupRuns = @($group.Group)
+    $times = @($groupRuns | Sort-Object -Property elapsed_ms)
     $middle = [int][math]::Floor($times.Count / 2)
     if (($times.Count % 2) -eq 0) {
-        $medianMilliseconds = ($times[$middle - 1].elapsed_ms + $times[$middle].elapsed_ms) / 2.0
+        $medianMilliseconds = ([double]$times[$middle - 1].elapsed_ms + [double]$times[$middle].elapsed_ms) / 2.0
     }
     else {
-        $medianMilliseconds = $times[$middle].elapsed_ms
+        $medianMilliseconds = [double]$times[$middle].elapsed_ms
     }
-    $successfulRuns = @($group.Group | Where-Object { $_.successful })
+
+    $elapsedTotal = 0.0
+    $throughputTotal = 0.0
+    $cpuTotal = 0.0
+    $peakWorkingSet = 0.0
+    $peakPrivate = 0.0
+    $peakHandles = 0
+    $successfulRunCount = 0
+
+    foreach ($run in $groupRuns) {
+        $elapsedTotal += [double]$run.elapsed_ms
+        $throughputTotal += [double]$run.input_mib_per_second
+        $cpuTotal += [double]$run.cpu_ms
+        if ([double]$run.peak_working_set_mib -gt $peakWorkingSet) {
+            $peakWorkingSet = [double]$run.peak_working_set_mib
+        }
+        if ([double]$run.peak_private_mib -gt $peakPrivate) {
+            $peakPrivate = [double]$run.peak_private_mib
+        }
+        if ([int]$run.peak_handle_count -gt $peakHandles) {
+            $peakHandles = [int]$run.peak_handle_count
+        }
+        if ([bool]$run.successful) {
+            $successfulRunCount++
+        }
+    }
+
+    $runCount = $groupRuns.Count
     $summary += [pscustomobject]@{
         operation = $group.Name
-        runs = $group.Count
-        successful_runs = $successfulRuns.Count
+        runs = $runCount
+        successful_runs = $successfulRunCount
         median_elapsed_ms = [math]::Round($medianMilliseconds, 2)
-        average_elapsed_ms = [math]::Round((($group.Group | Measure-Object -Property elapsed_ms -Average).Average), 2)
-        average_input_mib_per_second = [math]::Round((($group.Group | Measure-Object -Property input_mib_per_second -Average).Average), 3)
-        peak_working_set_mib = [math]::Round((($group.Group | Measure-Object -Property peak_working_set_mib -Maximum).Maximum), 2)
-        peak_private_mib = [math]::Round((($group.Group | Measure-Object -Property peak_private_mib -Maximum).Maximum), 2)
-        peak_handle_count = [int](($group.Group | Measure-Object -Property peak_handle_count -Maximum).Maximum)
-        average_cpu_ms = [math]::Round((($group.Group | Measure-Object -Property cpu_ms -Average).Average), 2)
+        average_elapsed_ms = [math]::Round(($elapsedTotal / $runCount), 2)
+        average_input_mib_per_second = [math]::Round(($throughputTotal / $runCount), 3)
+        peak_working_set_mib = [math]::Round($peakWorkingSet, 2)
+        peak_private_mib = [math]::Round($peakPrivate, 2)
+        peak_handle_count = $peakHandles
+        average_cpu_ms = [math]::Round(($cpuTotal / $runCount), 2)
     }
 }
 
