@@ -65,6 +65,9 @@ try {
         "schemas/comtrace.analysis.v1.schema.json",
         "schemas/comtrace.com_registry.v1.schema.json",
         "docs/API_CONTRACTS.md",
+        "docs/API_COMPATIBILITY.md",
+        "docs/ARCHITECTURE.md",
+        "docs/PRE_GHIDRA_COMPLETION_PLAN.md",
         "docs/DATA_MODEL.md",
         "docs/REAL_TRACE_VALIDATION.md",
         "scripts/validate-real-trace.ps1"

@@ -51,3 +51,8 @@ The CI suite installs the package into a clean staging prefix, configures and bu
 The installed package currently exports source-compatible C targets for the DataModel, COM Lifetime, and DDE instrumentation libraries. CI compiles a clean downstream client against installed headers and targets; it also recompiles that client against the pinned v0.4.0 COM Lifetime and DDE headers to guard their source/link compatibility.
 
 The product version is generated from the CMake project version and is shared by the ComTrace CLI, ComTraceArchive, and ETW capture startup output. The current test suite checks the public CLI version strings. This does not constitute a stable binary ABI promise.
+
+
+## ETL inspection module boundaries
+
+The ETL inspection coordinator retains session-level orchestration and event aggregation. ETW property rendering, property search/filter matching, and process/image/relationship-graph summary rendering are implemented in separate internal modules. These are internal implementation boundaries; the command-line contract and public analysis API remain unchanged.

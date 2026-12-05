@@ -47,7 +47,7 @@ ComTraceDdeInstrumentation
 | `ComTraceEtw` | ETL event decoding and property formatting, owned event records, event catalog, COM/OLE/DDE event extraction, COM identity | `Tdh`, `Advapi32` |
 | `ComTraceArchiveIO` | CTRA reader and checksum implementation | `Advapi32` |
 | `ComTraceAnalysis` | COM lifetime analysis, process lifecycle, COM/OLE/RPC/DDE timelines, RPC endpoint model, relationship/protocol graphs, object identity comparison, trace comparison, defensive PE32/PE32+ inspection and metadata adapters | `ComTraceEtw`, `ComTraceArchiveIO`, `ComTraceDataModel` |
-| `ComTraceInspection` | ETL inspection and property presentation | `ComTraceAnalysis`, `ComTraceEtw`, `Ws2_32` |
+| `ComTraceInspection` | ETL inspection coordination, property rendering, search filtering, and graph/process/image summaries | `ComTraceAnalysis`, `ComTraceEtw`, `Ws2_32` |
 | `ComTraceCapture` | ETW capture | `Advapi32` |
 | `ComTrace` | Primary CLI entry point and orchestration | `ComTraceInspection`, `ComTraceCapture`, `ComTraceComRegistry`, `ComTraceAnalysis`, `ComTraceDataModel` |
 | `ComTraceComRegistry` | Read-only CLSID/IID registration inventory with explicit hive and registry-view provenance | `Advapi32`, `Ole32` |
@@ -55,7 +55,7 @@ ComTraceDdeInstrumentation
 | `ComTraceLifetimeInstrumentation` | Optional application-side COM lifetime instrumentation | `Advapi32`, `Ole32` |
 | `ComTraceDdeInstrumentation` | Optional application-side DDE instrumentation | `Advapi32` |
 
-The main executable is intentionally thin at the target level. `etl_inspect.c` remains a large source file and is not yet internally decomposed; it should be split only after its responsibilities and shared state are isolated.
+The main executable is intentionally thin at the target level. The ETL coordinator still owns provider callbacks, event aggregation, and timeline coordination; property rendering, search/filter matching, and process/image/graph report formatting are separated into dedicated internal modules. The coordinator remains large and further extraction is tracked in the pre-Ghidra completion plan.
 
 ### Test and fixture structure
 
@@ -74,7 +74,7 @@ The archive test surface includes:
 |---|---|---|
 | CLI and orchestration | `main.c`, `archive_main.c` | Parse commands, coordinate capture/inspection/compare/archive workflows, print results |
 | ETW capture | `etw_capture.c` | Configure and capture ETW providers |
-| ETL inspection and decoding | `etl_inspect.c`, `etl_decoder.c`, `etl_property_format.c`, `etl_property_print.c`, `etl_value.c` | Read ETL events, decode TDH metadata/properties, format and print values |
+| ETL inspection and decoding | `etl_inspect.c`, `etl_search_filter.c`, `etl_graph_report.c`, `etl_decoder.c`, `etl_property_format.c`, `etl_property_print.c`, `etl_value.c` | Coordinate ETL event aggregation; match search filters; decode TDH metadata/properties; format values and graph/lifecycle reports |
 | Event representation | `event_record.c`, `event_catalog.c`, `com_event.c`, `ole_event.c`, `dde_event.c`, `com_identity.c` | Own event payloads, classify event kinds, extract protocol and COM identity fields |
 | COM registration inventory | `com_registry_catalog.c` | Read-only CLSID/IID registration inventory across HKCU/HKLM and explicit 32/64-bit registry views |
 | Lifecycle and analysis | `process_lifecycle.c`, `com_lifetime_analysis.c`, `object_identity_compare.c` | Resolve process generations, aggregate instrumented COM lifetimes, compare object identities |

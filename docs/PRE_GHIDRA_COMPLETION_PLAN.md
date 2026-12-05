@@ -67,7 +67,7 @@ Exit gate: fixture corpus covers PE32/PE32+, malformed/truncated files, unusual 
 ### 5. Public API and modular architecture
 
 - [x] Separate ETL ingestion, domain analysis, model serialization, static PE inspection, and presentation into distinct build targets.
-- [ ] Decompose the oversized ETL inspection implementation by responsibility without changing observable CLI behavior.
+- [ ] Complete the decomposition of the ETL inspection coordinator. Property rendering, search filtering/value comparison, and process/image/graph reporting are now separate modules; provider event aggregation and timeline coordination remain in `etl_inspect.c`.
 - [x] Publish stable headers and documented ownership/error/versioning contracts for the supported public C APIs.
 - [x] Export the public CMake package targets and install their headers and libraries.
 - [x] Build and run an independent sample client using only the installed package.
@@ -94,7 +94,7 @@ Exit gate: CI is green; elevated ETW integration has passed on a supported envir
 
 The current Windows x64 CI run and local user validation cover Debug/Release CI builds, 91 CTest cases in the local Debug configuration, elevated ETL-to-CTRA integration, large archive stress, release-package construction, and real ETL/CTRA equivalence. The user's Windows 11 trace confirms COM and RPC telemetry and a valid CTRA round trip. It does not contain OLE Performance, COMRuntime, or RPCSS events; the independent provider check also observed no OLE Performance emission. Those families remain explicitly unverified on this Windows 11 image rather than being represented as parser failures or successful runtime coverage.
 
-The automated CI package check now verifies the installed public libraries and config package and builds/runs an external C consumer. The Windows 10 matrix, an interactive desktop trace with OLE events actually emitted, clean-machine installation, Application Verifier review, PE/ETL performance baselines, API compatibility baseline, and the internal decomposition of the ETL inspection source remain open gates. These cannot be honestly marked complete from a successful headless CI build alone.
+The automated CI package check verifies the installed public libraries and config package, builds/runs an independent C consumer, and checks source/link compatibility against the pinned v0.4.0 COM Lifetime and DDE header snapshots. A stable binary ABI policy remains open until the 1.0 release contract is defined. The Windows 10/Windows Server matrix, an interactive desktop trace with OLE events actually emitted, clean-machine installation, Application Verifier review, PE/ETL performance baselines, and the remaining ETL coordinator decomposition remain open gates. These cannot be honestly marked complete from a successful headless CI build alone.
 
 ## Suggested implementation order
 
