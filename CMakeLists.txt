@@ -93,6 +93,7 @@ comtrace_apply_warnings(ComTraceAnalysis)
 add_library(ComTraceInspection STATIC
     src/etl_inspect.c
     src/etl_property_print.c
+    src/etl_graph_report.c
     src/etl_clock.c
 )
 target_include_directories(ComTraceInspection PUBLIC src)

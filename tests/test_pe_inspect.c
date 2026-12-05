@@ -107,6 +107,168 @@ static int test_invalid_images(void)
     return status == COMTRACE_PE_INVALID_ARGUMENT;
 }
 
+
+static int expect_pe_mutation_status(
+    const unsigned char *source,
+    size_t source_size,
+    size_t offset,
+    const void *replacement,
+    size_t replacement_size,
+    COMTRACE_PE_STATUS expected_status
+)
+{
+    unsigned char mutated[4096];
+    COMTRACE_PE_IMAGE image;
+    COMTRACE_PE_STATUS status;
+
+    if (source == NULL || source_size > sizeof(mutated) ||
+        replacement == NULL || offset > source_size ||
+        replacement_size > source_size - offset) {
+        return 0;
+    }
+
+    memcpy(mutated, source, source_size);
+    memcpy(mutated + offset, replacement, replacement_size);
+    status = comtrace_pe_inspect_buffer(mutated, source_size, &image);
+    comtrace_pe_image_destroy(&image);
+    return status == expected_status;
+}
+
+static int test_pe_truncation_corpus(
+    const unsigned char *source,
+    size_t source_size
+)
+{
+    size_t prefix_size;
+
+    for (prefix_size = 0U; prefix_size <= source_size; ++prefix_size) {
+        COMTRACE_PE_IMAGE image;
+        COMTRACE_PE_STATUS status = comtrace_pe_inspect_buffer(
+            source,
+            prefix_size,
+            &image
+        );
+
+        if (status == COMTRACE_PE_SUCCESS) {
+            if (image.section_count != 1U || image.section_count_owned != 1U) {
+                comtrace_pe_image_destroy(&image);
+                return 0;
+            }
+        } else if (status != COMTRACE_PE_INVALID_ARGUMENT &&
+            status != COMTRACE_PE_INVALID_IMAGE) {
+            comtrace_pe_image_destroy(&image);
+            return 0;
+        }
+
+        comtrace_pe_image_destroy(&image);
+    }
+
+    return 1;
+}
+
+static int test_pe_header_mutation_corpus(
+    const unsigned char *source,
+    size_t source_size
+)
+{
+    const size_t nt_offset = 0x80U;
+    const size_t file_header_offset = nt_offset + sizeof(DWORD);
+    const size_t optional_offset = file_header_offset + sizeof(IMAGE_FILE_HEADER);
+    const size_t data_directory_offset =
+        optional_offset + offsetof(IMAGE_OPTIONAL_HEADER32, DataDirectory);
+    const size_t import_offset = 0x200U;
+    const size_t delay_import_offset = 0x2A0U;
+    const size_t export_offset = 0x320U;
+    const uint32_t invalid32 = UINT32_MAX;
+    const uint32_t zero32 = 0U;
+    const uint32_t undersized_image = 0x1000U;
+    const uint16_t invalid_sections = 97U;
+    const uint16_t invalid_optional_size = 0U;
+    const uint16_t unsupported_magic = 0xFFFFU;
+    const DWORD invalid_signature = 0U;
+    const LONG invalid_nt_offset = 0x7FFFFFFFL;
+    const uint32_t invalid_export_count = 65537U;
+    const uint32_t misaligned_debug_size = 1U;
+    const size_t import_directory =
+        data_directory_offset + IMAGE_DIRECTORY_ENTRY_IMPORT * sizeof(IMAGE_DATA_DIRECTORY);
+    const size_t delay_import_directory =
+        data_directory_offset + IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT * sizeof(IMAGE_DATA_DIRECTORY);
+    const size_t resource_directory =
+        data_directory_offset + IMAGE_DIRECTORY_ENTRY_RESOURCE * sizeof(IMAGE_DATA_DIRECTORY);
+    const size_t tls_directory =
+        data_directory_offset + IMAGE_DIRECTORY_ENTRY_TLS * sizeof(IMAGE_DATA_DIRECTORY);
+    const size_t load_config_directory =
+        data_directory_offset + IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG * sizeof(IMAGE_DATA_DIRECTORY);
+    const size_t debug_directory =
+        data_directory_offset + IMAGE_DIRECTORY_ENTRY_DEBUG * sizeof(IMAGE_DATA_DIRECTORY);
+    const uint32_t misaligned_import_size =
+        (uint32_t)(sizeof(IMAGE_IMPORT_DESCRIPTOR) * 2U + 1U);
+    const uint32_t misaligned_delay_import_size =
+        (uint32_t)(sizeof(TEST_DELAY_IMPORT_DESCRIPTOR) * 2U + 1U);
+
+    if (!expect_pe_mutation_status(source, source_size,
+            offsetof(IMAGE_DOS_HEADER, e_lfanew),
+            &invalid_nt_offset, sizeof(invalid_nt_offset), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            nt_offset, &invalid_signature, sizeof(invalid_signature), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            file_header_offset + offsetof(IMAGE_FILE_HEADER, NumberOfSections),
+            &invalid_sections, sizeof(invalid_sections), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            file_header_offset + offsetof(IMAGE_FILE_HEADER, SizeOfOptionalHeader),
+            &invalid_optional_size, sizeof(invalid_optional_size), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            optional_offset + offsetof(IMAGE_OPTIONAL_HEADER32, Magic),
+            &unsupported_magic, sizeof(unsupported_magic), COMTRACE_PE_UNSUPPORTED_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            optional_offset + offsetof(IMAGE_OPTIONAL_HEADER32, SizeOfImage),
+            &undersized_image, sizeof(undersized_image), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            optional_offset + offsetof(IMAGE_OPTIONAL_HEADER32, SizeOfHeaders),
+            &invalid32, sizeof(invalid32), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            file_header_offset + sizeof(IMAGE_FILE_HEADER) + sizeof(IMAGE_OPTIONAL_HEADER32) +
+                offsetof(IMAGE_SECTION_HEADER, PointerToRawData),
+            &invalid32, sizeof(invalid32), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            import_directory + offsetof(IMAGE_DATA_DIRECTORY, VirtualAddress),
+            &zero32, sizeof(zero32), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            import_offset + offsetof(IMAGE_IMPORT_DESCRIPTOR, Name),
+            &invalid32, sizeof(invalid32), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            import_directory + offsetof(IMAGE_DATA_DIRECTORY, Size),
+            &misaligned_import_size, sizeof(misaligned_import_size), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            delay_import_directory + offsetof(IMAGE_DATA_DIRECTORY, Size),
+            &misaligned_delay_import_size, sizeof(misaligned_delay_import_size), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            delay_import_offset + offsetof(TEST_DELAY_IMPORT_DESCRIPTOR, name),
+            &invalid32, sizeof(invalid32), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            export_offset + offsetof(IMAGE_EXPORT_DIRECTORY, NumberOfFunctions),
+            &invalid_export_count, sizeof(invalid_export_count), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            export_offset + offsetof(IMAGE_EXPORT_DIRECTORY, AddressOfFunctions),
+            &invalid32, sizeof(invalid32), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            resource_directory + offsetof(IMAGE_DATA_DIRECTORY, VirtualAddress),
+            &invalid32, sizeof(invalid32), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            tls_directory + offsetof(IMAGE_DATA_DIRECTORY, VirtualAddress),
+            &invalid32, sizeof(invalid32), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            load_config_directory + offsetof(IMAGE_DATA_DIRECTORY, VirtualAddress),
+            &invalid32, sizeof(invalid32), COMTRACE_PE_INVALID_IMAGE) ||
+        !expect_pe_mutation_status(source, source_size,
+            debug_directory + offsetof(IMAGE_DATA_DIRECTORY, Size),
+            &misaligned_debug_size, sizeof(misaligned_debug_size), COMTRACE_PE_INVALID_IMAGE)) {
+        return 0;
+    }
+
+    return 1;
+}
+
 int main(void)
 {
     unsigned char bytes[2048] = { 0 };
@@ -379,7 +541,9 @@ int main(void)
             memcpy(bytes + 0x3D4U, &restored_target, sizeof(restored_target));
         }
     }
-    if (!test_pe64() || !test_invalid_images()) {
+    if (!test_pe_truncation_corpus(bytes, sizeof(bytes)) ||
+        !test_pe_header_mutation_corpus(bytes, sizeof(bytes)) ||
+        !test_pe64() || !test_invalid_images()) {
         fputs("PE64 or malformed image test failed\\n", stderr);
         return 1;
     }
