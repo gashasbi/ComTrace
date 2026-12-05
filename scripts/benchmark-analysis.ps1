@@ -65,13 +65,32 @@ function Invoke-BenchmarkRun {
     $quotedArguments = foreach ($argument in $Arguments) { ConvertTo-NativeArgument -Argument $argument }
     $argumentLine = [string]::Join(" ", [string[]]$quotedArguments)
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    $process = Start-Process -FilePath $Executable -ArgumentList $argumentLine -PassThru -NoNewWindow -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -ErrorAction Stop
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $Executable
+    $startInfo.Arguments = $argumentLine
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
 
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    $stdoutStream = [System.IO.File]::Open($stdoutPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
+    $stderrStream = [System.IO.File]::Open($stderrPath, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
+    $stdoutCopyTask = $null
+    $stderrCopyTask = $null
     $peakWorkingSetBytes = [long]0
     $peakPrivateBytes = [long]0
     $peakHandleCount = 0
     $resourceSampleCount = 0
+    $exitCode = [int]::MinValue
+    $cpuMilliseconds = [double]0
+
     try {
+        if (-not $process.Start()) { throw "Could not start executable: $Executable" }
+        $stdoutCopyTask = $process.StandardOutput.BaseStream.CopyToAsync($stdoutStream)
+        $stderrCopyTask = $process.StandardError.BaseStream.CopyToAsync($stderrStream)
+
         try {
             $process.Refresh()
             $peakWorkingSetBytes = [long]$process.WorkingSet64
@@ -81,6 +100,7 @@ function Invoke-BenchmarkRun {
         }
         catch {
         }
+
         while ($true) {
             $process.Refresh()
             if ($process.HasExited) { break }
@@ -99,26 +119,21 @@ function Invoke-BenchmarkRun {
         }
 
         $process.WaitForExit()
+        $exitCode = [int]$process.ExitCode
+        $cpuMilliseconds = $process.TotalProcessorTime.TotalMilliseconds
+        $stdoutCopyTask.GetAwaiter().GetResult()
+        $stderrCopyTask.GetAwaiter().GetResult()
+        $stdoutStream.Flush()
+        $stderrStream.Flush()
         $stopwatch.Stop()
-        $process.Refresh()
-        try {
-            $finalWorkingSetBytes = [long]$process.WorkingSet64
-            $finalPrivateBytes = [long]$process.PrivateMemorySize64
-            $finalHandleCount = [int]$process.HandleCount
-            if ($finalWorkingSetBytes -gt $peakWorkingSetBytes) { $peakWorkingSetBytes = $finalWorkingSetBytes }
-            if ($finalPrivateBytes -gt $peakPrivateBytes) { $peakPrivateBytes = $finalPrivateBytes }
-            if ($finalHandleCount -gt $peakHandleCount) { $peakHandleCount = $finalHandleCount }
-        }
-        catch {
-        }
 
         $elapsedMilliseconds = [math]::Max(0.001, $stopwatch.Elapsed.TotalMilliseconds)
         $inputMiB = $InputBytes / 1MB
         $elapsedSeconds = $elapsedMilliseconds / 1000.0
-        $stdoutBytes = if (Test-Path -LiteralPath $stdoutPath) { (Get-Item -LiteralPath $stdoutPath).Length } else { [long]0 }
-        $stderrBytes = if (Test-Path -LiteralPath $stderrPath) { (Get-Item -LiteralPath $stderrPath).Length } else { [long]0 }
+        $stdoutBytes = $stdoutStream.Length
+        $stderrBytes = $stderrStream.Length
         $errorText = ""
-        if ($process.ExitCode -ne 0 -and (Test-Path -LiteralPath $stderrPath)) {
+        if ($exitCode -ne 0 -and $stderrBytes -gt 0) {
             $errorText = [System.IO.File]::ReadAllText($stderrPath)
             if ($errorText.Length -gt 4000) { $errorText = $errorText.Substring(0, 4000) }
         }
@@ -135,8 +150,8 @@ function Invoke-BenchmarkRun {
             input_mib = [math]::Round($inputMiB, 3)
             elapsed_ms = [math]::Round($elapsedMilliseconds, 2)
             input_mib_per_second = [math]::Round(($inputMiB / $elapsedSeconds), 3)
-            cpu_ms = [math]::Round($process.TotalProcessorTime.TotalMilliseconds, 2)
-            cpu_cores_used_average = [math]::Round(($process.TotalProcessorTime.TotalMilliseconds / $elapsedMilliseconds), 3)
+            cpu_ms = [math]::Round($cpuMilliseconds, 2)
+            cpu_cores_used_average = [math]::Round(($cpuMilliseconds / $elapsedMilliseconds), 3)
             peak_working_set_bytes = $peakWorkingSetBytes
             peak_working_set_mib = [math]::Round(($peakWorkingSetBytes / 1MB), 2)
             peak_private_bytes = $peakPrivateBytes
@@ -145,8 +160,8 @@ function Invoke-BenchmarkRun {
             resource_sample_count = $resourceSampleCount
             stdout_bytes = $stdoutBytes
             stderr_bytes = $stderrBytes
-            exit_code = $process.ExitCode
-            successful = ($process.ExitCode -eq 0)
+            exit_code = $exitCode
+            successful = ($exitCode -eq 0)
             stdout_path = $stdoutPath
             stderr_path = $stderrPath
             error = $errorText
@@ -154,6 +169,22 @@ function Invoke-BenchmarkRun {
     }
     finally {
         $stopwatch.Stop()
+        try {
+            if ($process -ne $null -and -not $process.HasExited) {
+                $process.Kill()
+                $process.WaitForExit()
+            }
+        }
+        catch {
+        }
+        if ($stdoutCopyTask -ne $null) {
+            try { $stdoutCopyTask.GetAwaiter().GetResult() } catch {}
+        }
+        if ($stderrCopyTask -ne $null) {
+            try { $stderrCopyTask.GetAwaiter().GetResult() } catch {}
+        }
+        $stdoutStream.Dispose()
+        $stderrStream.Dispose()
         $process.Dispose()
     }
 }
