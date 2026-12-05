@@ -5,6 +5,7 @@
 #include <evntcons.h>
 #include <tdh.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <limits.h>
 #include <errno.h>
 #include <stdio.h>
@@ -3124,7 +3125,101 @@ static COMTRACE_ANALYSIS_STATUS set_etl_source_details(
         &context->analysis_document, "etl-source", &details);
 }
 
-static COMTRACE_ANALYSIS_STATUS build_etl_analysis_document(ETL_INSPECT_CONTEXT *context)
+
+static COMTRACE_ANALYSIS_STATUS add_pe_image_analysis(
+    ETL_INSPECT_CONTEXT *context,
+    const wchar_t *pe_image_path,
+    DWORD process_id,
+    ULONGLONG process_generation)
+{
+    DWORD required_path_chars;
+    DWORD written_path_chars;
+    wchar_t *full_path = NULL;
+    char *path_utf8 = NULL;
+    COMTRACE_PE_IMAGE image;
+    COMTRACE_PE_STATUS pe_status;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source;
+    COMTRACE_ANALYSIS_SOURCE_DETAILS source_details;
+    COMTRACE_ANALYSIS_STATUS status;
+
+    if (context == NULL || pe_image_path == NULL || pe_image_path[0] == L'\0' ||
+        process_id == 0U || process_generation == 0ULL ||
+        !context->analysis_document_initialized) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+
+    required_path_chars = GetFullPathNameW(pe_image_path, 0U, NULL, NULL);
+    if (required_path_chars == 0U ||
+        (size_t)required_path_chars > SIZE_MAX / sizeof(*full_path)) {
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+
+    full_path = (wchar_t *)malloc((size_t)required_path_chars * sizeof(*full_path));
+    if (full_path == NULL) return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
+
+    written_path_chars = GetFullPathNameW(
+        pe_image_path, required_path_chars, full_path, NULL);
+    if (written_path_chars == 0U || written_path_chars >= required_path_chars) {
+        free(full_path);
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+
+    path_utf8 = etl_path_to_utf8(full_path);
+    if (path_utf8 == NULL) {
+        free(full_path);
+        return COMTRACE_ANALYSIS_ALLOCATION_FAILED;
+    }
+
+    ZeroMemory(&image, sizeof(image));
+    pe_status = comtrace_pe_inspect_file(full_path, &image);
+    if (pe_status != COMTRACE_PE_SUCCESS) {
+        fwprintf(stderr, L"PE inspection failed for %ls (status=%u).\n",
+            full_path, (unsigned int)pe_status);
+        comtrace_pe_image_destroy(&image);
+        free(path_utf8);
+        free(full_path);
+        return COMTRACE_ANALYSIS_INVALID_ARGUMENT;
+    }
+
+    source.source_id = "pe-source";
+    source.kind = "pe";
+    source.locator = path_utf8;
+    status = comtrace_analysis_document_add_source(
+        &context->analysis_document, &source);
+
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        memset(&source_details, 0, sizeof(source_details));
+        source_details.architecture = image.architecture;
+        status = comtrace_analysis_document_set_source_details(
+            &context->analysis_document, source.source_id, &source_details);
+    }
+
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        status = comtrace_analysis_add_pe_image(
+            &context->analysis_document, &image, path_utf8, source.source_id);
+    }
+
+    if (status == COMTRACE_ANALYSIS_SUCCESS) {
+        status = comtrace_analysis_link_pe_imports_to_runtime_modules(
+            &context->analysis_document, source.source_id, "etl-source",
+            process_id, process_generation);
+        if (status == COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE) {
+            fwprintf(stderr,
+                L"PE import correlation requires the selected process generation and the exact executable path to be observed in the ETL trace.\n");
+        }
+    }
+
+    comtrace_pe_image_destroy(&image);
+    free(path_utf8);
+    free(full_path);
+    return status;
+}
+
+static COMTRACE_ANALYSIS_STATUS build_etl_analysis_document(
+    ETL_INSPECT_CONTEXT *context,
+    const wchar_t *pe_image_path,
+    DWORD process_id,
+    ULONGLONG process_generation)
 {
     COMTRACE_ANALYSIS_STATUS status;
 
@@ -3155,18 +3250,26 @@ static COMTRACE_ANALYSIS_STATUS build_etl_analysis_document(ETL_INSPECT_CONTEXT 
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_add_relationship_graph(
             &context->analysis_document, &context->relationship_graph, "etl-source");
+    if (status == COMTRACE_ANALYSIS_SUCCESS && pe_image_path != NULL)
+        status = add_pe_image_analysis(
+            context, pe_image_path, process_id, process_generation);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_document_validate(&context->analysis_document);
     return status;
 }
 
-static int write_etl_analysis_json(ETL_INSPECT_CONTEXT *context)
+static int write_etl_analysis_json(
+    ETL_INSPECT_CONTEXT *context,
+    const wchar_t *pe_image_path,
+    DWORD process_id,
+    ULONGLONG process_generation)
 {
     COMTRACE_ANALYSIS_STATUS status;
     char *json = NULL;
     size_t json_length = 0U;
 
-    status = build_etl_analysis_document(context);
+    status = build_etl_analysis_document(
+        context, pe_image_path, process_id, process_generation);
     if (status == COMTRACE_ANALYSIS_SUCCESS)
         status = comtrace_analysis_document_to_json(
             &context->analysis_document, &json, &json_length);
@@ -3189,7 +3292,10 @@ static int inspect_etl_internal(
     const wchar_t *etl_path,
     const wchar_t *limit_text,
     const COMTRACE_ETL_FILTERS *filters,
-    BOOL analysis_json
+    BOOL analysis_json,
+    const wchar_t *pe_image_path,
+    DWORD process_id,
+    ULONGLONG process_generation
 )
 {
     ETL_INSPECT_CONTEXT context;
@@ -3592,7 +3698,8 @@ static int inspect_etl_internal(
     }
 
     if (context.analysis_json && result == EXIT_SUCCESS) {
-        result = write_etl_analysis_json(&context);
+        result = write_etl_analysis_json(
+            &context, pe_image_path, process_id, process_generation);
     }
 
     destroy_inspect_context(&context);
@@ -3605,7 +3712,7 @@ int comtrace_inspect_etl(
     const wchar_t *limit_text
 )
 {
-    return inspect_etl_internal(etl_path, limit_text, NULL, FALSE);
+    return inspect_etl_internal(etl_path, limit_text, NULL, FALSE, NULL, 0U, 0ULL);
 }
 
 int comtrace_search_etl(
@@ -3617,10 +3724,25 @@ int comtrace_search_etl(
         return EXIT_FAILURE;
     }
 
-    return inspect_etl_internal(etl_path, NULL, filters, FALSE);
+    return inspect_etl_internal(etl_path, NULL, filters, FALSE, NULL, 0U, 0ULL);
 }
 
 int comtrace_inspect_etl_analysis_json(const wchar_t *etl_path)
 {
-    return inspect_etl_internal(etl_path, L"100", NULL, TRUE);
+    return inspect_etl_internal(etl_path, L"100", NULL, TRUE, NULL, 0U, 0ULL);
+}
+
+int comtrace_inspect_etl_analysis_json_with_pe(
+    const wchar_t *etl_path,
+    const wchar_t *pe_image_path,
+    DWORD process_id,
+    ULONGLONG process_generation)
+{
+    if (pe_image_path == NULL || pe_image_path[0] == L'\0' ||
+        process_id == 0U || process_generation == 0ULL) {
+        return EXIT_FAILURE;
+    }
+    return inspect_etl_internal(
+        etl_path, L"100", NULL, TRUE,
+        pe_image_path, process_id, process_generation);
 }

@@ -855,6 +855,18 @@ if(BUILD_TESTING)
     set_tests_properties(comtrace_help_capture PROPERTIES PASS_REGULAR_EXPRESSION "--capture 60 capture.etl")
     add_test(NAME comtrace_help_inspect COMMAND ComTrace --help)
     set_tests_properties(comtrace_help_inspect PROPERTIES PASS_REGULAR_EXPRESSION "--inspect capture.etl 200")
+    add_test(NAME comtrace_help_pe_runtime_link COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_pe_runtime_link PROPERTIES
+        PASS_REGULAR_EXPRESSION "--inspect capture.etl --analysis-json --pe-image application.exe --pid 1234 --generation 1"
+    )
+    add_test(
+        NAME comtrace_pe_runtime_cli_arguments
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/pe-runtime-cli-tests"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/pe_runtime_cli_case.cmake"
+    )
+    set_tests_properties(comtrace_pe_runtime_cli_arguments PROPERTIES TIMEOUT 60)
     add_test(NAME comtrace_help_search COMMAND ComTrace --help)
     set_tests_properties(comtrace_help_search PROPERTIES PASS_REGULAR_EXPRESSION "--search capture.etl --com --pid 1234")
     add_test(NAME comtrace_help_compare COMMAND ComTrace --help)

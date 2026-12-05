@@ -54,6 +54,13 @@ int comtrace_inspect_etl(
 
 int comtrace_inspect_etl_analysis_json(const wchar_t *etl_path);
 
+int comtrace_inspect_etl_analysis_json_with_pe(
+    const wchar_t *etl_path,
+    const wchar_t *pe_image_path,
+    DWORD process_id,
+    ULONGLONG process_generation
+);
+
 int comtrace_search_etl(
     const wchar_t *etl_path,
     const COMTRACE_ETL_FILTERS *filters

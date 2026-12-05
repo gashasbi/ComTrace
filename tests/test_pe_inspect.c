@@ -273,23 +273,28 @@ static int test_pe_header_mutation_corpus(
 static int test_pe_runtime_import_linking(const COMTRACE_PE_IMAGE *image)
 {
     COMTRACE_ANALYSIS_DOCUMENT document;
-    COMTRACE_ANALYSIS_SOURCE_INPUT pe_source = { "pe-link-source", "pe", "fixture.exe" };
+    COMTRACE_ANALYSIS_SOURCE_INPUT pe_source = {
+        "pe-link-source", "pe", "C:\\Test\\fixture.exe"
+    };
     COMTRACE_ANALYSIS_SOURCE_INPUT runtime_source = { "runtime-link-source", "etl", "runtime.etl" };
     COMTRACE_PROCESS_LIFETIME process_lifetime;
     COMTRACE_PROCESS_LIFECYCLE_CATALOG process_catalog;
     COMTRACE_IMAGE_LIFECYCLE_CATALOG image_catalog;
-    COMTRACE_IMAGE_EVENT image_events[3];
-    EVENT_RECORD raw_records[3];
-    wchar_t paths[3][MAX_PATH] = {
+    COMTRACE_IMAGE_EVENT image_events[5];
+    EVENT_RECORD raw_records[5];
+    wchar_t paths[5][MAX_PATH] = {
+        L"C:\\Test\\fixture.exe",
         L"C:\\Windows\\System32\\KERNEL32.dll",
         L"C:\\Windows\\System32\\USER32.dll",
-        L"D:\\Test\\USER32.dll"
+        L"D:\\Test\\USER32.dll",
+        L"C:/Windows/System32/kernel32.DLL"
     };
-    const ULONGLONG record_indices[3] = { 501ULL, 502ULL, 503ULL };
-    const LONGLONG timestamps[3] = { 110LL, 120LL, 130LL };
+    const ULONGLONG record_indices[5] = { 500ULL, 501ULL, 502ULL, 503ULL, 504ULL };
+    const LONGLONG timestamps[5] = { 105LL, 110LL, 120LL, 130LL, 140LL };
     size_t relationship_count;
     size_t candidate_count = 0U;
     size_t ambiguous_count = 0U;
+    int candidate_path_counts_valid = 1;
     size_t index;
     char *json = NULL;
     size_t json_length = 0U;
@@ -337,7 +342,7 @@ static int test_pe_runtime_import_linking(const COMTRACE_PE_IMAGE *image)
             &document, &process_catalog, "runtime-link-source");
     }
 
-    for (index = 0U; status == COMTRACE_ANALYSIS_SUCCESS && index < 3U; ++index) {
+    for (index = 0U; status == COMTRACE_ANALYSIS_SUCCESS && index < 5U; ++index) {
         raw_records[index].EventHeader.ProcessId = 777U;
         raw_records[index].EventHeader.ThreadId = 888U;
         raw_records[index].EventHeader.TimeStamp.QuadPart = timestamps[index];
@@ -371,6 +376,32 @@ static int test_pe_runtime_import_linking(const COMTRACE_PE_IMAGE *image)
             &document, &image_catalog, &process_catalog);
     }
     if (status == COMTRACE_ANALYSIS_SUCCESS) {
+    
+        {
+            size_t source_index;
+            char original_drive;
+            int pe_source_found = 0;
+    
+            for (source_index = 0U; source_index < document.source_count; ++source_index) {
+                COMTRACE_ANALYSIS_SOURCE *source = &document.sources[source_index];
+                if (source->source_id != NULL &&
+                    strcmp(source->source_id, "pe-link-source") == 0 &&
+                    source->locator != NULL && source->locator[0] != '\0') {
+                    original_drive = source->locator[0];
+                    source->locator[0] = original_drive == 'C' ? 'D' : 'C';
+                    pe_source_found = 1;
+                    status = comtrace_analysis_link_pe_imports_to_runtime_modules(
+                        &document, "pe-link-source", "runtime-link-source", 777U, 1ULL);
+                    source->locator[0] = original_drive;
+                    break;
+                }
+            }
+            if (!pe_source_found || status != COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE) {
+                failure_stage = "reject_unobserved_pe_image_path";
+                goto cleanup;
+            }
+        }
+    
         failure_stage = "link_pe_imports";
         status = comtrace_analysis_link_pe_imports_to_runtime_modules(
             &document, "pe-link-source", "runtime-link-source", 777U, 1ULL);
@@ -386,10 +417,46 @@ static int test_pe_runtime_import_linking(const COMTRACE_PE_IMAGE *image)
                 ++candidate_count;
             if (relationship->state != NULL && strcmp(relationship->state, "ambiguous") == 0)
                 ++ambiguous_count;
-            if (relationship->evidence_count != 2U) goto cleanup;
+            if (relationship->evidence_count != 3U ||
+                relationship->evidence_ids == NULL) goto cleanup;
+            {
+                size_t evidence_index;
+                size_t attribute_index;
+                int has_pe_image_load_evidence = 0;
+                const char *path_count = NULL;
+                for (evidence_index = 0U;
+                     evidence_index < relationship->evidence_count;
+                     ++evidence_index) {
+                    if (relationship->evidence_ids[evidence_index] != NULL &&
+                        strcmp(relationship->evidence_ids[evidence_index], "etl-event-500") == 0) {
+                        has_pe_image_load_evidence = 1;
+                    }
+                }
+                for (attribute_index = 0U;
+                     attribute_index < relationship->attribute_count;
+                     ++attribute_index) {
+                    if (relationship->attributes[attribute_index].key != NULL &&
+                        strcmp(relationship->attributes[attribute_index].key, "candidate_path_count") == 0) {
+                        path_count = relationship->attributes[attribute_index].value;
+                        break;
+                    }
+                }
+                if (!has_pe_image_load_evidence || path_count == NULL) goto cleanup;
+                if (relationship->state != NULL &&
+                    strcmp(relationship->state, "candidate") == 0 &&
+                    strcmp(path_count, "1") != 0) {
+                    candidate_path_counts_valid = 0;
+                }
+                if (relationship->state != NULL &&
+                    strcmp(relationship->state, "ambiguous") == 0 &&
+                    strcmp(path_count, "2") != 0) {
+                    candidate_path_counts_valid = 0;
+                }
+            }
         }
     }
-    if (candidate_count != 1U || ambiguous_count != 2U) goto cleanup;
+    if (candidate_count != 2U || ambiguous_count != 2U ||
+        !candidate_path_counts_valid) goto cleanup;
 
     failure_stage = "idempotency";
     relationship_count = document.relationship_count;

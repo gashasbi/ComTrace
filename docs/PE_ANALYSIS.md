@@ -19,7 +19,15 @@ Inspect an image in text form or export it as a `comtrace.analysis` version 1 do
 .\ComTrace.exe --inspect-pe .\application.dll --json
 ```
 
-The JSON export uses the shared analysis schema and preserves source references and static-metadata evidence. It does not merge static image declarations with runtime ETW observations. The command reads the file only; it does not load or execute it.
+The standalone JSON export uses the shared analysis schema and preserves source references and static-metadata evidence. It does not merge static image declarations with runtime ETW observations. The command reads the file only; it does not load or execute it.
+
+For a combined static/runtime investigation, the ETL CLI accepts an optional PE file and an explicit process identity:
+
+```powershell
+.\\ComTrace.exe --inspect .\\capture.etl --analysis-json --pe-image .\\application.exe --pid 1234 --generation 1
+```
+
+The PE source locator is normalized to an absolute path and must match an Image_Load or DCStart path in the selected process generation. Import names are then compared with runtime image basenames only inside that generation. One distinct path is recorded as `candidate`/medium confidence; multiple paths are `ambiguous`/low confidence. Evidence from the import declaration, the executable's image-load observation, and each matching runtime module observation is retained. The API does not assert loader resolution, API-set redirection, activation-context selection, or exact file identity. If the executable path is not observed in that generation, the combined command fails instead of guessing. The standalone `--inspect-pe` command remains static-only.
 
 PE resources, TLS callbacks, load configuration, and debug-directory records are also exported as evidence-backed `binary_resource`, `binary_tls_callback`, `binary_load_configuration`, and `binary_debug_entry` entities. CodeView PDB GUID, age, and path remain static embedded references. PE data is exported into the central analysis model. The text CLI reports resource entries, manifest decode status, TLS directory/callback metadata, selected load-configuration values, and CodeView PDB identity. The JSON CLI preserves these observations in the shared model. A separate library-level correlation adapter can match declared PE import basenames to runtime image-load paths only when both source records and a specific process ID/generation are present. It emits `candidate`/medium-confidence links for one distinct path and `ambiguous`/low-confidence links for multiple paths, with evidence references from both PE and ETL. Basename matching is not proof of the exact loaded file. The standalone PE and ETL CLI exports remain separate and do not yet run this combined adapter. The parser accepts an in-memory buffer for deterministic fixture testing and a file path for normal CLI use. Directory offsets, RVAs, arithmetic, and raw-data bounds are validated before access. The PE regression test also runs every prefix length of a synthetic valid image and a fixed malformed-header/directory mutation corpus covering DOS/NT headers, section bounds, imports, delay imports, exports, resources, TLS, load configuration, and debug-directory alignment.
 

@@ -102,7 +102,17 @@ Use `--json` to export the image through the shared, versioned analysis-document
 .\ComTrace.exe --inspect-pe .\application.dll --json
 ```
 
-The JSON document uses schema ID `comtrace.analysis` version 1 and includes evidence-backed binary-module and metadata entities. Static imports are declarations in the image; they do not prove that a DLL was loaded by a particular process. TLS callback metadata does not prove that a callback ran. ComTrace does not execute the image or resolve runtime loader state. See [PE static inspection](PE_ANALYSIS.md) for parsing bounds and limitations.
+The JSON document uses schema ID `comtrace.analysis` version 1 and includes evidence-backed binary-module and metadata entities. Static imports are declarations in the image; they do not prove that a DLL was loaded by a particular process. TLS callback metadata does not prove that a callback ran. ComTrace does not execute the image or resolve runtime loader state.
+
+To compare static imports with runtime image observations in the same trace, export a combined analysis document and supply the PID and process generation from that trace:
+
+```powershell
+.\\ComTrace.exe --inspect .\\capture.etl --analysis-json --pe-image .\\application.exe --pid 1234 --generation 1
+```
+
+The PE executable's full path must itself appear as an Image_Load or DCStart observation for that PID and generation. Only then are imported DLL basenames compared with runtime module observations in that same process generation. A single observed path is a `candidate`; multiple paths are `ambiguous`. The output is not proof of the Windows loader's exact resolution decision or of file identity. If the exact executable path is not observed in the trace, ComTrace refuses to create the links. Use the standalone PE inspection above when only static file metadata is available.
+
+See [PE static inspection](PE_ANALYSIS.md) for parsing bounds and limitations.
 
 ## Create and validate a portable archive
 

@@ -75,7 +75,9 @@ static void print_usage(const wchar_t *program_name)
     wprintf(L"  Summarize events, processes, calls, and activity timelines.\n");
     wprintf(L"  & \"%ls\" --inspect capture.etl\n", program_name);
     wprintf(L"  & \"%ls\" --inspect capture.etl 200  (show up to 200 events)\n", program_name);
-    wprintf(L"  & \"%ls\" --inspect capture.etl --analysis-json  (export the analysis document)\n\n", program_name);
+    wprintf(L"  & \"%ls\" --inspect capture.etl --analysis-json  (export the analysis document)\n", program_name);
+    wprintf(L"  & \"%ls\" --inspect capture.etl --analysis-json --pe-image application.exe --pid 1234 --generation 1\n", program_name);
+    wprintf(L"  Uses the selected PID/generation and emits candidates only when the executable path is observed.\n\n");
 
     wprintf(L"Find something in a trace\n");
     wprintf(L"  Search all events, or narrow results by type, process, provider, or identifier.\n");
@@ -382,6 +384,36 @@ static int parse_uint64_filter(const wchar_t *text, ULONGLONG *value)
     return 1;
 }
 
+
+static int parse_decimal_uint64(
+    const wchar_t *text,
+    ULONGLONG *value
+)
+{
+    const wchar_t *cursor;
+    wchar_t *end = NULL;
+    unsigned long long parsed;
+
+    if (text == NULL || text[0] == L'\0' || value == NULL) {
+        return 0;
+    }
+
+    for (cursor = text; *cursor != L'\0'; ++cursor) {
+        if (*cursor < L'0' || *cursor > L'9') {
+            return 0;
+        }
+    }
+
+    errno = 0;
+    parsed = wcstoull(text, &end, 10);
+    if (errno == ERANGE || end == text || end == NULL ||
+        *end != L'\0' || parsed == 0ULL) {
+        return 0;
+    }
+
+    *value = (ULONGLONG)parsed;
+    return 1;
+}
 static int parse_hex_digit(wchar_t character)
 {
     if (character >= L'0' && character <= L'9') {
@@ -1262,10 +1294,87 @@ int wmain(int argc, wchar_t **argv)
         return run_trace_comparison(argv[2], argv[3], json_output, analysis_json);
     }
 
-    if ((argc == 3 || argc == 4) && wcscmp(argv[1], L"--inspect") == 0) {
-        if (argc == 4 && wcscmp(argv[3], L"--analysis-json") == 0)
+    if (argc >= 3 && wcscmp(argv[1], L"--inspect") == 0) {
+        const wchar_t *pe_image_path = NULL;
+        BOOL analysis_json = FALSE;
+        BOOL pe_image_seen = FALSE;
+        BOOL process_id_seen = FALSE;
+        BOOL generation_seen = FALSE;
+        DWORD process_id = 0U;
+        ULONGLONG process_generation = 0ULL;
+        int option_index;
+
+        if (argc == 3)
+            return comtrace_inspect_etl(argv[2], L"100");
+
+        if (argc == 4 &&
+            wcscmp(argv[3], L"--analysis-json") != 0 &&
+            wcscmp(argv[3], L"--pe-image") != 0 &&
+            wcscmp(argv[3], L"--pid") != 0 &&
+            wcscmp(argv[3], L"--generation") != 0) {
+            return comtrace_inspect_etl(argv[2], argv[3]);
+        }
+
+        for (option_index = 3; option_index < argc; ++option_index) {
+            if (wcscmp(argv[option_index], L"--analysis-json") == 0) {
+                if (analysis_json) {
+                    fwprintf(stderr, L"Repeated --analysis-json option.\n");
+                    return EXIT_FAILURE;
+                }
+                analysis_json = TRUE;
+            } else if (wcscmp(argv[option_index], L"--pe-image") == 0) {
+                if (pe_image_seen || option_index + 1 >= argc ||
+                    argv[option_index + 1][0] == L'\0' ||
+                    wcsncmp(argv[option_index + 1], L"--", 2U) == 0) {
+                    fwprintf(stderr, L"--pe-image requires exactly one non-empty path.\n");
+                    return EXIT_FAILURE;
+                }
+                pe_image_seen = TRUE;
+                pe_image_path = argv[++option_index];
+            } else if (wcscmp(argv[option_index], L"--pid") == 0) {
+                ULONG parsed_process_id = 0U;
+                if (process_id_seen || option_index + 1 >= argc ||
+                    !parse_decimal_value(argv[option_index + 1], 0xFFFFFFFFUL, &parsed_process_id) ||
+                    parsed_process_id == 0U) {
+                    fwprintf(stderr, L"--pid requires one non-zero decimal process ID.\n");
+                    return EXIT_FAILURE;
+                }
+                process_id_seen = TRUE;
+                process_id = (DWORD)parsed_process_id;
+                ++option_index;
+            } else if (wcscmp(argv[option_index], L"--generation") == 0) {
+                if (generation_seen || option_index + 1 >= argc ||
+                    !parse_decimal_uint64(argv[option_index + 1], &process_generation)) {
+                    fwprintf(stderr, L"--generation requires one non-zero decimal process generation.\n");
+                    return EXIT_FAILURE;
+                }
+                generation_seen = TRUE;
+                ++option_index;
+            } else {
+                fwprintf(stderr, L"Unknown --inspect option: %ls\n", argv[option_index]);
+                return EXIT_FAILURE;
+            }
+        }
+
+        if (pe_image_seen) {
+            if (!analysis_json || !process_id_seen || !generation_seen) {
+                fwprintf(stderr, L"--pe-image requires --analysis-json, --pid, and --generation.\n");
+                return EXIT_FAILURE;
+            }
+            return comtrace_inspect_etl_analysis_json_with_pe(
+                argv[2], pe_image_path, process_id, process_generation);
+        }
+
+        if (process_id_seen || generation_seen) {
+            fwprintf(stderr, L"--pid and --generation can only be used with --pe-image.\n");
+            return EXIT_FAILURE;
+        }
+
+        if (analysis_json)
             return comtrace_inspect_etl_analysis_json(argv[2]);
-        return comtrace_inspect_etl(argv[2], argc == 4 ? argv[3] : L"100");
+
+        print_usage(argv[0]);
+        return EXIT_FAILURE;
     }
     if (argc == 4 && wcscmp(argv[1], L"--capture") == 0) {
         return comtrace_capture_com_perf(argv[2], argv[3]);

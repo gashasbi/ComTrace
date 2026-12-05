@@ -134,12 +134,49 @@ static int source_exists(
     return 0;
 }
 
+static const char *source_locator(
+    const COMTRACE_ANALYSIS_DOCUMENT *document,
+    const char *source_id)
+{
+    size_t index;
+
+    for (index = 0U; index < document->source_count; ++index) {
+        if (document->sources[index].source_id != NULL &&
+            strcmp(document->sources[index].source_id, source_id) == 0) {
+            return document->sources[index].locator;
+        }
+    }
+    return NULL;
+}
+
 static unsigned char ascii_lower(unsigned char value)
 {
     if (value >= (unsigned char)'A' && value <= (unsigned char)'Z') {
         return (unsigned char)(value + ((unsigned char)'a' - (unsigned char)'A'));
     }
     return value;
+}
+
+static unsigned char windows_path_character(unsigned char value)
+{
+    if (value == (unsigned char)'/') return (unsigned char)'\\';
+    return ascii_lower(value);
+}
+
+static int windows_path_equal(const char *left, const char *right)
+{
+    size_t index = 0U;
+
+    if (left == NULL || right == NULL) return 0;
+    for (;;) {
+        unsigned char left_character =
+            windows_path_character((unsigned char)left[index]);
+        unsigned char right_character =
+            windows_path_character((unsigned char)right[index]);
+        if (left_character != right_character) return 0;
+        if (left_character == 0U) return 1;
+        ++index;
+    }
 }
 
 static int ascii_equal_ignore_case(const char *left, const char *right)
@@ -164,8 +201,8 @@ static int compare_paths(const void *left, const void *right)
     size_t index = 0U;
 
     while (a[index] != '\0' && b[index] != '\0') {
-        unsigned char a_value = ascii_lower((unsigned char)a[index]);
-        unsigned char b_value = ascii_lower((unsigned char)b[index]);
+        unsigned char a_value = windows_path_character((unsigned char)a[index]);
+        unsigned char b_value = windows_path_character((unsigned char)b[index]);
         if (a_value != b_value) return a_value < b_value ? -1 : 1;
         ++index;
     }
@@ -223,6 +260,42 @@ static int runtime_event_matches_import(
     return ascii_equal_ignore_case(path_basename(runtime_path), module_name);
 }
 
+static int runtime_event_matches_pe_image(
+    const COMTRACE_ANALYSIS_ENTITY *runtime_event,
+    const char *runtime_source_id,
+    const char *process_id_text,
+    const char *generation_text,
+    const char *pe_image_path,
+    const SOURCE_REFERENCE_INDEX *source_index,
+    size_t source_index_count)
+{
+    const char *event_type;
+    const char *runtime_path;
+
+    if (runtime_event == NULL || runtime_event->type == NULL ||
+        strcmp(runtime_event->type, "runtime_module_event") != 0 ||
+        !entity_has_source(runtime_event, runtime_source_id,
+            source_index, source_index_count)) {
+        return 0;
+    }
+
+    if (!ascii_equal_ignore_case(
+            get_identity_value(runtime_event, "process_id"), process_id_text) ||
+        !ascii_equal_ignore_case(
+            get_identity_value(runtime_event, "process_generation"), generation_text)) {
+        return 0;
+    }
+
+    event_type = get_attribute_value(runtime_event, "event_type");
+    if (event_type == NULL ||
+        (strcmp(event_type, "load") != 0 && strcmp(event_type, "dc_start") != 0)) {
+        return 0;
+    }
+
+    runtime_path = get_identity_value(runtime_event, "image_path");
+    return windows_path_equal(runtime_path, pe_image_path);
+}
+
 static int relationship_exists(
     const COMTRACE_ANALYSIS_DOCUMENT *document,
     const char *relationship_id
@@ -250,6 +323,9 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_link_pe_imports_to_runtime_modules(
     char process_id_text[32];
     char generation_text[32];
     char process_entity_id[96];
+    const char *pe_image_path;
+    const char *pe_image_load_evidence_id = NULL;
+    const COMTRACE_ANALYSIS_ENTITY *pe_image_runtime_event = NULL;
     SOURCE_REFERENCE_INDEX *source_index = NULL;
     const char **matching_paths = NULL;
     size_t source_index_count = 0U;
@@ -269,6 +345,10 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_link_pe_imports_to_runtime_modules(
     }
 
     if (!source_exists(document, pe_source_id) || !source_exists(document, runtime_source_id)) {
+        return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+    }
+    pe_image_path = source_locator(document, pe_source_id);
+    if (pe_image_path == NULL || pe_image_path[0] == '\0') {
         return COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
     }
 
@@ -357,6 +437,26 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_link_pe_imports_to_runtime_modules(
         }
     }
 
+    for (index = 0U; index < document->entity_count; ++index) {
+        if (runtime_event_matches_pe_image(
+                &document->entities[index], runtime_source_id,
+                process_id_text, generation_text, pe_image_path,
+                source_index, source_index_count)) {
+            pe_image_runtime_event = &document->entities[index];
+            break;
+        }
+    }
+    if (pe_image_runtime_event == NULL) {
+        status = COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+        goto cleanup;
+    }
+    pe_image_load_evidence_id = entity_evidence_for_source(
+        pe_image_runtime_event, runtime_source_id, source_index, source_index_count);
+    if (pe_image_load_evidence_id == NULL) {
+        status = COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+        goto cleanup;
+    }
+
     if (document->entity_count != 0U) {
         if (document->entity_count > SIZE_MAX / sizeof(*matching_paths)) {
             status = COMTRACE_ANALYSIS_ALLOCATION_FAILED;
@@ -399,7 +499,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_link_pe_imports_to_runtime_modules(
         qsort(matching_paths, matching_count, sizeof(*matching_paths), compare_paths);
         for (runtime_index = 0U; runtime_index < matching_count; ++runtime_index) {
             if (runtime_index == 0U ||
-                !ascii_equal_ignore_case(matching_paths[runtime_index - 1U], matching_paths[runtime_index])) {
+                !windows_path_equal(matching_paths[runtime_index - 1U], matching_paths[runtime_index])) {
                 ++distinct_path_count;
             }
         }
@@ -412,9 +512,9 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_link_pe_imports_to_runtime_modules(
             const char *runtime_evidence_id;
             char relationship_id[128];
             char candidate_path_count[32];
-            COMTRACE_ANALYSIS_PROPERTY_INPUT attributes[7];
+            COMTRACE_ANALYSIS_PROPERTY_INPUT attributes[8];
             COMTRACE_ANALYSIS_RELATIONSHIP_INPUT relationship;
-            const char *evidence_ids[2];
+            const char *evidence_ids[3];
             int relationship_length;
 
             if (!runtime_event_matches_import(runtime_event, runtime_source_id,
@@ -464,13 +564,23 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_link_pe_imports_to_runtime_modules(
             attributes[3].value = runtime_path;
             attributes[4].key = "runtime_event_type";
             attributes[4].value = event_type;
-            attributes[5].key = "match_basis";
-            attributes[5].value = "process_generation_and_case_insensitive_basename";
-            attributes[6].key = "candidate_path_count";
-            attributes[6].value = candidate_path_count;
+            attributes[5].key = "pe_image_load_event_type";
+            attributes[5].value = get_attribute_value(
+                pe_image_runtime_event, "event_type");
+            attributes[6].key = "match_basis";
+            attributes[6].value =
+                "exact_pe_path_process_generation_and_case_insensitive_basename";
+            attributes[7].key = "candidate_path_count";
+            attributes[7].value = candidate_path_count;
+
+            if (attributes[5].value == NULL) {
+                status = COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE;
+                goto cleanup;
+            }
 
             evidence_ids[0] = import_evidence_id;
-            evidence_ids[1] = runtime_evidence_id;
+            evidence_ids[1] = pe_image_load_evidence_id;
+            evidence_ids[2] = runtime_evidence_id;
             relationship.relationship_id = relationship_id;
             relationship.source_entity_id = import_entity->entity_id;
             relationship.target_entity_id = runtime_event->entity_id;
@@ -478,9 +588,9 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_link_pe_imports_to_runtime_modules(
             relationship.state = distinct_path_count == 1U ? "candidate" : "ambiguous";
             relationship.confidence = distinct_path_count == 1U ? "medium" : "low";
             relationship.evidence_ids = evidence_ids;
-            relationship.evidence_count = 2U;
+            relationship.evidence_count = 3U;
             relationship.attributes = attributes;
-            relationship.attribute_count = 7U;
+            relationship.attribute_count = 8U;
 
             status = comtrace_analysis_document_add_relationship(document, &relationship);
             if (status != COMTRACE_ANALYSIS_SUCCESS) goto cleanup;

@@ -69,6 +69,8 @@ try {
         "docs/ARCHITECTURE.md",
         "docs/PRE_GHIDRA_COMPLETION_PLAN.md",
         "docs/DATA_MODEL.md",
+        "docs/PE_ANALYSIS.md",
+        "docs/USER_GUIDE.md",
         "docs/REAL_TRACE_VALIDATION.md",
         "scripts/validate-real-trace.ps1"
     )
