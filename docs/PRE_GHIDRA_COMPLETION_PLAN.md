@@ -61,7 +61,7 @@ Exit gate: deterministic unit fixtures cover positive, negative, unmatched, ambi
 - Capture kernel Image_Load/Image_Unload/DCStart/DCEnd events and export their process-scoped runtime module observations separately from static import declarations.
 - [x] Add a library-level PE/ETL correlation adapter that requires explicit PID and process generation, checks both source provenances, and emits only candidate/ambiguous links supported by static-import and runtime-image evidence.
 - [x] Integrate combined PE plus ETL analysis into a user-facing CLI workflow with explicit PE path, PID, and process generation; preserve standalone PE inspection as static-only and reject correlations without an exact executable-path load observation.
-- Define source references and binary-module entities in the shared analysis model.
+- [x] Define source references and binary-module entities in the shared analysis model and validate them through the PE/ETL adapter and analysis-document tests.
 
 Exit gate: fixture corpus covers PE32/PE32+, malformed/truncated files, unusual section layouts, forwarded exports, delay imports, and debug data; output is deterministic and fuzz/stress-safe.
 

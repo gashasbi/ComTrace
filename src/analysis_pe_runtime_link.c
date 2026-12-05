@@ -336,7 +336,7 @@ COMTRACE_ANALYSIS_STATUS comtrace_analysis_link_pe_imports_to_runtime_modules(
 
     if (document == NULL || pe_source_id == NULL || pe_source_id[0] == '\0' ||
         runtime_source_id == NULL || runtime_source_id[0] == '\0' ||
-        process_generation == 0ULL ||
+        process_id == 0U || process_generation == 0ULL ||
         (document->entity_count != 0U && document->entities == NULL) ||
         (document->evidence_count != 0U && document->evidence == NULL) ||
         (document->source_count != 0U && document->sources == NULL) ||

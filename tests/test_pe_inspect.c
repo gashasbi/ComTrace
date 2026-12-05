@@ -458,12 +458,20 @@ static int test_pe_runtime_import_linking(const COMTRACE_PE_IMAGE *image)
     if (candidate_count != 2U || ambiguous_count != 2U ||
         !candidate_path_counts_valid) goto cleanup;
 
+    failure_stage = "reject_zero_process_id";
+    if (comtrace_analysis_link_pe_imports_to_runtime_modules(
+            &document, "pe-link-source", "runtime-link-source", 0U, 1ULL) !=
+        COMTRACE_ANALYSIS_INVALID_ARGUMENT) goto cleanup;
     failure_stage = "idempotency";
     relationship_count = document.relationship_count;
     status = comtrace_analysis_link_pe_imports_to_runtime_modules(
         &document, "pe-link-source", "runtime-link-source", 777U, 1ULL);
     if (status != COMTRACE_ANALYSIS_SUCCESS ||
         document.relationship_count != relationship_count) goto cleanup;
+    failure_stage = "wrong_process_id";
+    if (comtrace_analysis_link_pe_imports_to_runtime_modules(
+            &document, "pe-link-source", "runtime-link-source", 778U, 1ULL) !=
+        COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE) goto cleanup;
     failure_stage = "missing_process_generation";
     if (comtrace_analysis_link_pe_imports_to_runtime_modules(
             &document, "pe-link-source", "runtime-link-source", 777U, 2ULL) !=
