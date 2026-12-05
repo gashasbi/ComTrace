@@ -50,7 +50,6 @@ void comtrace_etl_add_com_timeline_event(
     COMTRACE_TIMELINE_EVENT timeline_event;
     COMTRACE_COM_OBJECT_IDENTITY object_identity;
     COMTRACE_ACTIVITY_IDS activity_ids;
-    ULONGLONG call_trace_id = 0ULL;
     ULONG hresult_bits = 0U;
     LONG hresult = 0;
     COMTRACE_IDENTITY_STATUS identity_status;
@@ -82,20 +81,13 @@ void comtrace_etl_add_com_timeline_event(
     timeline_event.thread_id = event_record->EventHeader.ThreadId;
     timeline_event.timestamp = (ULONGLONG)event_record->EventHeader.TimeStamp.QuadPart;
 
-    identity_status = comtrace_extract_call_trace_id(
-        event_record,
-        &call_trace_id
-    );
-    if (identity_status == COMTRACE_IDENTITY_SUCCESS) {
-        timeline_event.has_call_trace_id = TRUE;
-        timeline_event.call_trace_id = call_trace_id;
-    }
-
     if (comtrace_extract_com_object_identity(
             event_record,
             &object_identity
         ) == COMTRACE_IDENTITY_SUCCESS) {
         timeline_event.object_identity = &object_identity;
+        timeline_event.has_call_trace_id = object_identity.has_call_trace_id;
+        timeline_event.call_trace_id = object_identity.call_trace_id;
     }
 
     if (comtrace_extract_activity_ids(event_record, &activity_ids) ==

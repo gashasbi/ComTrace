@@ -6,20 +6,22 @@
 #include <stdlib.h>
 #include <wchar.h>
 
-static COMTRACE_IDENTITY_STATUS extract_property_value(
+static COMTRACE_IDENTITY_STATUS extract_property_value_from_info(
     const EVENT_RECORD *event_record,
+    const COMTRACE_ETL_EVENT_INFO *event_info,
     const wchar_t *property_name,
     USHORT expected_type,
     BYTE *value,
     ULONG expected_size
 )
 {
-    COMTRACE_ETL_EVENT_INFO event_info;
-    COMTRACE_ETL_EVENT_INFO_STATUS info_status;
     ULONG index;
     COMTRACE_IDENTITY_STATUS result = COMTRACE_IDENTITY_PROPERTY_NOT_FOUND;
 
     if (event_record == NULL ||
+        event_info == NULL ||
+        event_info->buffer == NULL ||
+        event_info->info == NULL ||
         property_name == NULL ||
         property_name[0] == L'\0' ||
         value == NULL ||
@@ -28,17 +30,11 @@ static COMTRACE_IDENTITY_STATUS extract_property_value(
         return COMTRACE_IDENTITY_INVALID_ARGUMENT;
     }
 
-    ZeroMemory(&event_info, sizeof(event_info));
-    info_status = comtrace_etl_event_info_open(event_record, &event_info);
-    if (info_status != COMTRACE_ETL_EVENT_INFO_SUCCESS) {
-        return COMTRACE_IDENTITY_METADATA_UNAVAILABLE;
-    }
-
-    for (index = 0U; index < event_info.top_level_property_count; ++index) {
+    for (index = 0U; index < event_info->top_level_property_count; ++index) {
         const EVENT_PROPERTY_INFO *property =
-            &event_info.info->EventPropertyInfoArray[index];
+            &event_info->info->EventPropertyInfoArray[index];
         const wchar_t *name =
-            (const wchar_t *)(event_info.buffer + property->NameOffset);
+            (const wchar_t *)(event_info->buffer + property->NameOffset);
         USHORT input_type =
             (property->Flags & PropertyHasCustomSchema) != 0U
                 ? property->customSchemaType.InType
@@ -90,10 +86,171 @@ static COMTRACE_IDENTITY_STATUS extract_property_value(
         break;
     }
 
+    return result;
+}
+
+static COMTRACE_IDENTITY_STATUS extract_property_value(
+    const EVENT_RECORD *event_record,
+    const wchar_t *property_name,
+    USHORT expected_type,
+    BYTE *value,
+    ULONG expected_size
+)
+{
+    COMTRACE_ETL_EVENT_INFO event_info;
+    COMTRACE_ETL_EVENT_INFO_STATUS info_status;
+    COMTRACE_IDENTITY_STATUS result;
+
+    if (event_record == NULL) {
+        return COMTRACE_IDENTITY_INVALID_ARGUMENT;
+    }
+
+    ZeroMemory(&event_info, sizeof(event_info));
+    info_status = comtrace_etl_event_info_open(event_record, &event_info);
+    if (info_status != COMTRACE_ETL_EVENT_INFO_SUCCESS) {
+        return COMTRACE_IDENTITY_METADATA_UNAVAILABLE;
+    }
+
+    result = extract_property_value_from_info(
+        event_record, &event_info, property_name, expected_type, value, expected_size);
     comtrace_etl_event_info_close(&event_info);
     return result;
 }
 
+static COMTRACE_IDENTITY_STATUS extract_guid_property_from_info(
+    const EVENT_RECORD *event_record,
+    const COMTRACE_ETL_EVENT_INFO *event_info,
+    const wchar_t *property_name,
+    GUID *value
+)
+{
+    GUID candidate;
+    COMTRACE_IDENTITY_STATUS status;
+
+    if (value == NULL) {
+        return COMTRACE_IDENTITY_INVALID_ARGUMENT;
+    }
+
+    status = extract_property_value_from_info(
+        event_record, event_info, property_name, TDH_INTYPE_GUID,
+        (BYTE *)&candidate, (ULONG)sizeof(candidate));
+    if (status == COMTRACE_IDENTITY_SUCCESS) {
+        CopyMemory(value, &candidate, sizeof(candidate));
+    }
+    return status;
+}
+
+static COMTRACE_IDENTITY_STATUS extract_uint32_property_from_info(
+    const EVENT_RECORD *event_record,
+    const COMTRACE_ETL_EVENT_INFO *event_info,
+    const wchar_t *property_name,
+    ULONG *value
+)
+{
+    ULONG candidate = 0U;
+    COMTRACE_IDENTITY_STATUS status;
+
+    if (value == NULL) {
+        return COMTRACE_IDENTITY_INVALID_ARGUMENT;
+    }
+
+    status = extract_property_value_from_info(
+        event_record, event_info, property_name, TDH_INTYPE_UINT32,
+        (BYTE *)&candidate, (ULONG)sizeof(candidate));
+    if (status == COMTRACE_IDENTITY_PROPERTY_UNSUPPORTED) {
+        status = extract_property_value_from_info(
+            event_record, event_info, property_name, TDH_INTYPE_HEXINT32,
+            (BYTE *)&candidate, (ULONG)sizeof(candidate));
+    }
+    if (status == COMTRACE_IDENTITY_PROPERTY_UNSUPPORTED) {
+        LONG signed_candidate = 0;
+        status = extract_property_value_from_info(
+            event_record, event_info, property_name, TDH_INTYPE_INT32,
+            (BYTE *)&signed_candidate, (ULONG)sizeof(signed_candidate));
+        if (status == COMTRACE_IDENTITY_SUCCESS) {
+            if (signed_candidate < 0) {
+                status = COMTRACE_IDENTITY_PROPERTY_UNSUPPORTED;
+            } else {
+                candidate = (ULONG)signed_candidate;
+            }
+        }
+    }
+
+    if (status == COMTRACE_IDENTITY_SUCCESS) {
+        *value = candidate;
+    }
+    return status;
+}
+
+static COMTRACE_IDENTITY_STATUS extract_uint64_property_from_info(
+    const EVENT_RECORD *event_record,
+    const COMTRACE_ETL_EVENT_INFO *event_info,
+    const wchar_t *property_name,
+    ULONGLONG *value
+)
+{
+    ULONGLONG candidate = 0ULL;
+    ULONG candidate32 = 0U;
+    COMTRACE_IDENTITY_STATUS status;
+
+    if (value == NULL) {
+        return COMTRACE_IDENTITY_INVALID_ARGUMENT;
+    }
+
+    status = extract_property_value_from_info(
+        event_record, event_info, property_name, TDH_INTYPE_UINT64,
+        (BYTE *)&candidate, (ULONG)sizeof(candidate));
+    if (status == COMTRACE_IDENTITY_PROPERTY_UNSUPPORTED) {
+        status = extract_property_value_from_info(
+            event_record, event_info, property_name, TDH_INTYPE_HEXINT64,
+            (BYTE *)&candidate, (ULONG)sizeof(candidate));
+    }
+    if (status == COMTRACE_IDENTITY_PROPERTY_UNSUPPORTED) {
+        status = extract_property_value_from_info(
+            event_record, event_info, property_name, TDH_INTYPE_HEXINT32,
+            (BYTE *)&candidate32, (ULONG)sizeof(candidate32));
+        if (status == COMTRACE_IDENTITY_SUCCESS) {
+            candidate = (ULONGLONG)candidate32;
+        }
+    }
+
+    if (status == COMTRACE_IDENTITY_SUCCESS) {
+        *value = candidate;
+    }
+    return status;
+}
+
+static COMTRACE_IDENTITY_STATUS extract_call_trace_id_from_info(
+    const EVENT_RECORD *event_record,
+    const COMTRACE_ETL_EVENT_INFO *event_info,
+    ULONGLONG *value
+)
+{
+    ULONGLONG value64 = 0ULL;
+    ULONG value32 = 0U;
+    COMTRACE_IDENTITY_STATUS status;
+
+    if (value == NULL) {
+        return COMTRACE_IDENTITY_INVALID_ARGUMENT;
+    }
+
+    status = extract_uint64_property_from_info(
+        event_record, event_info, L"CallTraceId", &value64);
+    if (status == COMTRACE_IDENTITY_SUCCESS) {
+        *value = value64;
+        return status;
+    }
+    if (status != COMTRACE_IDENTITY_PROPERTY_UNSUPPORTED) {
+        return status;
+    }
+
+    status = extract_uint32_property_from_info(
+        event_record, event_info, L"CallTraceId", &value32);
+    if (status == COMTRACE_IDENTITY_SUCCESS) {
+        *value = (ULONGLONG)value32;
+    }
+    return status;
+}
 COMTRACE_IDENTITY_STATUS comtrace_extract_guid_property(
     const EVENT_RECORD *event_record,
     const wchar_t *property_name,
@@ -508,37 +665,22 @@ COMTRACE_IDENTITY_STATUS comtrace_extract_call_trace_id(
     ULONGLONG *value
 )
 {
-    ULONGLONG value64;
-    ULONG value32;
+    COMTRACE_ETL_EVENT_INFO event_info;
+    COMTRACE_ETL_EVENT_INFO_STATUS info_status;
     COMTRACE_IDENTITY_STATUS status;
 
-    if (value == NULL) {
+    if (event_record == NULL || value == NULL) {
         return COMTRACE_IDENTITY_INVALID_ARGUMENT;
     }
 
-    status = comtrace_extract_uint64_property(
-        event_record,
-        L"CallTraceId",
-        &value64
-    );
-    if (status == COMTRACE_IDENTITY_SUCCESS) {
-        *value = value64;
-        return status;
+    ZeroMemory(&event_info, sizeof(event_info));
+    info_status = comtrace_etl_event_info_open(event_record, &event_info);
+    if (info_status != COMTRACE_ETL_EVENT_INFO_SUCCESS) {
+        return COMTRACE_IDENTITY_METADATA_UNAVAILABLE;
     }
 
-    if (status != COMTRACE_IDENTITY_PROPERTY_UNSUPPORTED) {
-        return status;
-    }
-
-    status = comtrace_extract_uint32_property(
-        event_record,
-        L"CallTraceId",
-        &value32
-    );
-    if (status == COMTRACE_IDENTITY_SUCCESS) {
-        *value = (ULONGLONG)value32;
-    }
-
+    status = extract_call_trace_id_from_info(event_record, &event_info, value);
+    comtrace_etl_event_info_close(&event_info);
     return status;
 }
 
@@ -654,6 +796,8 @@ COMTRACE_IDENTITY_STATUS comtrace_extract_com_object_identity(
 )
 {
     COMTRACE_COM_OBJECT_IDENTITY result;
+    COMTRACE_ETL_EVENT_INFO event_info;
+    COMTRACE_ETL_EVENT_INFO_STATUS info_status;
     COMTRACE_IDENTITY_STATUS status;
 
     if (event_record == NULL || identity == NULL) {
@@ -669,78 +813,67 @@ COMTRACE_IDENTITY_STATUS comtrace_extract_com_object_identity(
     result.timestamp = event_record->EventHeader.TimeStamp.QuadPart;
     result.has_timestamp = TRUE;
 
-    status = comtrace_extract_guid_property(event_record, L"ClassId", &result.clsid);
-    if (status == COMTRACE_IDENTITY_PROPERTY_NOT_FOUND) {
-        status = comtrace_extract_guid_property(event_record, L"CLSID", &result.clsid);
+    ZeroMemory(&event_info, sizeof(event_info));
+    info_status = comtrace_etl_event_info_open(event_record, &event_info);
+    if (info_status == COMTRACE_ETL_EVENT_INFO_SUCCESS) {
+        status = extract_guid_property_from_info(
+            event_record, &event_info, L"ClassId", &result.clsid);
+        if (status == COMTRACE_IDENTITY_PROPERTY_NOT_FOUND) {
+            status = extract_guid_property_from_info(
+                event_record, &event_info, L"CLSID", &result.clsid);
+        }
+        result.has_clsid = status == COMTRACE_IDENTITY_SUCCESS;
+
+        status = extract_guid_property_from_info(
+            event_record, &event_info, L"TargetInterface", &result.iid);
+        if (status == COMTRACE_IDENTITY_PROPERTY_NOT_FOUND) {
+            status = extract_guid_property_from_info(
+                event_record, &event_info, L"IID", &result.iid);
+        }
+        if (status == COMTRACE_IDENTITY_PROPERTY_NOT_FOUND) {
+            status = extract_guid_property_from_info(
+                event_record, &event_info, L"InterfaceId", &result.iid);
+        }
+        result.has_iid = status == COMTRACE_IDENTITY_SUCCESS;
+
+        status = extract_guid_property_from_info(
+            event_record, &event_info, L"IPID", &result.ipid);
+        if (status == COMTRACE_IDENTITY_PROPERTY_NOT_FOUND) {
+            status = extract_guid_property_from_info(
+                event_record, &event_info, L"InterfacePointerId", &result.ipid);
+        }
+        result.has_ipid = status == COMTRACE_IDENTITY_SUCCESS;
+
+        status = extract_uint64_property_from_info(
+            event_record, &event_info, L"OID", &result.oid);
+        if (status == COMTRACE_IDENTITY_PROPERTY_NOT_FOUND) {
+            status = extract_uint64_property_from_info(
+                event_record, &event_info, L"ObjectId", &result.oid);
+        }
+        result.has_oid = status == COMTRACE_IDENTITY_SUCCESS;
+
+        status = extract_call_trace_id_from_info(
+            event_record, &event_info, &result.call_trace_id);
+        result.has_call_trace_id = status == COMTRACE_IDENTITY_SUCCESS;
+
+        status = extract_uint32_property_from_info(
+            event_record, &event_info, L"TargetProcessId", &result.target_process_id);
+        result.has_target_process_id = status == COMTRACE_IDENTITY_SUCCESS;
+
+        status = extract_uint32_property_from_info(
+            event_record, &event_info, L"TargetThreadId", &result.target_thread_id);
+        result.has_target_thread_id = status == COMTRACE_IDENTITY_SUCCESS;
+
+        status = extract_uint32_property_from_info(
+            event_record, &event_info, L"SourceProcessId", &result.source_process_id);
+        result.has_source_process_id = status == COMTRACE_IDENTITY_SUCCESS;
+
+        status = extract_uint32_property_from_info(
+            event_record, &event_info, L"SourceThreadId", &result.source_thread_id);
+        result.has_source_thread_id = status == COMTRACE_IDENTITY_SUCCESS;
+
+        comtrace_etl_event_info_close(&event_info);
     }
-    result.has_clsid = status == COMTRACE_IDENTITY_SUCCESS;
-
-    status = comtrace_extract_guid_property(
-        event_record,
-        L"TargetInterface",
-        &result.iid
-    );
-    if (status == COMTRACE_IDENTITY_PROPERTY_NOT_FOUND) {
-        status = comtrace_extract_guid_property(event_record, L"IID", &result.iid);
-    }
-    if (status == COMTRACE_IDENTITY_PROPERTY_NOT_FOUND) {
-        status = comtrace_extract_guid_property(event_record, L"InterfaceId", &result.iid);
-    }
-    result.has_iid = status == COMTRACE_IDENTITY_SUCCESS;
-
-    status = comtrace_extract_guid_property(event_record, L"IPID", &result.ipid);
-    if (status == COMTRACE_IDENTITY_PROPERTY_NOT_FOUND) {
-        status = comtrace_extract_guid_property(
-            event_record,
-            L"InterfacePointerId",
-            &result.ipid
-        );
-    }
-    result.has_ipid = status == COMTRACE_IDENTITY_SUCCESS;
-
-    status = comtrace_extract_uint64_property(event_record, L"OID", &result.oid);
-    if (status == COMTRACE_IDENTITY_PROPERTY_NOT_FOUND) {
-        status = comtrace_extract_uint64_property(
-            event_record,
-            L"ObjectId",
-            &result.oid
-        );
-    }
-    result.has_oid = status == COMTRACE_IDENTITY_SUCCESS;
-
-    status = comtrace_extract_call_trace_id(
-        event_record,
-        &result.call_trace_id
-    );
-    result.has_call_trace_id = status == COMTRACE_IDENTITY_SUCCESS;
-
-    status = comtrace_extract_uint32_property(
-        event_record,
-        L"TargetProcessId",
-        &result.target_process_id
-    );
-    result.has_target_process_id = status == COMTRACE_IDENTITY_SUCCESS;
-
-    status = comtrace_extract_uint32_property(
-        event_record,
-        L"TargetThreadId",
-        &result.target_thread_id
-    );
-    result.has_target_thread_id = status == COMTRACE_IDENTITY_SUCCESS;
-
-    status = comtrace_extract_uint32_property(
-        event_record,
-        L"SourceProcessId",
-        &result.source_process_id
-    );
-    result.has_source_process_id = status == COMTRACE_IDENTITY_SUCCESS;
-
-    status = comtrace_extract_uint32_property(
-        event_record,
-        L"SourceThreadId",
-        &result.source_thread_id
-    );
-    result.has_source_thread_id = status == COMTRACE_IDENTITY_SUCCESS;
 
     CopyMemory(identity, &result, sizeof(result));
     return COMTRACE_IDENTITY_SUCCESS;
