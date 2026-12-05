@@ -88,6 +88,7 @@ void comtrace_etl_add_relationship_graph_event(
         return;
     }
 
+
     is_com_event = comtrace_classify_com_event(
         &event_record->EventHeader.ProviderId,
         event_record->EventHeader.EventDescriptor.Id,
@@ -139,4 +140,5 @@ void comtrace_etl_add_relationship_graph_event(
         context->graph_status = COMTRACE_GRAPH_ALLOCATION_FAILED;
     }
 }
+
 

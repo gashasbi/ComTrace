@@ -68,7 +68,7 @@ Exit gate: fixture corpus covers PE32/PE32+, malformed/truncated files, unusual 
 ### 5. Public API and modular architecture
 
 - [x] Separate ETL ingestion, domain analysis, model serialization, static PE inspection, and presentation into distinct build targets.
-- [ ] Complete the decomposition of the ETL inspection coordinator. Property rendering, search filtering/value comparison, process/image/graph lifecycle collection/reporting, and COM/RPC/OLE/DDE timeline ingestion/reporting are separate modules; provider event aggregation and ProcessTrace coordination remain in `etl_inspect.c`.
+- [x] Complete the domain-specific decomposition of the ETL inspection coordinator. Property rendering, search filtering/value comparison, process/image/graph lifecycle collection/reporting, provider classification, COM lifetime analysis, versioned analysis export, and COM/RPC/OLE/DDE timeline ingestion/reporting are separate modules. `etl_inspect.c` intentionally retains the ProcessTrace boundary, ordered callback routing, context ownership, and CLI output selection.
 - [x] Publish stable headers and documented ownership/error/versioning contracts for the supported public C APIs.
 - [x] Export the public CMake package targets and install their headers and libraries.
 - [x] Build and run an independent sample client using only the installed package.

@@ -7,6 +7,7 @@
 
 #include <stddef.h>
 #include <windows.h>
+#include <evntrace.h>
 #include <wchar.h>
 
 #include "etl_inspect.h"
@@ -70,6 +71,44 @@ BOOL comtrace_etl_get_tracelogging_event_name(
     const EVENT_RECORD *event_record,
     wchar_t *event_name,
     size_t event_name_capacity
+);
+
+void comtrace_etl_print_com_lifetime_event_classification(
+    const EVENT_RECORD *event_record
+);
+
+BOOL comtrace_etl_is_com_lifetime_event_record(
+    const EVENT_RECORD *event_record
+);
+
+void comtrace_etl_print_ole_event_classification(const EVENT_RECORD *event_record);
+void comtrace_etl_print_com_event_classification(const EVENT_RECORD *event_record);
+void comtrace_etl_print_com_rundown_event_classification(
+    const EVENT_RECORD *event_record
+);
+void comtrace_etl_print_com_runtime_event_classification(
+    const EVENT_RECORD *event_record
+);
+void comtrace_etl_print_rpc_event_classification(const EVENT_RECORD *event_record);
+void comtrace_etl_print_rpcss_event_classification(const EVENT_RECORD *event_record);
+
+void comtrace_etl_add_lifetime_analysis_event(
+    ETL_INSPECT_CONTEXT *context,
+    const EVENT_RECORD *event_record
+);
+void comtrace_etl_add_lifetime_records_to_graph(ETL_INSPECT_CONTEXT *context);
+void comtrace_etl_print_lifetime_summary(const ETL_INSPECT_CONTEXT *context);
+
+char *comtrace_etl_path_to_utf8(const wchar_t *path);
+COMTRACE_ANALYSIS_STATUS comtrace_etl_set_source_details(
+    ETL_INSPECT_CONTEXT *context,
+    const TRACE_LOGFILE_HEADER *header
+);
+int comtrace_etl_write_analysis_json(
+    ETL_INSPECT_CONTEXT *context,
+    const wchar_t *pe_image_path,
+    DWORD process_id,
+    ULONGLONG process_generation
 );
 
 void comtrace_etl_add_com_timeline_event(

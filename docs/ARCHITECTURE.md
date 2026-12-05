@@ -55,7 +55,7 @@ ComTraceDdeInstrumentation
 | `ComTraceLifetimeInstrumentation` | Optional application-side COM lifetime instrumentation | `Advapi32`, `Ole32` |
 | `ComTraceDdeInstrumentation` | Optional application-side DDE instrumentation | `Advapi32` |
 
-The main executable is intentionally thin at the target level. COM/RPC/OLE/DDE timeline ingestion, endpoint linking, and timeline summaries live in `etl_timeline.c`; process lifecycle, image lifecycle, and COM/OLE relationship-graph ingestion live in `etl_lifecycle.c`. The ETL coordinator retains ProcessTrace, provider callbacks, and event aggregation; property rendering, search/filter matching, and report formatting remain separated into dedicated internal modules. Further extraction of provider aggregation is tracked in the pre-Ghidra completion plan.
+The main executable is intentionally thin at the target level. COM/RPC/OLE/DDE timeline ingestion, endpoint linking, and timeline summaries live in `etl_timeline.c`; process/image/graph lifecycle collection lives in `etl_lifecycle.c`; provider event classification and sample rendering live in `etl_event_report.c`; COM lifetime ingestion and summaries live in `etl_lifetime.c`; and the versioned analysis-document/PE export lives in `etl_analysis_export.c`. The ETL coordinator intentionally retains the ProcessTrace boundary, ordered event callback routing, context ownership, and CLI output selection. Domain-specific analysis, correlation, and report logic is kept in the focused modules rather than in the coordinator.
 
 ### Test and fixture structure
 
@@ -74,7 +74,7 @@ The archive test surface includes:
 |---|---|---|
 | CLI and orchestration | `main.c`, `archive_main.c` | Parse commands, coordinate capture/inspection/compare/archive workflows, print results |
 | ETW capture | `etw_capture.c` | Configure and capture ETW providers |
-| ETL inspection and decoding | `etl_inspect.c`, `etl_timeline.c`, `etl_lifecycle.c`, `etl_search_filter.c`, `etl_graph_report.c`, `etl_decoder.c`, `etl_property_format.c`, `etl_property_print.c`, `etl_value.c` | Coordinate ProcessTrace and event aggregation; collect process/image/graph lifecycle events; pair COM/RPC/OLE/DDE observations; match search filters; decode TDH metadata/properties; format values and graph/lifecycle reports |
+| ETL inspection and decoding | `etl_inspect.c`, `etl_timeline.c`, `etl_lifecycle.c`, `etl_event_report.c`, `etl_lifetime.c`, `etl_analysis_export.c`, `etl_search_filter.c`, `etl_graph_report.c`, `etl_decoder.c`, `etl_property_format.c`, `etl_property_print.c`, `etl_value.c` | Coordinate ProcessTrace and event aggregation; collect process/image/graph lifecycle events; classify provider events; ingest COM lifetime; export analysis documents; pair COM/RPC/OLE/DDE observations; match search filters; decode TDH metadata/properties; format values and graph/lifecycle reports |
 | Event representation | `event_record.c`, `event_catalog.c`, `com_event.c`, `ole_event.c`, `dde_event.c`, `com_identity.c` | Own event payloads, classify event kinds, extract protocol and COM identity fields |
 | COM registration inventory | `com_registry_catalog.c` | Read-only CLSID/IID registration inventory across HKCU/HKLM and explicit 32/64-bit registry views |
 | Lifecycle and analysis | `process_lifecycle.c`, `com_lifetime_analysis.c`, `object_identity_compare.c` | Resolve process generations, aggregate instrumented COM lifetimes, compare object identities |

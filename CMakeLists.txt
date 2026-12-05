@@ -103,6 +103,9 @@ add_library(ComTraceInspection STATIC
     src/etl_inspect.c
     src/etl_timeline.c
     src/etl_lifecycle.c
+    src/etl_event_report.c
+    src/etl_lifetime.c
+    src/etl_analysis_export.c
     src/etl_inspect_internal.h
     src/etl_search_filter.c
     src/etl_property_print.c
