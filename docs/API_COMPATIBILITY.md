@@ -15,4 +15,25 @@ This guards source and link compatibility for the two v0.4.0 instrumentation API
 
 The legacy-header test is not a binary ABI checker. It does not prove that an executable built with old structure layouts can safely use a newer library, and it does not establish a stable ABI contract for the pre-1.0 product. The package exports `SameMajorVersion` CMake version compatibility, but consumers must not interpret that as a binary ABI promise.
 
-Before a stable 1.0 ABI is declared, the project must define structure-layout and symbol-compatibility rules, version the ABI explicitly, and add an ABI comparison gate appropriate for the supported Windows toolchain.
+## Current release policy
+
+ComTrace 0.x is pre-1.0. No binary ABI compatibility is promised between separate 0.x releases. Consumers must use headers and static libraries from the same package release and rebuild their applications when updating the package. The exported CMake package's `SameMajorVersion` setting describes package-config compatibility only; it is not permission to mix headers, static libraries, compiler toolsets, CRT settings, or architecture targets.
+
+The installed analysis and instrumentation libraries are currently static libraries. Their archive format and linker symbols are implementation details of the package build, not a separately versioned DLL ABI. The supported public surface consists of the installed headers under `include/` and the exported `ComTrace::` CMake targets. Headers under `src/` are internal and carry no compatibility promise.
+
+Before 1.0, public API changes may require source updates and are documented in the release notes. The v0.4.0 COM Lifetime and DDE header test remains a specific source/link compatibility exception for those two APIs; it does not extend to the post-v0.4.0 analysis-document API or to binary compatibility.
+
+## Policy proposed for 1.0 and later
+
+The 1.0 release must freeze a documented Windows x64 C ABI for the installed public surface. Within a major ABI version, patch and minor releases must preserve existing public function signatures, calling conventions, enum numeric values, structure size/alignment/field offsets, ownership rules, and error semantics. Additive functions and new types are preferred. A change that cannot preserve those properties requires a new versioned type/function or a new major ABI version.
+
+Before 1.0, any public structure that must evolve should be reviewed for an explicit size/version field or replaced with an opaque handle plus accessors. Existing by-value structures without a size/version field must not be silently extended after the ABI is frozen. ABI guarantees will be scoped to the documented Windows architecture and compiler/runtime configuration; cross-architecture and cross-toolchain binary compatibility are not implied.
+
+## Verification required before 1.0
+
+- Retain a machine-readable manifest of public headers, exported symbols, enum values, and public structure sizes, alignments, and field offsets for the supported toolchain.
+- Compile and run independent C clients against the installed package, including clients built from the frozen 1.0 headers.
+- Compare public symbol and layout manifests for every release candidate; fail the release gate on an unexplained ABI change.
+- Keep the existing v0.4.0 source/link compatibility client as a separate legacy guarantee.
+
+The current repository does not yet claim a frozen 1.0 ABI. The policy above defines the target contract; verification remains an explicit 1.0 release gate.

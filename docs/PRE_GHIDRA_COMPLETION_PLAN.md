@@ -73,7 +73,8 @@ Exit gate: fixture corpus covers PE32/PE32+, malformed/truncated files, unusual 
 - [x] Export the public CMake package targets and install their headers and libraries.
 - [x] Build and run an independent sample client using only the installed package.
 - [x] Pin v0.4.0 COM Lifetime and DDE headers and compile/run a legacy client against the current installed libraries; the newer analysis-document API is explicitly outside that baseline.
-- [ ] Define and verify a binary ABI compatibility policy before declaring a stable 1.0 ABI.
+- [x] Define the pre-1.0 source/link compatibility boundary and the target 1.0 binary ABI policy in `docs/API_COMPATIBILITY.md`.
+- [ ] Freeze and verify the 1.0 public symbol/layout manifest and ABI compatibility gate before declaring a stable 1.0 ABI.
 - [x] Keep CLI output as a client of the analysis APIs for the versioned analysis-document API.
 
 Exit gate: installed-package client builds and runs; API compatibility baseline is checked; package-content tests pass; CLI regression tests remain green.
@@ -93,9 +94,9 @@ Exit gate: CI is green; elevated ETW integration has passed on a supported envir
 
 ## Current evidence and remaining manual gates
 
-The current Windows x64 CI run and local user validation cover Debug/Release CI builds, 91 CTest cases in the local Debug configuration, elevated ETL-to-CTRA integration, large archive stress, release-package construction, and real ETL/CTRA equivalence. The user's Windows 11 trace confirms COM and RPC telemetry and a valid CTRA round trip. It does not contain OLE Performance, COMRuntime, or RPCSS events; the independent provider check also observed no OLE Performance emission. Those families remain explicitly unverified on this Windows 11 image rather than being represented as parser failures or successful runtime coverage.
+The last complete Windows x64 CI run completed successfully at commit `cc2c60f` and covered Release/Debug builds and tests, elevated ETL-to-CTRA integration, the large archive stress test, package verification, PowerShell syntax, and the real COM/OLE ETL-to-CTRA workflow. Subsequent commits on `dev` added trace-pointer-width value-map handling, stricter PE/runtime correlation checks, and Boolean map-width handling; those follow-up commits have not had a separate CI run. The user's earlier local Windows 11 validation covered the v0.4-era build and a real ETL/CTRA round trip. Its trace confirms COM and RPC telemetry but not OLE Performance, COMRuntime, or RPCSS events; the independent provider check also observed no OLE Performance emission. Those provider families remain explicitly unverified on that Windows 11 image rather than being represented as parser failures or successful runtime coverage.
 
-The automated CI package check verifies the installed public libraries and config package, builds/runs an independent C consumer, and checks source/link compatibility against the pinned v0.4.0 COM Lifetime and DDE header snapshots. A stable binary ABI policy remains open until the 1.0 release contract is defined. The Windows 10/Windows Server matrix, an interactive desktop trace with OLE events actually emitted, clean-machine installation, Application Verifier review, PE/ETL performance baselines, and the remaining ETL coordinator decomposition remain open gates. These cannot be honestly marked complete from a successful headless CI build alone.
+The automated CI package check verifies the installed public libraries and config package, builds/runs an independent C consumer, and checks source/link compatibility against the pinned v0.4.0 COM Lifetime and DDE header snapshots. The pre-1.0 and target 1.0 ABI policy is now documented; freezing and verifying the 1.0 ABI manifest remains open. The Windows 10/Windows Server matrix, an interactive desktop trace with OLE events actually emitted, clean-machine installation, Application Verifier review, PE/ETL performance baselines, and the remaining ETL coordinator decomposition remain open gates. These cannot be honestly marked complete from a successful headless CI build alone.
 
 ## Suggested implementation order
 
