@@ -115,6 +115,7 @@ jobs:
           $scriptPaths = @(
             (Join-Path $env:GITHUB_WORKSPACE 'scripts/validate-real-trace.ps1')
             (Join-Path $env:GITHUB_WORKSPACE 'scripts/benchmark-analysis.ps1')
+            (Join-Path $env:GITHUB_WORKSPACE 'scripts/export-public-api-abi.ps1')
           )
           foreach ($scriptPath in $scriptPaths) {
             $tokens = $null
@@ -126,6 +127,33 @@ jobs:
             }
           }
 
+      - name: Export and validate public API layout manifest
+        shell: pwsh
+        run: |
+          $configurationDirectory = Join-Path $env:GITHUB_WORKSPACE 'out/build/windows-vs2022-x64/Release'
+          $probe = Join-Path $configurationDirectory 'ComTracePublicApiAbiProbe.exe'
+          $exportScript = Join-Path $env:GITHUB_WORKSPACE 'scripts/export-public-api-abi.ps1'
+          $manifestPath = Join-Path $env:RUNNER_TEMP 'comtrace-public-api-abi.json'
+          & $exportScript -AbiProbeExe $probe -OutputPath $manifestPath
+          if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+            throw "Public API layout manifest was not created."
+          }
+          $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+          $layout = $manifest.layout
+          $typeCount = @($layout.types.PSObject.Properties).Count
+          $functionCount = @($layout.public_functions).Count
+          $headerCount = @($manifest.public_headers).Count
+          if ($manifest.manifest_format -ne 1 -or
+              $layout.manifest_format -ne 1 -or
+              $layout.target.architecture -ne 'x64' -or
+              $typeCount -ne 16 -or
+              $functionCount -ne 31 -or
+              $headerCount -ne 3 -or
+              $layout.analysis_status.size -lt 1 -or
+              $layout.analysis_status.alignment -lt 1) {
+            throw "Public API layout manifest failed its structural validation."
+          }
+          Write-Host "Public API ABI inventory: types=$typeCount functions=$functionCount headers=$headerCount"
       - name: Validate real COM and OLE ETL and CTRA round trip
         timeout-minutes: 15
         shell: pwsh

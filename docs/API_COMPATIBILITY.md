@@ -40,7 +40,7 @@ The current repository does not yet claim a frozen 1.0 ABI. The policy above def
 
 ## Generating a layout snapshot
 
-The `ComTracePublicApiAbiProbe` target emits a JSON inventory of the public analysis structures, including size, alignment, and every public field offset/size, together with the schema constants, status values, and declared public function names. The PowerShell helper adds SHA-256 hashes for the three installed public headers and the probe executable, plus host/toolset metadata:
+The `ComTracePublicApiAbiProbe` target emits a JSON inventory of the public analysis structures, including size, alignment, and every public field offset/size, together with the schema constants, the analysis status enum's size/alignment/numeric values, and declared public function names. CI executes the PowerShell exporter and validates the resulting x64 manifest's type/function/header counts. The PowerShell helper adds SHA-256 hashes for the three installed public headers and the probe executable, plus host/toolset metadata:
 
 ```powershell
 cmake --build .\build --config Debug --target ComTracePublicApiAbiProbe

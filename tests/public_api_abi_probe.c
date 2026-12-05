@@ -105,7 +105,9 @@ int main(void)
     printf("\"id\":\"%s\",\"version\":%u},",
         COMTRACE_ANALYSIS_SCHEMA_ID,
         (unsigned int)COMTRACE_ANALYSIS_SCHEMA_VERSION);
-    printf("\"analysis_status_values\":{");
+    printf("\"analysis_status\":{\"size\":%zu,\"alignment\":%zu,\"values\":{",
+        sizeof(COMTRACE_ANALYSIS_STATUS),
+        COMTRACE_ALIGNOF(COMTRACE_ANALYSIS_STATUS));
     printf("\"COMTRACE_ANALYSIS_SUCCESS\":%u,",
         (unsigned int)COMTRACE_ANALYSIS_SUCCESS);
     printf("\"COMTRACE_ANALYSIS_INVALID_ARGUMENT\":%u,",
@@ -114,7 +116,7 @@ int main(void)
         (unsigned int)COMTRACE_ANALYSIS_ALLOCATION_FAILED);
     printf("\"COMTRACE_ANALYSIS_DUPLICATE_ID\":%u,",
         (unsigned int)COMTRACE_ANALYSIS_DUPLICATE_ID);
-    printf("\"COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE\":%u},",
+    printf("\"COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE\":%u}},",
         (unsigned int)COMTRACE_ANALYSIS_UNRESOLVED_REFERENCE);
     printf("\"types\":{");
 
