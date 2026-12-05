@@ -426,6 +426,14 @@ if(BUILD_TESTING)
     target_link_libraries(ComTracePeTests PRIVATE ComTraceAnalysis)
     comtrace_apply_warnings(ComTracePeTests)
     add_test(NAME comtrace_pe_inspect COMMAND ComTracePeTests)
+    add_test(
+        NAME comtrace_pe_file_cli
+        COMMAND "${CMAKE_COMMAND}"
+            "-DPE_TEST_EXE=$<TARGET_FILE:ComTracePeTests>"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/pe-file-cli-tests"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/pe_file_cli_case.cmake"
+    )
 
     add_executable(ComTraceAnalysisDocumentTests tests/test_analysis_document.c)
     target_link_libraries(ComTraceAnalysisDocumentTests PRIVATE ComTraceDataModel)

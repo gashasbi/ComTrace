@@ -15,7 +15,30 @@ typedef struct {
     uint32_t timestamp;
 } TEST_DELAY_IMPORT_DESCRIPTOR;
 
-static int test_pe64(void)
+static int write_pe_fixture(const char *path, const unsigned char *bytes, size_t size)
+{
+    HANDLE file;
+    DWORD bytes_written = 0U;
+    int success;
+
+    if (path == NULL || bytes == NULL || size > MAXDWORD) return 0;
+    file = CreateFileA(
+        path,
+        GENERIC_WRITE,
+        0U,
+        NULL,
+        CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        NULL
+    );
+    if (file == INVALID_HANDLE_VALUE) return 0;
+    success = WriteFile(file, bytes, (DWORD)size, &bytes_written, NULL) &&
+        bytes_written == (DWORD)size;
+    if (!CloseHandle(file)) success = 0;
+    return success;
+}
+
+static int test_pe64(const char *output_path)
 {
     unsigned char bytes[2048] = { 0 };
     IMAGE_DOS_HEADER dos;
@@ -71,6 +94,10 @@ static int test_pe64(void)
         tls.AddressOfCallBacks = 0x140001140ULL;
         memcpy(bytes + 0x300U, &tls, sizeof(tls));
         memcpy(bytes + 0x340U, callback_values, sizeof(callback_values));
+    }
+    if (output_path != NULL &&
+        !write_pe_fixture(output_path, bytes, sizeof(bytes))) {
+        return 0;
     }
     status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
     if (status != COMTRACE_PE_SUCCESS || !image.is_64_bit ||
@@ -504,7 +531,7 @@ cleanup:
     return result;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     unsigned char bytes[2048] = { 0 };
     IMAGE_DOS_HEADER dos;
@@ -521,6 +548,20 @@ int main(void)
     size_t file_header_offset = nt + sizeof(signature);
     size_t optional_offset = file_header_offset + sizeof(file_header);
     size_t section_offset = optional_offset + sizeof(optional);
+
+    if (argc != 1 && (argc != 3 || argv[1] == NULL || argv[2] == NULL ||
+        (strcmp(argv[1], "--write-pe32") != 0 &&
+         strcmp(argv[1], "--write-pe64") != 0))) {
+        fputs("Usage: ComTracePeTests [--write-pe32|--write-pe64] <output-path>\\n", stderr);
+        return 2;
+    }
+    if (argc == 3 && strcmp(argv[1], "--write-pe64") == 0) {
+        if (!test_pe64(argv[2])) {
+            fputs("Unable to create the PE32+ fixture.\\n", stderr);
+            return 1;
+        }
+        return 0;
+    }
 
     memset(&dos, 0, sizeof(dos));
     dos.e_magic = IMAGE_DOS_SIGNATURE;
@@ -662,6 +703,13 @@ int main(void)
         memcpy(bytes + 0x5C8U, pdb_path, sizeof(pdb_path));
     }
 
+    if (argc == 3 && strcmp(argv[1], "--write-pe32") == 0) {
+        if (!write_pe_fixture(argv[2], bytes, sizeof(bytes))) {
+            fputs("Unable to create the PE32 fixture.\\n", stderr);
+            return 1;
+        }
+        return 0;
+    }
     status = comtrace_pe_inspect_buffer(bytes, sizeof(bytes), &image);
     if (status != COMTRACE_PE_SUCCESS || image.machine != IMAGE_FILE_MACHINE_I386 ||
         strcmp(image.architecture, "x86") != 0 || image.section_count_owned != 1U ||
@@ -783,7 +831,7 @@ int main(void)
     }
     if (!test_pe_truncation_corpus(bytes, sizeof(bytes)) ||
         !test_pe_header_mutation_corpus(bytes, sizeof(bytes)) ||
-        !test_pe64() || !test_invalid_images()) {
+        !test_pe64(NULL) || !test_invalid_images()) {
         fputs("PE64 or malformed image test failed\\n", stderr);
         return 1;
     }
