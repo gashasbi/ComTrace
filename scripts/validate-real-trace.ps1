@@ -823,6 +823,10 @@ $rpcClientCallStopCount = [regex]::Matches(
     $rpcSearchOutput,
     "(?im)^\s*rpc_event=RpcClientCall phase=stop"
 ).Count
+$rpcClientCallStopDiagnosticCount = [regex]::Matches(
+    $rpcSearchOutput,
+    "(?im)^\s*rpc_event=RpcClientCallStopDiagnostic phase=diagnostic"
+).Count
 $rpcServerCallStartCount = [regex]::Matches(
     $rpcSearchOutput,
     "(?im)^\s*rpc_event=RpcServerCall phase=start"
@@ -845,6 +849,7 @@ $rpcFunctionTraceEndpointCount = [regex]::Matches(
 ).Count
 $rpcBreakdownTotal = $rpcClientCallStartCount +
                      $rpcClientCallStopCount +
+                     $rpcClientCallStopDiagnosticCount +
                      $rpcServerCallStartCount +
                      $rpcServerCallStopCount +
                      $rpcFunctionTraceStartCount +
@@ -975,6 +980,7 @@ $summary = [ordered]@{
     rpc_classified_events = $rpcClassifiedEventCount
     rpc_client_call_start_events = $rpcClientCallStartCount
     rpc_client_call_stop_events = $rpcClientCallStopCount
+    rpc_client_call_stop_diagnostic_events = $rpcClientCallStopDiagnosticCount
     rpc_server_call_start_events = $rpcServerCallStartCount
     rpc_server_call_stop_events = $rpcServerCallStopCount
     rpc_function_trace_start_events = $rpcFunctionTraceStartCount
@@ -1074,7 +1080,7 @@ Write-Host "COM rundown identity values reported: $rundownIdentityValueCount"
 Write-Host "COMRuntime events: $comRuntimeEventCount"
 Write-Host "COM PrematureStubRundown events: $comRuntimeStubRundownCount"
 Write-Host "RPC events: $rpcEventCount (classified=$rpcClassifiedEventCount)"
-Write-Host "RPC client calls: start=$rpcClientCallStartCount stop=$rpcClientCallStopCount"
+Write-Host "RPC client calls: start=$rpcClientCallStartCount stop=$rpcClientCallStopCount stop_diagnostics=$rpcClientCallStopDiagnosticCount"
 Write-Host "RPC server calls: start=$rpcServerCallStartCount stop=$rpcServerCallStopCount"
 Write-Host "RPC FunctionTrace: start=$rpcFunctionTraceStartCount stop=$rpcFunctionTraceStopCount endpoint=$rpcFunctionTraceEndpointCount"
 Write-Host "RPCSS events: $rpcssEventCount (classified=$rpcssClassifiedEventCount)"

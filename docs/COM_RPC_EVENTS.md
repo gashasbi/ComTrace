@@ -31,21 +31,21 @@ The event name indicates a premature stub-rundown condition. It is not an AddRef
 
 The Win10 17134 manifest defines the following mapped records:
 
-| Event ID | Version | Opcode | Event name | Displayed phase |
-|---:|---:|---:|---|---|
-| 1 | 1 | Stop (2) | RpcClientCallStop_V1 | RpcClientCall / stop |
-| 2 | 1 | Info (0) | RpcServerCall_V1 | RpcServerCall / info |
-| 5 | 1 | Start (1) | RpcClientCallStart_V1 | RpcClientCall / start |
-| 6 | 1 | Start (1) | RpcServerCallStart_V1 | RpcServerCall / start |
-| 7 | 1 | Stop (2) | RpcClientCallStop7_V1 | RpcClientCall / stop |
-| 8 | 1 | Stop (2) | RpcServerCallStop_V1 | RpcServerCall / stop |
-| 14 | 1 | Start (1) | FunctionTraceStart_V1 | FunctionTrace / start |
-| 15 | 1 | Stop (2) | FunctionTraceStop_V1 | FunctionTrace / stop |
-| 16 | 1 | Start (1) | FunctionTraceStart16_V1 | FunctionTraceStart16 / start |
+| Event ID | Version | Opcode | Level | Event name | Displayed phase |
+|---:|---:|---|---|---|---|
+| 1 | 1 | Stop (2) | Error | RpcClientCallStop_V1 | Diagnostic only; excluded from call pairing |
+| 2 | 1 | Info (0) | Informational | RpcServerCall_V1 | RpcServerCall / info |
+| 5 | 1 | Start (1) | Informational | RpcClientCallStart_V1 | RpcClientCall / start |
+| 6 | 1 | Start (1) | Informational | RpcServerCallStart_V1 | RpcServerCall / start |
+| 7 | 1 | Stop (2) | Informational | RpcClientCallStop7_V1 | RpcClientCall / stop |
+| 8 | 1 | Stop (2) | Informational | RpcServerCallStop_V1 | RpcServerCall / stop |
+| 14 | 1 | Start (1) | Informational | FunctionTraceStart_V1 | FunctionTrace / start |
+| 15 | 1 | Stop (2) | Informational | FunctionTraceStop_V1 | FunctionTrace / stop |
+| 16 | 1 | Start (1) | Informational | FunctionTraceStart16_V1 | FunctionTraceStart16 / start |
 
 Events 14 and 15 expose `InterfaceUuid`, `TypeMgrUuid`, `Flags`, and `MaxCalls`; event 14 also carries the `SDSize` and `SD` fields. Event 16 carries `Protocol`, `Endpoint`, `NetworkAddress`, `PendingQueueSize`, `EndpointFlags`, and `NicFlags`.
 
-Start records expose fields including `InterfaceUuid`, `ProcNum`, `Protocol`, `NetworkAddress`, `Endpoint`, and authentication settings. Stop records expose status; event 1 has a different error-oriented payload. ComTrace labels mapped records with `rpc_event` and `phase`, and explicitly prints `rpc_interface_uuid` when that field exists.
+Start records expose fields including `InterfaceUuid`, `ProcNum`, `Protocol`, `NetworkAddress`, `Endpoint`, and authentication settings. Event 7 is the informational client-call stop paired with event 5. Event 1 is a legacy Error-level stop/diagnostic record with a distinct error-oriented payload; ComTrace retains it in provider search as `RpcClientCallStopDiagnostic` with phase `diagnostic`, but excludes it from RPC lifecycle pairing. This prevents diagnostic records from inflating the unmatched-stop count or being mistaken for a second completion of an observed client call. Event 8 is the server-call stop paired with event 6. ComTrace labels mapped records with `rpc_event` and `phase`, and explicitly prints `rpc_interface_uuid` when that field exists.
 
 These RPC records describe RPC calls and interface/procedure metadata. An RPC interface UUID is not globally assumed to be a COM IID, an RPC call is not a COM object lifetime, and RPC start/stop events are not used to create or close COM object generations. A COM-operation link is emitted only when a call and a COM operation share the same ActivityId and the RPC InterfaceUuid exactly matches the COM event IID; this is trace-local correlation evidence, not a general equivalence between RPC interface UUIDs and COM IIDs.
 

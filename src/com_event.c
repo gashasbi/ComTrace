@@ -229,8 +229,8 @@ int comtrace_classify_rpc_event(
     }
 
     if (event_id == 1U && opcode == 2U) {
-        *event_name = L"RpcClientCall";
-        *phase = L"stop";
+        *event_name = L"RpcClientCallStopDiagnostic";
+        *phase = L"diagnostic";
         return 1;
     }
     if (event_id == 2U && opcode == 0U) {
