@@ -1,0 +1,35 @@
+{
+  "schema_id": "comtrace.analysis",
+  "schema_version": 1,
+  "document_id": "ghidra-fixture",
+  "created_at": {"value": 134102400000000000, "clock_domain": "file_time"},
+  "sources": [{"source_id": "pe-source", "kind": "pe", "locator": "C:\\samples\\fixture.exe", "architecture": "x64"}],
+  "entities": [
+    {"entity_id": "module-1", "type": "binary_module",
+     "identity": {"module_name": "fixture.exe", "architecture": "x64", "entry_point_rva": "4096"},
+     "attributes": {"size_of_image": "16384"}, "evidence_ids": ["ev-module"]},
+    {"entity_id": "export-1", "type": "binary_export",
+     "identity": {"name": "FixtureExport", "ordinal": "1", "function_rva": "8192"},
+     "attributes": {"is_forwarder": "false"}, "evidence_ids": ["ev-export"]},
+    {"entity_id": "tls-1", "type": "binary_tls_callback",
+     "identity": {"rva": "12288"}, "attributes": {"observation": "static_tls_callback_address"},
+     "evidence_ids": ["ev-tls"]}
+  ],
+  "relationships": [
+    {"relationship_id": "rel-export", "source_entity_id": "module-1", "target_entity_id": "export-1",
+     "type": "binary_module_has_export", "state": "observed", "confidence": "high", "evidence_ids": ["ev-export"]},
+    {"relationship_id": "rel-tls", "source_entity_id": "module-1", "target_entity_id": "tls-1",
+     "type": "binary_module_has_tls_callback", "state": "observed", "confidence": "high", "evidence_ids": ["ev-tls"]}
+  ],
+  "evidence": [
+    {"evidence_id": "ev-module", "kind": "static_metadata",
+     "source_references": [{"source_id": "pe-source"}], "observed_value": "fixture.exe",
+     "decoder": {"name": "ComTrace.PE", "version": "1"}},
+    {"evidence_id": "ev-export", "kind": "static_metadata",
+     "source_references": [{"source_id": "pe-source"}], "observed_value": "FixtureExport",
+     "decoder": {"name": "ComTrace.PE", "version": "1"}},
+    {"evidence_id": "ev-tls", "kind": "static_metadata",
+     "source_references": [{"source_id": "pe-source"}], "observed_value": "12288",
+     "decoder": {"name": "ComTrace.PE", "version": "1"}}
+  ]
+}

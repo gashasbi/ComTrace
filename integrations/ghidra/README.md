@@ -7,14 +7,13 @@ imports the resulting `comtrace.analysis` JSON document, presents its entities
 and relationships, and can apply supported static PE addresses to the active
 Ghidra program.
 
-The extension does not require the ComTrace C libraries and does not change the
+The extension does not require ComTrace C libraries and does not change the
 root CMake build.
 
 ## Requirements
 
 - Windows x64 for the ComTrace command-line tools.
-- Ghidra 12.2 and the JDK version required by that Ghidra distribution (Java 21
-  for Ghidra 12.2).
+- Ghidra 12.2 and Java 21.
 - The Gradle version supported by the selected Ghidra distribution.
 - A matching ComTrace release containing `ComTrace.exe` and
   `ComTraceArchive.exe`.
@@ -24,28 +23,48 @@ extension against a new Ghidra installation when upgrading Ghidra.
 
 ## Build
 
-Open PowerShell in `integrations/ghidra/extension`, then run:
+Open PowerShell in the repository root and run:
 
 ```powershell
-$env:GHIDRA_INSTALL_DIR = "C:\Tools\ghidra_12.2_PUBLIC"
-& "$env:GHIDRA_INSTALL_DIR\support\gradle\gradle.bat" buildExtension
+.integrationsghidrauild.ps1 -GhidraInstallDir "C:Toolsghidra_12.2_PUBLIC"
 ```
 
-When the distribution does not include its Gradle launcher, use a compatible
-system Gradle executable:
+The script uses a compatible Gradle executable on PATH and writes the generated
+extension archive under `integrations/ghidra/extension/dist`.
+
+The equivalent direct build command is:
 
 ```powershell
-gradle -PGHIDRA_INSTALL_DIR="C:\Tools\ghidra_12.2_PUBLIC" buildExtension
+$env:GHIDRA_INSTALL_DIR = "C:Toolsghidra_12.2_PUBLIC"
+Set-Location .integrationsghidraextension
+gradle -PGHIDRA_INSTALL_DIR="$env:GHIDRA_INSTALL_DIR" buildExtension
 ```
 
-The generated extension archive is written under `extension/dist`.
+The Gradle version must satisfy the version range declared by the selected
+Ghidra installation. Do not use an arbitrary system Gradle version.
 
 ## Install
 
 In Ghidra, open **File → Install Extensions**, use the add button to select the
 generated ZIP, enable the ComTrace extension, and restart Ghidra.
 
-## Data flow
+After restart, open **Tools → ComTrace**.
+
+## Configure and use
+
+1. Select the location of `ComTrace.exe`. The extension expects
+   `ComTraceArchive.exe` beside it for CTRA analysis.
+2. Select **Analyze ETL**, **Analyze CTRA**, or **Inspect PE**, or import an
+   existing analysis JSON document.
+3. Review the Summary, Entities, Relationships, and Evidence tabs.
+4. To enrich an ETL analysis with the active Ghidra program's PE metadata,
+   enable **Enrich ETL with active program PE** and enter both the PID and the
+   trace-local process generation. PID alone is not treated as a stable
+   process identity.
+5. For a matching PE source, select an address-bearing entity and use
+   **Go to selected**, or select **Apply PE labels** to create analysis labels.
+
+## Supported inputs
 
 - ETL: `ComTrace.exe --inspect <trace.etl> --analysis-json`
 - ETL with selected process/PE enrichment:
@@ -54,15 +73,37 @@ generated ZIP, enable the ComTrace extension, and restart Ghidra.
 - PE: `ComTrace.exe --inspect-pe <image.exe> --json`
 - Existing analysis document: import the `comtrace.analysis` JSON file directly.
 
-A PID and process generation are both required for the optional ETL/PE
-enrichment. The extension must not infer a process generation from a PID alone.
+## Safety and evidence rules
 
-## Source layout
+The extension validates schema ID/version and verifies source, entity,
+relationship, and evidence references before displaying an imported document.
+It keeps the original JSON document and does not upgrade candidate or ambiguous
+relationships to confirmed relationships.
 
-- `src/main/java`: Ghidra plugin and UI.
-- `src/test/java`: contract, process invocation, and address-mapping tests.
-- `src/test/resources`: small deterministic analysis documents.
-- `src/main/resources`: extension metadata and help resources.
+Static PE addresses are mapped only when the PE source locator identifies the
+same file as the active Ghidra program. An RVA is applied to Ghidra's current
+program image base, and the resulting address must be inside program memory.
+The extension currently labels the PE entry point, non-forwarded exports,
+section starts, and TLS callback addresses when those coordinates are present.
 
-See [the mapping contract](docs/MAPPING.md) for what can and cannot be mapped
-into a Ghidra program.
+Import rows are displayed, but the current ComTrace model does not expose an
+IAT RVA for each import. COM/OLE/RPC timeline records are displayed with their
+process, thread, activity, interface, timing, result, and evidence data. They
+are not attributed to assembly instructions because the model does not supply
+a verified call-site program counter or COM vtable slot.
+
+A TLS callback label identifies a callback pointer recorded in the PE TLS
+directory; it does not prove that the callback executed. Import/runtime module
+correlations retain their original candidate or ambiguous state.
+
+## Tests
+
+From the extension directory, run:
+
+```powershell
+gradle test
+```
+
+The tests use deterministic JSON fixtures and do not require a live ETW session.
+A build and installation against the target Ghidra distribution is still
+required for final host-API validation.
