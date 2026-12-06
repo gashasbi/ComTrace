@@ -1,6 +1,6 @@
 # ComTrace Release Checklist
 
-Current project version: **0.4.0** (from `project(ComTrace VERSION 0.4.0)` in `CMakeLists.txt`). The v0.4.0 release is published; this checklist tracks evidence required before the next release.
+Current project version: **0.5.0** (from `project(ComTrace VERSION 0.5.0)` in `CMakeLists.txt`). The v0.4.0 release is published; this checklist tracks evidence required before the next release.
 
 This checklist is a release gate, not evidence that an unchecked item has passed. Keep release preparation on `dev` until every required validation item has evidence.
 
