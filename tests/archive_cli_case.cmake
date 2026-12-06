@@ -44,6 +44,10 @@ if(CASE STREQUAL "help")
     endforeach()
 
 elseif(CASE STREQUAL "version")
+    if(NOT DEFINED EXPECTED_VERSION OR EXPECTED_VERSION STREQUAL "")
+        message(FATAL_ERROR "Expected archive version was not provided.")
+    endif()
+
     execute_process(
         COMMAND "${COMTRACE_ARCHIVE_EXE}" --version
         RESULT_VARIABLE result
@@ -59,8 +63,8 @@ elseif(CASE STREQUAL "version")
         message(FATAL_ERROR "Version command failed: ${combined}")
     endif()
 
-    if(NOT normalized MATCHES "ComTraceArchive 0[.]4[.]0")
-        message(FATAL_ERROR "Version output is incorrect: ${combined}")
+    if(NOT normalized STREQUAL "ComTraceArchive ${EXPECTED_VERSION}")
+        message(FATAL_ERROR "Version output is incorrect. Expected ComTraceArchive ${EXPECTED_VERSION}, received: ${combined}")
     endif()
 
 elseif(CASE STREQUAL "no_arguments")
