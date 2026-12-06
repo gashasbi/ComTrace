@@ -1437,7 +1437,7 @@ static COMTRACE_RPC_TIMELINE_STATUS correlate_endpoint_time_calls(
             RPC_TIME_INTERVAL *client_interval = &clients[index];
             COMTRACE_RPC_TIMELINE_RECORD *client_record =
                 &timeline->records[client_interval->record_index];
-            size_t server_position;
+            size_t matched_server_position;
 
             if (client_interval->candidate_count > 1U) {
                 increment_count(&timeline->ambiguous_client_server_calls);
@@ -1447,16 +1447,16 @@ static COMTRACE_RPC_TIMELINE_STATUS correlate_endpoint_time_calls(
                 client_interval->candidate_record_index >= timeline->record_count) {
                 continue;
             }
-            server_position = server_positions[client_interval->candidate_record_index];
-            if (server_position == (size_t)-1 || server_position >= server_count) {
+            matched_server_position = server_positions[client_interval->candidate_record_index];
+            if (matched_server_position == (size_t)-1 || matched_server_position >= server_count) {
                 continue;
             }
-            if (servers[server_position].candidate_count > 1U) {
+            if (servers[matched_server_position].candidate_count > 1U) {
                 increment_count(&timeline->ambiguous_client_server_calls);
                 continue;
             }
-            if (servers[server_position].candidate_count != 1U ||
-                servers[server_position].candidate_record_index !=
+            if (servers[matched_server_position].candidate_count != 1U ||
+                servers[matched_server_position].candidate_record_index !=
                     client_interval->record_index) {
                 continue;
             }
@@ -1484,7 +1484,7 @@ static COMTRACE_RPC_TIMELINE_STATUS correlate_endpoint_time_calls(
     return COMTRACE_RPC_TIMELINE_SUCCESS;
 }
 
-COMTRACE_RPC_TIMELINE_STATUS comtrace_rpc_timeline_correlate_calls(COMTRACE_RPC_TIMELINE *timeline)COMTRACE_RPC_TIMELINE_STATUS comtrace_rpc_timeline_correlate_calls(COMTRACE_RPC_TIMELINE *timeline)
+COMTRACE_RPC_TIMELINE_STATUS comtrace_rpc_timeline_correlate_calls(COMTRACE_RPC_TIMELINE *timeline)
 {
     COMTRACE_RPC_CALL_LOOKUP_KEY *primary_keys = NULL;
     COMTRACE_RPC_CALL_LOOKUP_KEY *related_keys = NULL;

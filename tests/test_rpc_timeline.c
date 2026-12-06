@@ -1125,7 +1125,7 @@ static int test_endpoint_time_client_server_requires_same_endpoint(void)
     return 1;
 }
 
-static int test_large_rpc_client_server_correlation(void)static int test_large_rpc_client_server_correlation(void)
+static int test_large_rpc_client_server_correlation(void)
 {
     const size_t record_count = 46113U;
     COMTRACE_RPC_TIMELINE timeline;
