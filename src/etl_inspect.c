@@ -548,16 +548,6 @@ static int inspect_etl_internal(
             context.rpc_timeline_status = COMTRACE_RPC_TIMELINE_ALLOCATION_FAILED;
         }
         comtrace_etl_add_lifetime_records_to_graph(&context);
-        if (comtrace_relationship_graph_link_ole_data_objects(
-                &context.relationship_graph
-            ) != COMTRACE_GRAPH_SUCCESS) {
-            context.graph_status = COMTRACE_GRAPH_ALLOCATION_FAILED;
-        }
-        if (comtrace_relationship_graph_link_rpc_com_calls(
-                &context.relationship_graph
-            ) != COMTRACE_GRAPH_SUCCESS) {
-            context.graph_status = COMTRACE_GRAPH_ALLOCATION_FAILED;
-        }
         if (context.dde_timeline_status == COMTRACE_DDE_TIMELINE_SUCCESS) {
             context.dde_timeline_status =
                 comtrace_dde_timeline_correlate(&context.dde_timeline);
@@ -578,6 +568,16 @@ static int inspect_etl_internal(
                 &context.relationship_graph,
                 &context.dde_timeline,
                 &context.process_lifecycle
+            ) != COMTRACE_GRAPH_SUCCESS) {
+            context.graph_status = COMTRACE_GRAPH_ALLOCATION_FAILED;
+        }
+        if (comtrace_relationship_graph_link_ole_data_objects(
+                &context.relationship_graph
+            ) != COMTRACE_GRAPH_SUCCESS) {
+            context.graph_status = COMTRACE_GRAPH_ALLOCATION_FAILED;
+        }
+        if (comtrace_relationship_graph_link_rpc_com_calls(
+                &context.relationship_graph
             ) != COMTRACE_GRAPH_SUCCESS) {
             context.graph_status = COMTRACE_GRAPH_ALLOCATION_FAILED;
         }
