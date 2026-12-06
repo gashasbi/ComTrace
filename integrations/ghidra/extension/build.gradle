@@ -1,0 +1,45 @@
+def ghidraInstallDir = System.getenv("GHIDRA_INSTALL_DIR")
+if (!ghidraInstallDir && project.hasProperty("GHIDRA_INSTALL_DIR")) {
+    ghidraInstallDir = project.property("GHIDRA_INSTALL_DIR")
+}
+
+if (!ghidraInstallDir) {
+    throw new GradleException(
+        "GHIDRA_INSTALL_DIR is required. Set it to the root of your Ghidra installation."
+    )
+}
+
+def ghidraRoot = new File(ghidraInstallDir).canonicalFile
+def ghidraBuildScript = new File(ghidraRoot, "support/buildExtension.gradle")
+
+if (!ghidraBuildScript.isFile()) {
+    throw new GradleException(
+        "Ghidra extension build script was not found: ${ghidraBuildScript}"
+    )
+}
+
+apply from: ghidraBuildScript
+apply plugin: "java"
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation "com.google.code.gson:gson:2.13.2"
+    testImplementation "org.junit.jupiter:junit-jupiter:5.12.2"
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = "UTF-8"
+}
+
+tasks.named("test") {
+    useJUnitPlatform()
+}
