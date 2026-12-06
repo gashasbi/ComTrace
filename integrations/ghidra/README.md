@@ -13,7 +13,8 @@ root CMake build.
 ## Requirements
 
 - Windows x64 for the ComTrace command-line tools.
-- Ghidra 12.2 and Java 21.
+- Ghidra 12.2 and a 64-bit JDK 25.
+- Gradle 9.1 or later, as required by Ghidra 12.2.
 - The Gradle version supported by the selected Ghidra distribution.
 - A matching ComTrace release containing `ComTrace.exe` and
   `ComTraceArchive.exe`.
