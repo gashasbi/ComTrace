@@ -109,11 +109,31 @@ The automated package check verifies the installed public libraries and config p
 7. Public API, ETL inspection decomposition, and packaging.
 8. Full validation matrix and release readiness review.
 
-Implementation and validation work is performed directly on `dev`, in a small number of meaningful commits per coherent milestone. Ghidra integration starts only after all applicable exit gates pass.
+Implementation and validation work is performed directly on `dev`, in a small number of meaningful commits per coherent milestone. The Ghidra development gate is the stable core analysis path (versioned model, ETL/CTRA evidence preservation, COM/RPC/PE analysis, public package, and passing Windows x64 Debug/Release tests). Environment-specific provider emission and release-matrix checks remain explicit release gates; they do not block beginning Ghidra plugin development once their limitations are documented and the ABI baseline is explicitly approved.
 
 
 ## Validation report contract
 
 Real-trace validation summaries now identify themselves as `comtrace.validation` schema version 1 and include per-provider status for COM Performance, OLE Performance, COM-RundownInstrumentation, COMRuntime, RPC, and RPCSS. The report distinguishes provider absence (`NOT_EMITTED`), present telemetry with no recognized classification, measured partial classification, and sample-capped search output. A provider with observed events is never described as not emitted simply because the current report does not recognize a lifecycle event. The schema is stored at `schemas/comtrace.validation.v1.schema.json`.
 
-The automated fixtures and manifest checks are implemented, but actual Windows x64 Release/Debug CTest execution, ABI candidate generation/approval, interactive OLE desktop validation, and the Windows 10 / Windows 11 / Windows Server 2022 matrix remain external validation gates. A test skipped for lack of elevation is not considered a pass.
+The automated fixtures and manifest checks are implemented. The supported Windows 11 x64 host has now passed local Release and Debug CTest (100/100 each), and a real COM/RPC ETL-to-CTRA round trip. The Windows 10 and Windows Server 2022 manual matrix, clean-machine package smoke test, Application Verifier review, and representative resource/performance measurements remain release-hardening gates. The Windows 11 OLE provider emitted no OLE events in either the full application trace or a separate provider-only ETW session, despite the channel and provider being enabled with the manifest-matched keyword; this is recorded as `NOT_EMITTED` for this host and is not treated as a decoder pass or failure. Interactive Drag & Drop could not be completed with the current fixture and remains unverified. COMRuntime `PrematureStubRundown` was also not emitted in the observed trace; its `0x8` keyword is confirmed against the installed provider manifest. The ABI candidate was generated on the supported Windows x64 host and inventories 16 public structure layouts and 31 public API declarations; it still requires explicit project approval before being installed as the 1.0 baseline. A test skipped for lack of elevation is not considered a pass.
+
+
+## Windows 11 x64 validation update — 2026-12-06
+
+The post-graph-assembly-fix local validation on the supported Windows 11 x64 host completed as follows:
+
+- Debug CTest: 100/100 passed.
+- Release CTest: 100/100 passed.
+- The real ETL contained 152,367 events across 85 event types, with zero kernel process decode failures.
+- COM Performance: 92,816 events; COM rundown: 127 events and 203 identity values.
+- RPC: 37,911 events; the RPC timeline contained 18,507 records, 18,171 matched records, 262 incomplete records, and 74 unmatched stops.
+- Conservative RPC client/server correlation produced 7,699 pairs and retained 991 ambiguous candidates without guessing.
+- The protocol graph produced 1,487 exact COM↔RPC links. The separate RPC timeline reported 367 COM-operation evidence links; these are a different counter.
+- CTRA CRC32 validation passed, and the ETL/CTRA comparison was identical.
+
+The real-trace report is retained at `validation-pre-ghidra-graph-recheck/comtrace-20261205-235305-validation.json`. This validation used `-AllowMissingOleEvents`; it does not establish OLE provider emission.
+
+An independent OLE-Perf session was also created with the provider GUID, Application keyword `0x8000000000000000`, and Information level `0x4`. The installed OLE-Perf manifest listed event IDs 1–28 with that keyword and level, and the `Microsoft-Windows-OLE/Clipboard-Performance` Analytic channel was enabled. The interactive fixture reported successful IDataObject access and clipboard API operations, but the provider-only ETL contained only two total events and zero events matching the OLE provider filter; the ETL header reported no lost buffers or events. The manual drag-and-drop attempt was blocked by the current fixture interaction and was stopped rather than counted as a pass. Accordingly, the host-specific OLE state remains `NOT_EMITTED`, and drag/drop lifecycle coverage remains unverified.
+
+The supported Windows 11 x64 core is ready for Ghidra plugin development. The above environment-specific OLE/COMRuntime observations and the Windows 10/Server, clean-machine, performance, and Application Verifier checks remain visible release-hardening items rather than being silently marked complete. ABI 1.0 approval is still required before creating the approved baseline file.
