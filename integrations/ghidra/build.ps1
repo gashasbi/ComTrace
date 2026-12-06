@@ -9,11 +9,17 @@ if ([string]::IsNullOrWhiteSpace($GhidraInstallDir)) {
     throw "Set GHIDRA_INSTALL_DIR or pass -GhidraInstallDir."
 }
 
-$GhidraInstallDir = (Resolve-Path -LiteralPath $GhidraInstallDir).Path
-$buildScript = Join-Path $GhidraInstallDir "supportuildExtension.gradle"
-$applicationProperties = Join-Path $GhidraInstallDir "Ghidraapplication.properties"
+$ghidraDirectory = Get-Item -LiteralPath $GhidraInstallDir -ErrorAction Stop
+if (-not $ghidraDirectory.PSIsContainer) {
+    throw "Ghidra installation path is not a directory: $GhidraInstallDir"
+}
+
+$GhidraInstallDir = $ghidraDirectory.FullName
+$buildScript = [System.IO.Path]::Combine($GhidraInstallDir, "support", "buildExtension.gradle")
+$applicationProperties = [System.IO.Path]::Combine($GhidraInstallDir, "Ghidra", "application.properties")
+
 if (-not (Test-Path -LiteralPath $buildScript -PathType Leaf)) {
-    throw "Not a valid Ghidra installation: $GhidraInstallDir"
+    throw "Ghidra extension build script was not found: $buildScript"
 }
 if (-not (Test-Path -LiteralPath $applicationProperties -PathType Leaf)) {
     throw "Ghidra application.properties was not found: $applicationProperties"
