@@ -1,5 +1,0 @@
-MODULE NAME: ComTrace
-MODULE DESCRIPTION: Import ComTrace analysis documents and annotate supported PE addresses.
-MODULE AUTHOR: ComTrace
-MODULE VERSION: 0.1.0
-MODULE DEPENDENCY: Base
