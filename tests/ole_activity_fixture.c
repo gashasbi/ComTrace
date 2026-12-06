@@ -237,7 +237,7 @@ static void print_drag_data_formats(IDataObject *data_object)
     HRESULT result;
 
     result = data_object->lpVtbl->EnumFormatEtc(data_object, DATADIR_GET, &enumerator);
-    printf("OLE DragEnter: EnumFormatEtc=0x%08lx\\n", (unsigned long)result);
+    printf("OLE DragEnter: EnumFormatEtc=0x%08lx\n", (unsigned long)result);
     if (FAILED(result) || enumerator == NULL) {
         fflush(stdout);
         return;
@@ -254,7 +254,7 @@ static void print_drag_data_formats(IDataObject *data_object)
         }
 
         printf(
-            "OLE DragEnter: format=%u tymed=0x%08lx aspect=0x%08lx lindex=%ld\\n",
+            "OLE DragEnter: format=%u tymed=0x%08lx aspect=0x%08lx lindex=%ld\n",
             (unsigned int)advertised_format.cfFormat,
             (unsigned long)advertised_format.tymed,
             (unsigned long)advertised_format.dwAspect,
@@ -294,7 +294,7 @@ static HRESULT STDMETHODCALLTYPE drop_target_drag_enter(
         HRESULT query_result = data_object->lpVtbl->QueryGetData(data_object, &format);
         drag_drop_format_available = SUCCEEDED(query_result);
         printf(
-            "OLE DragEnter: CF_HDROP QueryGetData=0x%08lx accepted=%s\\n",
+            "OLE DragEnter: CF_HDROP QueryGetData=0x%08lx accepted=%s\n",
             (unsigned long)query_result,
             drag_drop_format_available ? "true" : "false"
         );
@@ -361,7 +361,7 @@ static HRESULT STDMETHODCALLTYPE drop_target_drop(
     format.tymed = TYMED_HGLOBAL;
     ZeroMemory(&medium, sizeof(medium));
     result = data_object->lpVtbl->GetData(data_object, &format, &medium);
-    printf("OLE Drop: CF_HDROP GetData=0x%08lx\\n", (unsigned long)result);
+    printf("OLE Drop: CF_HDROP GetData=0x%08lx\n", (unsigned long)result);
     fflush(stdout);
     if (FAILED(result)) {
         drag_drop_format_available = FALSE;
