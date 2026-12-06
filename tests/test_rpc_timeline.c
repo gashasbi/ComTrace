@@ -873,7 +873,259 @@ static int test_related_activity_id_client_server_correlation(void)
     return 1;
 }
 
-static int test_large_rpc_client_server_correlation(void)
+
+static int test_endpoint_time_client_server_correlation(void)
+{
+    COMTRACE_RPC_TIMELINE timeline;
+    COMTRACE_ACTIVITY_IDS ids;
+    COMTRACE_RPC_TIMELINE_EVENT event;
+    const COMTRACE_RPC_TIMELINE_RECORD *client;
+    const COMTRACE_RPC_TIMELINE_RECORD *server;
+
+    comtrace_rpc_timeline_init(&timeline);
+    ZeroMemory(&ids, sizeof(ids));
+    ids.has_activity_id = TRUE;
+    ids.activity_id = activity_id;
+    ZeroMemory(&event, sizeof(event));
+    event.operation = L"RpcClientCall";
+    event.phase = COMTRACE_RPC_TIMELINE_PHASE_START;
+    event.process_id = 100U;
+    event.thread_id = 10U;
+    event.timestamp = 100ULL;
+    event.activity_ids = &ids;
+    event.has_interface_uuid = TRUE;
+    event.interface_uuid = interface_id;
+    event.has_procedure_number = TRUE;
+    event.procedure_number = 7U;
+    event.protocol = L"ncalrpc";
+    event.endpoint = L"LRPC-test-endpoint";
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    ids.activity_id.Data1 += 1U;
+    event.operation = L"RpcServerCall";
+    event.process_id = 200U;
+    event.thread_id = 20U;
+    event.timestamp = 110ULL;
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+    event.phase = COMTRACE_RPC_TIMELINE_PHASE_STOP;
+    event.timestamp = 150ULL;
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    ids.activity_id = activity_id;
+    event.operation = L"RpcClientCall";
+    event.process_id = 100U;
+    event.thread_id = 10U;
+    event.timestamp = 160ULL;
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    if (comtrace_rpc_timeline_correlate_calls(&timeline) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+    client = comtrace_rpc_timeline_get(&timeline, 0U);
+    server = comtrace_rpc_timeline_get(&timeline, 1U);
+    if (client == NULL || server == NULL ||
+        !client->has_correlated_record || !server->has_correlated_record ||
+        client->correlated_record_index != 1U ||
+        server->correlated_record_index != 0U ||
+        client->correlation_type != COMTRACE_RPC_CORRELATION_ENDPOINT_TIME ||
+        server->correlation_type != COMTRACE_RPC_CORRELATION_ENDPOINT_TIME ||
+        timeline.correlated_client_server_calls != 1ULL ||
+        timeline.ambiguous_client_server_calls != 0ULL) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    comtrace_rpc_timeline_destroy(&timeline);
+    return 1;
+}
+
+static int test_endpoint_time_client_server_ambiguity_is_not_guessed(void)
+{
+    COMTRACE_RPC_TIMELINE timeline;
+    COMTRACE_ACTIVITY_IDS ids;
+    COMTRACE_RPC_TIMELINE_EVENT event;
+    size_t index;
+
+    comtrace_rpc_timeline_init(&timeline);
+    ZeroMemory(&ids, sizeof(ids));
+    ids.has_activity_id = TRUE;
+    ids.activity_id = activity_id;
+    ZeroMemory(&event, sizeof(event));
+    event.operation = L"RpcClientCall";
+    event.phase = COMTRACE_RPC_TIMELINE_PHASE_START;
+    event.process_id = 100U;
+    event.thread_id = 10U;
+    event.timestamp = 100ULL;
+    event.activity_ids = &ids;
+    event.has_interface_uuid = TRUE;
+    event.interface_uuid = interface_id;
+    event.has_procedure_number = TRUE;
+    event.procedure_number = 7U;
+    event.protocol = L"ncalrpc";
+    event.endpoint = L"LRPC-test-endpoint";
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    event.operation = L"RpcServerCall";
+    event.process_id = 200U;
+    event.thread_id = 20U;
+    event.timestamp = 120ULL;
+    ids.activity_id.Data1 += 1U;
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+    event.phase = COMTRACE_RPC_TIMELINE_PHASE_STOP;
+    event.timestamp = 150ULL;
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    event.process_id = 201U;
+    event.thread_id = 21U;
+    event.phase = COMTRACE_RPC_TIMELINE_PHASE_START;
+    event.timestamp = 170ULL;
+    ids.activity_id.Data1 += 1U;
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+    event.phase = COMTRACE_RPC_TIMELINE_PHASE_STOP;
+    event.timestamp = 210ULL;
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    ids.activity_id = activity_id;
+    event.operation = L"RpcClientCall";
+    event.process_id = 100U;
+    event.thread_id = 10U;
+    event.phase = COMTRACE_RPC_TIMELINE_PHASE_STOP;
+    event.timestamp = 300ULL;
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    if (comtrace_rpc_timeline_correlate_calls(&timeline) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS ||
+        timeline.correlated_client_server_calls != 0ULL ||
+        timeline.ambiguous_client_server_calls != 1ULL) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+    for (index = 0U; index < timeline.record_count; ++index) {
+        if (timeline.records[index].has_correlated_record) {
+            comtrace_rpc_timeline_destroy(&timeline);
+            return 0;
+        }
+    }
+
+    comtrace_rpc_timeline_destroy(&timeline);
+    return 1;
+}
+
+static int test_endpoint_time_client_server_requires_same_endpoint(void)
+{
+    COMTRACE_RPC_TIMELINE timeline;
+    COMTRACE_ACTIVITY_IDS ids;
+    COMTRACE_RPC_TIMELINE_EVENT event;
+
+    comtrace_rpc_timeline_init(&timeline);
+    ZeroMemory(&ids, sizeof(ids));
+    ids.has_activity_id = TRUE;
+    ids.activity_id = activity_id;
+    ZeroMemory(&event, sizeof(event));
+    event.operation = L"RpcClientCall";
+    event.phase = COMTRACE_RPC_TIMELINE_PHASE_START;
+    event.process_id = 100U;
+    event.thread_id = 10U;
+    event.timestamp = 100ULL;
+    event.activity_ids = &ids;
+    event.has_interface_uuid = TRUE;
+    event.interface_uuid = interface_id;
+    event.has_procedure_number = TRUE;
+    event.procedure_number = 7U;
+    event.protocol = L"ncalrpc";
+    event.endpoint = L"client-endpoint";
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    event.operation = L"RpcServerCall";
+    event.process_id = 200U;
+    event.thread_id = 20U;
+    event.timestamp = 110ULL;
+    ids.activity_id.Data1 += 1U;
+    event.endpoint = L"server-endpoint";
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+    event.phase = COMTRACE_RPC_TIMELINE_PHASE_STOP;
+    event.timestamp = 150ULL;
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    event.operation = L"RpcClientCall";
+    event.process_id = 100U;
+    event.thread_id = 10U;
+    event.phase = COMTRACE_RPC_TIMELINE_PHASE_STOP;
+    event.timestamp = 160ULL;
+    event.endpoint = L"client-endpoint";
+    ids.activity_id = activity_id;
+    if (comtrace_rpc_timeline_add_event(&timeline, &event) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    if (comtrace_rpc_timeline_correlate_calls(&timeline) !=
+        COMTRACE_RPC_TIMELINE_SUCCESS ||
+        timeline.correlated_client_server_calls != 0ULL) {
+        comtrace_rpc_timeline_destroy(&timeline);
+        return 0;
+    }
+
+    comtrace_rpc_timeline_destroy(&timeline);
+    return 1;
+}
+
+static int test_large_rpc_client_server_correlation(void)static int test_large_rpc_client_server_correlation(void)
 {
     const size_t record_count = 46113U;
     COMTRACE_RPC_TIMELINE timeline;
@@ -1031,6 +1283,18 @@ int main(void)
     }
     if (!test_related_activity_id_client_server_correlation()) {
         puts("test_related_activity_id_client_server_correlation failed.");
+        return 1;
+    }
+    if (!test_endpoint_time_client_server_correlation()) {
+        puts("test_endpoint_time_client_server_correlation failed.");
+        return 1;
+    }
+    if (!test_endpoint_time_client_server_ambiguity_is_not_guessed()) {
+        puts("test_endpoint_time_client_server_ambiguity_is_not_guessed failed.");
+        return 1;
+    }
+    if (!test_endpoint_time_client_server_requires_same_endpoint()) {
+        puts("test_endpoint_time_client_server_requires_same_endpoint failed.");
         return 1;
     }
     if (!test_large_rpc_client_server_correlation()) {

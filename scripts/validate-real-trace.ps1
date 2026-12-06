@@ -572,7 +572,7 @@ Remove-Variable analysisJsonOutput, analysisDocument
 
 $rpcTimelineMatch = [regex]::Match(
     $inspectOutput,
-    "(?ms)RPC call timeline summary.*?RPC timeline records:\s*(\d+).*?Matched RPC calls:\s*(\d+).*?Matched by ActivityId:\s*(\d+).*?Matched by RelatedActivityId:\s*(\d+).*?Matched by process/thread/operation:\s*(\d+).*?Incomplete RPC starts:\s*(\d+).*?Unmatched RPC stops:\s*(\d+).*?RPC events without ActivityId:\s*(\d+).*?Correlated client/server calls:\s*(\d+).*?Ambiguous client/server candidates:\s*(\d+).*?Failed RPC calls:\s*(\d+).*?RPC calls without status:\s*(\d+).*?Invalid duration timestamp orders:\s*(\d+).*?Linked RPCSS endpoints:\s*(\d+).*?Ambiguous RPCSS endpoint links:\s*(\d+).*?Linked COM operations:\s*(\d+).*?Ambiguous COM operation links:\s*(\d+).*?Ambiguous RPC stop matches:\s*(\d+)"
+    "(?ms)RPC call timeline summary.*?RPC timeline records:\s*(\d+).*?Matched RPC calls:\s*(\d+).*?Matched by ActivityId:\s*(\d+).*?Matched by RelatedActivityId:\s*(\d+).*?Matched by process/thread/operation:\s*(\d+).*?Incomplete RPC starts:\s*(\d+).*?Unmatched RPC stops:\s*(\d+).*?RPC events without ActivityId:\s*(\d+).*?Correlated client/server calls:\s*(\d+).*?Correlated by endpoint/time:\s*(\d+).*?Ambiguous client/server candidates:\s*(\d+).*?Failed RPC calls:\s*(\d+).*?RPC calls without status:\s*(\d+).*?Invalid duration timestamp orders:\s*(\d+).*?Linked RPCSS endpoints:\s*(\d+).*?Ambiguous RPCSS endpoint links:\s*(\d+).*?Linked COM operations:\s*(\d+).*?Ambiguous COM operation links:\s*(\d+).*?Ambiguous RPC stop matches:\s*(\d+)"
 )
 if (-not $rpcTimelineMatch.Success) {
     throw "The RPC call timeline summary did not contain all correlation and outcome counters. Review $inspectPath"
@@ -587,15 +587,16 @@ $rpcTimelineIncompleteStarts = [UInt64]::Parse($rpcTimelineMatch.Groups[6].Value
 $rpcTimelineUnmatchedStops = [UInt64]::Parse($rpcTimelineMatch.Groups[7].Value)
 $rpcTimelineMissingActivity = [UInt64]::Parse($rpcTimelineMatch.Groups[8].Value)
 $rpcClientServerCorrelations = [UInt64]::Parse($rpcTimelineMatch.Groups[9].Value)
-$rpcClientServerAmbiguous = [UInt64]::Parse($rpcTimelineMatch.Groups[10].Value)
-$rpcFailedCalls = [UInt64]::Parse($rpcTimelineMatch.Groups[11].Value)
-$rpcCallsWithoutStatus = [UInt64]::Parse($rpcTimelineMatch.Groups[12].Value)
-$rpcInvalidDurations = [UInt64]::Parse($rpcTimelineMatch.Groups[13].Value)
-$rpcLinkedEndpoints = [UInt64]::Parse($rpcTimelineMatch.Groups[14].Value)
-$rpcAmbiguousEndpointLinks = [UInt64]::Parse($rpcTimelineMatch.Groups[15].Value)
-$rpcLinkedComOperations = [UInt64]::Parse($rpcTimelineMatch.Groups[16].Value)
-$rpcAmbiguousComLinks = [UInt64]::Parse($rpcTimelineMatch.Groups[17].Value)
-$rpcAmbiguousStops = [UInt64]::Parse($rpcTimelineMatch.Groups[18].Value)
+$rpcClientServerEndpointTimeCorrelations = [UInt64]::Parse($rpcTimelineMatch.Groups[10].Value)
+$rpcClientServerAmbiguous = [UInt64]::Parse($rpcTimelineMatch.Groups[11].Value)
+$rpcFailedCalls = [UInt64]::Parse($rpcTimelineMatch.Groups[12].Value)
+$rpcCallsWithoutStatus = [UInt64]::Parse($rpcTimelineMatch.Groups[13].Value)
+$rpcInvalidDurations = [UInt64]::Parse($rpcTimelineMatch.Groups[14].Value)
+$rpcLinkedEndpoints = [UInt64]::Parse($rpcTimelineMatch.Groups[15].Value)
+$rpcAmbiguousEndpointLinks = [UInt64]::Parse($rpcTimelineMatch.Groups[16].Value)
+$rpcLinkedComOperations = [UInt64]::Parse($rpcTimelineMatch.Groups[17].Value)
+$rpcAmbiguousComLinks = [UInt64]::Parse($rpcTimelineMatch.Groups[18].Value)
+$rpcAmbiguousStops = [UInt64]::Parse($rpcTimelineMatch.Groups[19].Value)
 
 $rpcTimelineMatchTotal = $rpcTimelineMatchedByActivity +
                          $rpcTimelineMatchedByRelatedActivity +
@@ -1076,6 +1077,7 @@ $summary = [ordered]@{
     rpc_timeline_unmatched_stops = $rpcTimelineUnmatchedStops
     rpc_timeline_missing_activity_id = $rpcTimelineMissingActivity
     rpc_client_server_correlations = $rpcClientServerCorrelations
+    rpc_client_server_correlations_by_endpoint_time = $rpcClientServerEndpointTimeCorrelations
     rpc_client_server_ambiguous = $rpcClientServerAmbiguous
     rpc_failed_calls = $rpcFailedCalls
     rpc_calls_without_status = $rpcCallsWithoutStatus
@@ -1165,7 +1167,7 @@ Write-Host "RPC server calls: start=$rpcServerCallStartCount stop=$rpcServerCall
 Write-Host "RPC FunctionTrace: start=$rpcFunctionTraceStartCount stop=$rpcFunctionTraceStopCount endpoint=$rpcFunctionTraceEndpointCount"
 Write-Host "RPCSS events: $rpcssEventCount (classified=$rpcssClassifiedEventCount)"
 Write-Host "RPC timeline: records=$rpcTimelineRecords matched=$rpcTimelineMatched incomplete=$rpcTimelineIncompleteStarts unmatched_stops=$rpcTimelineUnmatchedStops"
-Write-Host "RPC client/server correlations: $rpcClientServerCorrelations ambiguous=$rpcClientServerAmbiguous"
+Write-Host "RPC client/server correlations: $rpcClientServerCorrelations (endpoint/time=$rpcClientServerEndpointTimeCorrelations) ambiguous=$rpcClientServerAmbiguous"
 Write-Host "RPC evidence links: RPCSS endpoints=$rpcLinkedEndpoints COM operations=$rpcLinkedComOperations"
 Write-Host "RPC outcomes: failed=$rpcFailedCalls missing_status=$rpcCallsWithoutStatus invalid_duration=$rpcInvalidDurations ambiguous_stops=$rpcAmbiguousStops"
 Write-Host "RPCSS endpoint catalog: records=$rpcssEndpointRecords active=$rpcssActiveRegistrations unmatched_unregistrations=$rpcssUnmatchedUnregistrations"

@@ -455,6 +455,8 @@ static const wchar_t *rpc_correlation_name(
         return L"activity_id";
     case COMTRACE_RPC_CORRELATION_RELATED_ACTIVITY_ID:
         return L"related_activity_id";
+    case COMTRACE_RPC_CORRELATION_ENDPOINT_TIME:
+        return L"endpoint_time";
     default:
         return L"none";
     }
@@ -565,6 +567,7 @@ void comtrace_etl_print_rpc_timeline_summary(
     ULONGLONG ambiguous_com_operations = 0ULL;
     ULONGLONG network_rpc_com_links = 0ULL;
     ULONGLONG local_rpc_com_links = 0ULL;
+    ULONGLONG correlated_by_endpoint_time = 0ULL;
 
     if (context == NULL) {
         return;
@@ -583,6 +586,11 @@ void comtrace_etl_print_rpc_timeline_summary(
 
         if (record == NULL) {
             continue;
+        }
+        if (record->has_correlated_record &&
+            index < record->correlated_record_index &&
+            record->correlation_type == COMTRACE_RPC_CORRELATION_ENDPOINT_TIME) {
+            ++correlated_by_endpoint_time;
         }
         if (record->has_start && record->has_stop) {
             ++matched;
@@ -632,6 +640,8 @@ void comtrace_etl_print_rpc_timeline_summary(
     wprintf(L"  RPC events without ActivityId: %llu\n", (unsigned long long)context->rpc_timeline.missing_activity_ids);
     wprintf(L"  Correlated client/server calls: %llu\n",
         (unsigned long long)context->rpc_timeline.correlated_client_server_calls);
+    wprintf(L"  Correlated by endpoint/time: %llu\n",
+        (unsigned long long)correlated_by_endpoint_time);
     wprintf(L"  Ambiguous client/server candidates: %llu\n",
         (unsigned long long)context->rpc_timeline.ambiguous_client_server_calls);
     wprintf(L"  Failed RPC calls: %llu\n", (unsigned long long)failed_calls);
