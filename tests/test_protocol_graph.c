@@ -465,6 +465,61 @@ static int test_rpc_com_call_link(void)
     return 1;
 }
 
+static int test_rpc_interface_uuid_does_not_override_activity_mismatch(void)
+{
+    COMTRACE_RELATIONSHIP_GRAPH graph;
+    COMTRACE_COM_OBJECT_IDENTITY identity;
+    COMTRACE_ACTIVITY_IDS activity_ids;
+    COMTRACE_RPC_TIMELINE timeline;
+
+    comtrace_relationship_graph_init(&graph);
+    ZeroMemory(&identity, sizeof(identity));
+    ZeroMemory(&activity_ids, sizeof(activity_ids));
+    ZeroMemory(&timeline, sizeof(timeline));
+
+    identity.process_id = 650U;
+    identity.thread_id = 651U;
+    identity.has_process_id = TRUE;
+    identity.has_thread_id = TRUE;
+    identity.iid.Data1 = 0x12345678U;
+    identity.has_iid = TRUE;
+    identity.call_trace_id = 65001ULL;
+    identity.has_call_trace_id = TRUE;
+    activity_ids.has_activity_id = TRUE;
+    activity_ids.activity_id.Data1 = 901U;
+
+    timeline.records = (COMTRACE_RPC_TIMELINE_RECORD *)calloc(1U, sizeof(*timeline.records));
+    if (timeline.records == NULL) {
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+    timeline.record_count = 1U;
+    timeline.records[0].process_id = identity.process_id;
+    timeline.records[0].thread_id = identity.thread_id;
+    timeline.records[0].has_start = TRUE;
+    timeline.records[0].has_activity_id = TRUE;
+    timeline.records[0].activity_id.Data1 = 902U;
+    timeline.records[0].has_interface_uuid = TRUE;
+    timeline.records[0].interface_uuid = identity.iid;
+
+    if (comtrace_relationship_graph_add_event(&graph, &identity, &activity_ids) !=
+            COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_add_rpc_timeline(&graph, &timeline, NULL) !=
+            COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_link_rpc_com_calls(&graph) !=
+            COMTRACE_GRAPH_SUCCESS ||
+        comtrace_relationship_graph_edge_count(
+            &graph, COMTRACE_GRAPH_EDGE_RPC_CALL_CORRELATES_WITH_COM_CALL) != 0U) {
+        free(timeline.records);
+        comtrace_relationship_graph_destroy(&graph);
+        return 0;
+    }
+
+    free(timeline.records);
+    comtrace_relationship_graph_destroy(&graph);
+    return 1;
+}
+
 static int test_ambiguous_cross_layer_links_are_not_created(void)
 {
     static const GUID data_object_iid = {
@@ -1202,6 +1257,10 @@ int main(void)
     }
     if (!test_rpc_com_call_link()) {
         fwprintf(stderr, L"RPC to COM graph link test failed.\n");
+        return 1;
+    }
+    if (!test_rpc_interface_uuid_does_not_override_activity_mismatch()) {
+        fwprintf(stderr, L"RPC interface UUID overrode mismatched COM ActivityId.\n");
         return 1;
     }
     if (!test_ambiguous_cross_layer_links_are_not_created()) {

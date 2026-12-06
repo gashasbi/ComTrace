@@ -1,0 +1,364 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "comtrace.validation.v1",
+  "title": "ComTrace real trace validation summary",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_id",
+    "schema_version",
+    "result",
+    "provider_validation"
+  ],
+  "properties": {
+    "schema_id": {
+      "const": "comtrace.validation"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "result": {
+      "enum": [
+        "PASS"
+      ]
+    },
+    "provider_validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "com_performance",
+        "ole_performance",
+        "com_rundown",
+        "com_runtime",
+        "rpc",
+        "rpcss"
+      ],
+      "properties": {
+        "com_performance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider_guid",
+            "required_for_validation",
+            "events_observed",
+            "classified_events_in_sample",
+            "search_sample_limit",
+            "search_sample_capped",
+            "classification_status",
+            "note"
+          ],
+          "properties": {
+            "provider_guid": {
+              "type": "string",
+              "pattern": "^[{][0-9A-Fa-f-]{36}[}]$"
+            },
+            "required_for_validation": {
+              "type": "boolean"
+            },
+            "events_observed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "classified_events_in_sample": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "search_sample_limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "search_sample_capped": {
+              "type": "boolean"
+            },
+            "classification_status": {
+              "enum": [
+                "NOT_EMITTED",
+                "PRESENT_NOT_MEASURED",
+                "PRESENT_UNCLASSIFIED_SAMPLE_CAPPED",
+                "PARTIALLY_CLASSIFIED_SAMPLE_CAPPED",
+                "CLASSIFICATION_SAMPLE_CAPPED",
+                "PRESENT_UNCLASSIFIED",
+                "PARTIALLY_CLASSIFIED",
+                "CLASSIFIED"
+              ]
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "description": "Native COM Performance provider."
+        },
+        "ole_performance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider_guid",
+            "required_for_validation",
+            "events_observed",
+            "classified_events_in_sample",
+            "search_sample_limit",
+            "search_sample_capped",
+            "classification_status",
+            "note"
+          ],
+          "properties": {
+            "provider_guid": {
+              "type": "string",
+              "pattern": "^[{][0-9A-Fa-f-]{36}[}]$"
+            },
+            "required_for_validation": {
+              "type": "boolean"
+            },
+            "events_observed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "classified_events_in_sample": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "search_sample_limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "search_sample_capped": {
+              "type": "boolean"
+            },
+            "classification_status": {
+              "enum": [
+                "NOT_EMITTED",
+                "PRESENT_NOT_MEASURED",
+                "PRESENT_UNCLASSIFIED_SAMPLE_CAPPED",
+                "PARTIALLY_CLASSIFIED_SAMPLE_CAPPED",
+                "CLASSIFICATION_SAMPLE_CAPPED",
+                "PRESENT_UNCLASSIFIED",
+                "PARTIALLY_CLASSIFIED",
+                "CLASSIFIED"
+              ]
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "description": "Native OLE Performance provider."
+        },
+        "com_rundown": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider_guid",
+            "required_for_validation",
+            "events_observed",
+            "classified_events_in_sample",
+            "search_sample_limit",
+            "search_sample_capped",
+            "classification_status",
+            "note"
+          ],
+          "properties": {
+            "provider_guid": {
+              "type": "string",
+              "pattern": "^[{][0-9A-Fa-f-]{36}[}]$"
+            },
+            "required_for_validation": {
+              "type": "boolean"
+            },
+            "events_observed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "classified_events_in_sample": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "search_sample_limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "search_sample_capped": {
+              "type": "boolean"
+            },
+            "classification_status": {
+              "enum": [
+                "NOT_EMITTED",
+                "PRESENT_NOT_MEASURED",
+                "PRESENT_UNCLASSIFIED_SAMPLE_CAPPED",
+                "PARTIALLY_CLASSIFIED_SAMPLE_CAPPED",
+                "CLASSIFICATION_SAMPLE_CAPPED",
+                "PRESENT_UNCLASSIFIED",
+                "PARTIALLY_CLASSIFIED",
+                "CLASSIFIED"
+              ]
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "description": "COM rundown instrumentation provider."
+        },
+        "com_runtime": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider_guid",
+            "required_for_validation",
+            "events_observed",
+            "classified_events_in_sample",
+            "search_sample_limit",
+            "search_sample_capped",
+            "classification_status",
+            "note"
+          ],
+          "properties": {
+            "provider_guid": {
+              "type": "string",
+              "pattern": "^[{][0-9A-Fa-f-]{36}[}]$"
+            },
+            "required_for_validation": {
+              "type": "boolean"
+            },
+            "events_observed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "classified_events_in_sample": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "search_sample_limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "search_sample_capped": {
+              "type": "boolean"
+            },
+            "classification_status": {
+              "enum": [
+                "NOT_EMITTED",
+                "PRESENT_NOT_MEASURED",
+                "PRESENT_UNCLASSIFIED_SAMPLE_CAPPED",
+                "PARTIALLY_CLASSIFIED_SAMPLE_CAPPED",
+                "CLASSIFICATION_SAMPLE_CAPPED",
+                "PRESENT_UNCLASSIFIED",
+                "PARTIALLY_CLASSIFIED",
+                "CLASSIFIED"
+              ]
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "description": "COMRuntime provider."
+        },
+        "rpc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider_guid",
+            "required_for_validation",
+            "events_observed",
+            "classified_events_in_sample",
+            "search_sample_limit",
+            "search_sample_capped",
+            "classification_status",
+            "note"
+          ],
+          "properties": {
+            "provider_guid": {
+              "type": "string",
+              "pattern": "^[{][0-9A-Fa-f-]{36}[}]$"
+            },
+            "required_for_validation": {
+              "type": "boolean"
+            },
+            "events_observed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "classified_events_in_sample": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "search_sample_limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "search_sample_capped": {
+              "type": "boolean"
+            },
+            "classification_status": {
+              "enum": [
+                "NOT_EMITTED",
+                "PRESENT_NOT_MEASURED",
+                "PRESENT_UNCLASSIFIED_SAMPLE_CAPPED",
+                "PARTIALLY_CLASSIFIED_SAMPLE_CAPPED",
+                "CLASSIFICATION_SAMPLE_CAPPED",
+                "PRESENT_UNCLASSIFIED",
+                "PARTIALLY_CLASSIFIED",
+                "CLASSIFIED"
+              ]
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "description": "RPC provider."
+        },
+        "rpcss": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider_guid",
+            "required_for_validation",
+            "events_observed",
+            "classified_events_in_sample",
+            "search_sample_limit",
+            "search_sample_capped",
+            "classification_status",
+            "note"
+          ],
+          "properties": {
+            "provider_guid": {
+              "type": "string",
+              "pattern": "^[{][0-9A-Fa-f-]{36}[}]$"
+            },
+            "required_for_validation": {
+              "type": "boolean"
+            },
+            "events_observed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "classified_events_in_sample": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "search_sample_limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "search_sample_capped": {
+              "type": "boolean"
+            },
+            "classification_status": {
+              "enum": [
+                "NOT_EMITTED",
+                "PRESENT_NOT_MEASURED",
+                "PRESENT_UNCLASSIFIED_SAMPLE_CAPPED",
+                "PARTIALLY_CLASSIFIED_SAMPLE_CAPPED",
+                "CLASSIFICATION_SAMPLE_CAPPED",
+                "PRESENT_UNCLASSIFIED",
+                "PARTIALLY_CLASSIFIED",
+                "CLASSIFIED"
+              ]
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "description": "RPCSS provider."
+        }
+      }
+    }
+  }
+}

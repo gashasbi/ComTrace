@@ -1,0 +1,416 @@
+{
+  "format_version": 1,
+  "corpus_id": "comtrace.etl.semantic",
+  "description": "Versioned, generator-backed ETL fixtures with stable semantic golden expectations. ETL byte streams are generated on the target Windows runner.",
+  "generation_contract": {
+    "trace_format": "Windows ETL",
+    "event_source": "StartTraceW and EnableTraceEx2; provider manifests are installed only for the test duration",
+    "determinism": "Golden assertions use provider/event identity, TDH property names and values, filter results, and analysis semantics; volatile timestamps, process identifiers, clocks, buffer metadata, and ETL binary hashes are excluded.",
+    "privilege": "Fixture generation and manifest installation require an elevated 64-bit Windows test process."
+  },
+  "etl_fixtures": [
+    {
+      "name": "dynamic-property-types",
+      "ctest_name": "comtrace_inspect_dynamic_properties",
+      "runner": "tests/dynamic_cli_case.cmake",
+      "fixture_sources": [
+        "tests/dynamic_fixture.c",
+        "tests/dynamic_fixture.man"
+      ],
+      "provider_guid": "{6A9B3D21-8C74-4E52-B163-9D7A2F4C8051}",
+      "event_ids": [
+        1,
+        2
+      ],
+      "runner_markers": [
+        "assert_property_search(Text equals Hello 1",
+        "assert_property_search(Utf8Text equals café 1",
+        "assert_property_search(Data equals hex:deadbeef 1",
+        "assert_property_search(MappedStatus equals 1 1",
+        "assert_property_search(WideValue greater-than 9007199254740992 1",
+        "assert_property_search(Values[3] equals 44 0",
+        "assert_property_search(AddressV6 equals 2001:db8::1 1",
+        "assert_property_search(SignedWide equals -9007199254740993 1"
+      ],
+      "coverage": [
+        "Unicode and UTF-8 strings",
+        "JSON and XML payloads",
+        "binary and long binary values",
+        "IPv4/IPv6 and socket addresses",
+        "SID and GUID",
+        "HRESULT/NTSTATUS/error/hex",
+        "value maps and bitmaps",
+        "signed and unsigned integer boundaries",
+        "floating point, Boolean, FILETIME, SYSTEMTIME, ETWTIME",
+        "pointers, PID/TID, PKCS7",
+        "dynamic count arrays and invalid array indices",
+        "positive and negative property filters"
+      ]
+    },
+    {
+      "name": "fixed-arrays",
+      "ctest_name": "comtrace_inspect_fixed_array",
+      "runner": "tests/array_cli_case.cmake",
+      "fixture_sources": [
+        "tests/array_fixture.c",
+        "tests/array_fixture.man"
+      ],
+      "provider_guid": "{4F8A2C31-7D65-4B90-A123-56789ABCDEF0}",
+      "event_ids": [
+        1
+      ],
+      "runner_markers": [
+        "set(expected_values 11 22 33 44)",
+        "Events matching filters: ${expected_count}",
+        "if(index_value LESS 3)",
+        "fixed_count=3 value=11",
+        "fixed_count=3 value=22",
+        "fixed_count=3 value=33"
+      ],
+      "coverage": [
+        "fixed-count array decoding",
+        "indexed property matching",
+        "out-of-range array index returns zero matches",
+        "filtered search avoids full timeline analysis"
+      ]
+    },
+    {
+      "name": "nested-structures-and-custom-schema",
+      "ctest_name": "comtrace_inspect_struct",
+      "runner": "tests/struct_cli_case.cmake",
+      "fixture_sources": [
+        "tests/struct_fixture.c",
+        "tests/struct_fixture.man"
+      ],
+      "provider_guid": "{8B3C1D52-9E74-4A61-B285-6D0F3E7A915C}",
+      "event_ids": [
+        1
+      ],
+      "runner_markers": [
+        "Outer.Inner.NestedCode|equals|1432778632|1",
+        "Outer.Missing|equals|1|0",
+        "Values.Code|equals|287454020|0",
+        "CustomField|contains|hex:bbcc|1",
+        "custom_schema_protocol=0x0015 custom_schema_size=3"
+      ],
+      "coverage": [
+        "nested structs",
+        "dynamic and fixed arrays of structs",
+        "nested arrays",
+        "single-element arrays",
+        "custom schema binary payloads",
+        "tagged values",
+        "positive, missing-field, and invalid-index filter cases",
+        "analysis document source and raw event evidence"
+      ]
+    },
+    {
+      "name": "com-identity-and-etl-ctra-roundtrip",
+      "ctest_name": "comtrace_com_identity",
+      "runner": "tests/com_identity_case.cmake",
+      "fixture_sources": [
+        "tests/identity_fixture.c",
+        "tests/identity_fixture.man",
+        "tests/test_com_identity.c"
+      ],
+      "provider_guid": "{D3A24C71-91B6-4B02-8C37-5A6D7E8091AF}",
+      "event_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "runner_markers": [
+        "--event-id 7",
+        "--event-id 3",
+        "--com",
+        "--event-id 65536",
+        "Events matching filters: 0",
+        "ETL to CTRA conversion failed",
+        "Event type changes: added=0 removed=0 count_changed=0",
+        "COM object changes: added=0 removed=0"
+      ],
+      "coverage": [
+        "CLSID and CLSID alias",
+        "IID, IPID, OID and CallTraceId",
+        "32-bit and 64-bit CallTraceId",
+        "ActivityId and RelatedActivityId",
+        "RPC InterfaceUuid fields remain separately classified",
+        "unsupported and missing properties",
+        "invalid argument handling",
+        "non-COM provider negative filter",
+        "CTRA conversion and JSON comparison",
+        "RPC InterfaceUuid/ObjectUUID/TypeMgrUuid properties are not promoted to COM IID/IPID/OID identity."
+      ]
+    },
+    {
+      "name": "com-lifetime-instrumentation",
+      "ctest_name": "comtrace_com_lifetime_capture",
+      "runner": "tests/com_lifetime_case.cmake",
+      "fixture_sources": [
+        "tests/com_lifetime_fixture.c",
+        "include/comtrace_lifetime.h"
+      ],
+      "provider_guid": "{6F3B5E21-7C14-4A90-9D42-81316CE2A750}",
+      "event_ids": [],
+      "runner_markers": [
+        "ComObjectCreated",
+        "ComAddRef",
+        "ComRelease",
+        "ComObjectDestroyed",
+        "Objects created: 1",
+        "Objects with explicit destruction: 1",
+        "--lifetime-id 1",
+        "Events matching filters: 0",
+        "lifetime_summary"
+      ],
+      "coverage": [
+        "object create/addref/release/destroy sequence",
+        "stable object instance and CLSID/IID",
+        "reference count transitions",
+        "lifetime-id/CLSID/IID searches",
+        "negative OLE provider filter",
+        "lifetime comparison JSON"
+      ]
+    },
+    {
+      "name": "native-com-server-activation-and-aggregation",
+      "ctest_name": "comtrace_com_server_activation",
+      "runner": "tests/com_server_activation_case.cmake",
+      "fixture_sources": [
+        "tests/com_server_fixture_client.c",
+        "tests/com_server_fixture_dll.c",
+        "tests/com_server_fixture.h",
+        "tests/com_server_fixture.def"
+      ],
+      "provider_guids": [
+        "{B8D6861B-D20F-4EEC-BBAE-87E0DD80602B}",
+        "{6F3B5E21-7C14-4A90-9D42-81316CE2A750}"
+      ],
+      "event_ids": [],
+      "runner_markers": [
+        "operation=COM_CreateInstance",
+        "operation=COM_GetClassObject",
+        "Objects tracked: 2",
+        "Objects created: 2",
+        "com_lifetime_clsid={7A2C9E41-6D53-4F80-9125-384B5C6D7E8F}",
+        "com_lifetime_iid={8B3DA052-7E64-4091-A236-495C6D7E8F90}",
+        "com_lifetime_iid={9C4EB163-8F75-41A2-B347-5A6D7E8F90A1}"
+      ],
+      "coverage": [
+        "real IClassFactory activation",
+        "class-factory lifetime",
+        "multiple interfaces and QueryInterface identity",
+        "IUnknown identity across interface pointers",
+        "COM aggregation and controlling unknown",
+        "instrumentation evidence alongside native COM Performance events"
+      ]
+    },
+    {
+      "name": "dde-conversation-and-transaction-instrumentation",
+      "ctest_name": "comtrace_dde_instrumentation",
+      "runner": "tests/dde_instrumentation_case.cmake",
+      "fixture_sources": [
+        "tests/dde_instrumentation_fixture.c",
+        "include/comtrace_dde.h"
+      ],
+      "provider_guid": "{7B6D4A21-9E35-4C80-A172-5394B6D80F21}",
+      "event_ids": [],
+      "runner_markers": [
+        "Conversation records: 2",
+        "Transactions started: 1",
+        "Transactions completed: 1",
+        "Correlated client/server exchanges: 1",
+        "Transaction metadata mismatches: 0",
+        "Ambiguous cross-process correlations: 0",
+        "dde_callback_links=1",
+        "role=client",
+        "service=ComTraceService topic=ComTraceTopic"
+      ],
+      "coverage": [
+        "two-sided conversation roles",
+        "transaction identity and correlation",
+        "server callback",
+        "client/server exchange",
+        "item/service/topic metadata",
+        "unmatched and ambiguous counters"
+      ]
+    }
+  ],
+  "correlation_contracts": [
+    {
+      "name": "com-timeline-matching",
+      "ctest_name": "comtrace_timeline",
+      "sources": [
+        "tests/test_com_timeline.c"
+      ],
+      "required_markers": [
+        "test_matched_operation",
+        "test_incomplete_and_unmatched_operations",
+        "test_activity_id_mismatch_remains_unmatched",
+        "test_activity_id_fallback_rejects_one_sided_call_trace_id",
+        "test_large_interleaved_pending_set"
+      ]
+    },
+    {
+      "name": "ole-timeline-matching",
+      "ctest_name": "comtrace_ole_timeline",
+      "sources": [
+        "tests/test_ole_timeline.c"
+      ],
+      "required_markers": [
+        "test_drag_drop_operation_pair",
+        "test_activity_mismatch_does_not_pair",
+        "test_one_sided_activity_id_does_not_pair",
+        "test_ambiguous_cross_process_stop_is_not_paired",
+        "test_reversed_duration_is_reported"
+      ]
+    },
+    {
+      "name": "rpc-call-and-client-server-matching",
+      "ctest_name": "comtrace_rpc_timeline",
+      "sources": [
+        "tests/test_rpc_timeline.c"
+      ],
+      "required_markers": [
+        "test_activity_pair",
+        "test_ambiguous_client_server_correlation_is_not_guessed",
+        "test_related_activity_id_client_server_correlation",
+        "test_ambiguous_cross_thread_stop_is_not_guessed",
+        "test_same_thread_rpc_match_is_preferred",
+        "test_large_rpc_client_server_correlation"
+      ]
+    },
+    {
+      "name": "rpcss-endpoint-lifecycle-and-ambiguity",
+      "ctest_name": "comtrace_rpc_endpoint",
+      "sources": [
+        "tests/test_rpc_endpoint.c"
+      ],
+      "required_markers": [
+        "test_registration_lifecycle_and_protocol_scope",
+        "test_unmatched_unregistration_does_not_close_other_endpoint",
+        "test_ambiguous_binding_is_not_selected",
+        "test_out_of_order_unregistration_stays_unmatched"
+      ]
+    },
+    {
+      "name": "ole-and-native-provider-classification",
+      "ctest_name": "comtrace_ole_event",
+      "sources": [
+        "tests/test_ole_event.c"
+      ],
+      "required_markers": [
+        "EXPECTED_OPERATIONS",
+        "event_id <= 28",
+        "wrong_opcode",
+        "comtrace_classify_ole_event"
+      ]
+    },
+    {
+      "name": "com-runtime-rpc-and-rpcss-classification",
+      "ctest_name": "comtrace_com_event",
+      "sources": [
+        "tests/test_com_event.c"
+      ],
+      "required_markers": [
+        "test_com_rundown_classification",
+        "test_com_runtime_classification",
+        "test_rpc_classification",
+        "test_rpcss_classification",
+        "test_com_lifetime_classification"
+      ]
+    },
+    {
+      "name": "cross-layer-correlation-and-false-positive-rejection",
+      "ctest_name": "comtrace_protocol_graph",
+      "sources": [
+        "tests/test_protocol_graph.c"
+      ],
+      "required_markers": [
+        "test_rpc_com_call_link",
+        "test_ambiguous_cross_layer_links_are_not_created",
+        "test_ole_data_object_link_rejects_ambiguity",
+        "test_protocol_mutations_are_atomic_on_reserve_failure",
+        "test_rpc_interface_uuid_does_not_override_activity_mismatch"
+      ]
+    },
+    {
+      "name": "com-rpc-guid-property-separation",
+      "ctest_name": "comtrace_com_identity",
+      "sources": [
+        "tests/test_com_identity.c"
+      ],
+      "required_markers": [
+        "RPC UUID properties were misclassified as COM object identity",
+        "InterfaceUuid",
+        "ObjectUUID",
+        "TypeMgrUuid"
+      ]
+    }
+  ],
+  "validation_contracts": [
+    {
+      "name": "tdh-value-decoding-boundaries-and-malformed-payloads",
+      "ctest_name": "comtrace_etl_value",
+      "sources": [
+        "tests/test_etl_value.c"
+      ],
+      "required_markers": [
+        "SYSTEMTIME rejects invalid input",
+        "ANSI unterminated string",
+        "Unicode unterminated string",
+        "Counted payload rejects lengths beyond its buffer",
+        "Invalid WBEM SID layouts are rejected",
+        "Unsupported string unit rejected"
+      ]
+    },
+    {
+      "name": "tdh-property-metadata-and-boolean-map-validation",
+      "ctest_name": "comtrace_etl_property_format",
+      "sources": [
+        "tests/test_etl_property_format.c"
+      ],
+      "required_markers": [
+        "test_payload_normalization",
+        "test_mapped_numeric_value",
+        "test_fixed_property_length_validation",
+        "Invalid Boolean value-map width or range was accepted."
+      ]
+    },
+    {
+      "name": "event-record-deep-copy-malformed-input-and-allocation-failure",
+      "ctest_name": "comtrace_event_record",
+      "sources": [
+        "tests/test_event_record.c"
+      ],
+      "required_markers": [
+        "test_deep_copy",
+        "test_invalid_sources",
+        "Missing user payload is rejected",
+        "Missing extended data array is rejected",
+        "Missing extended payload is rejected",
+        "test_allocation_failure_cleanup"
+      ]
+    },
+    {
+      "name": "ctra-strict-validation-and-recovery-malformed-archives",
+      "ctest_name": "comtrace_archive_reader",
+      "sources": [
+        "tests/test_archive_reader.c"
+      ],
+      "required_markers": [
+        "test_checksum_mismatch",
+        "test_short_archive",
+        "test_invalid_header_signature",
+        "test_truncated_footer",
+        "test_truncated_event_record",
+        "test_invalid_record_type",
+        "test_recovery_preserves_previous_records",
+        "test_recovery_truncated_record_payload"
+      ]
+    }
+  ]
+}

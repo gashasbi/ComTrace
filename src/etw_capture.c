@@ -8,6 +8,7 @@
 #include <string.h>
 #include <wchar.h>
 #include "etw_capture.h"
+#include "comtrace_version.h"
 
 static const WCHAR trace_session_name[] = L"ComTrace COM Perf Capture";
 
@@ -329,6 +330,7 @@ int comtrace_capture_com_perf(
     BOOL com_lifetime_provider_enabled = FALSE;
     BOOL dde_provider_enabled = FALSE;
     BOOL process_lifecycle_enabled = FALSE;
+    BOOL image_lifecycle_enabled = FALSE;
     BOOL handler_registered = FALSE;
     HANDLE stop_event = NULL;
     WCHAR *absolute_path = NULL;
@@ -447,7 +449,7 @@ int comtrace_capture_com_perf(
     properties->MaximumFileSize = 0U;
     properties->LogFileMode =
         EVENT_TRACE_FILE_MODE_SEQUENTIAL | EVENT_TRACE_SYSTEM_LOGGER_MODE;
-    properties->EnableFlags = EVENT_TRACE_FLAG_PROCESS;
+    properties->EnableFlags = EVENT_TRACE_FLAG_PROCESS | EVENT_TRACE_FLAG_IMAGE_LOAD;
     properties->FlushTimer = 1U;
     properties->LoggerNameOffset = (ULONG)sizeof(EVENT_TRACE_PROPERTIES);
     properties->LogFileNameOffset = (ULONG)(
@@ -468,6 +470,7 @@ int comtrace_capture_com_perf(
 
     if (status == ERROR_SUCCESS) {
         process_lifecycle_enabled = TRUE;
+        image_lifecycle_enabled = TRUE;
     } else {
         ULONG system_logger_status = status;
 
@@ -482,7 +485,7 @@ int comtrace_capture_com_perf(
         if (status == ERROR_SUCCESS) {
             fwprintf(
                 stderr,
-                L"Warning: Process start/stop events are unavailable. System logger start returned status %lu.\n",
+                L"Warning: Kernel process and image load events are unavailable. System logger start returned status %lu.\n",
                 (unsigned long)system_logger_status
             );
         } else {
@@ -702,8 +705,10 @@ int comtrace_capture_com_perf(
 
     handler_registered = TRUE;
 
-    wprintf(L"ComTrace 0.2.0\n");
+    wprintf(L"ComTrace %ls\n", COMTRACE_VERSION_WIDE);
     wprintf(L"ETW capture started.\n");
+    wprintf(L"Clock: QPC (Wnode.ClientContext=1).\n");
+    wprintf(L"Provider enablement does not guarantee event emission; verify actual events in the ETL.\n");
     wprintf(L"Provider: Microsoft-Windows-COM-Perf\n");
     wprintf(L"Provider: Microsoft-Windows-OLE-Perf\n");
     if (rundown_provider_enabled) {
@@ -726,6 +731,9 @@ int comtrace_capture_com_perf(
     }
     if (process_lifecycle_enabled) {
         wprintf(L"Provider: Kernel Process start/stop events\n");
+    }
+    if (image_lifecycle_enabled) {
+        wprintf(L"Provider: Kernel Image load/unload events\n");
     }
     wprintf(L"Output: %ls\n", absolute_path);
     wprintf(L"Duration: %lu seconds\n", (unsigned long)duration_seconds);
@@ -791,6 +799,19 @@ cleanup:
                 (unsigned long)properties->EventsLost,
                 (unsigned long)properties->LogBuffersLost
             );
+            wprintf(L"Real-time buffers lost: %lu.\n",
+                (unsigned long)properties->RealTimeBuffersLost);
+            wprintf(L"Capture configuration: clock=QPC; buffer_size=%lu KB; buffers_allocated=%lu; free_buffers=%lu; minimum_buffers=%lu; maximum_buffers=%lu.\n",
+                (unsigned long)properties->BufferSize,
+                (unsigned long)properties->NumberOfBuffers,
+                (unsigned long)properties->FreeBuffers,
+                (unsigned long)properties->MinimumBuffers,
+                (unsigned long)properties->MaximumBuffers);
+            if (properties->EventsLost != 0U || properties->LogBuffersLost != 0U ||
+                properties->RealTimeBuffersLost != 0U) {
+                fwprintf(stderr, L"Warning: ETW reported data loss; inspect the counters before relying on this trace.\n");
+            }
+
             wprintf(L"ETL file: %ls\n", absolute_path);
         }
     }

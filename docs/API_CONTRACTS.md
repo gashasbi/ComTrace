@@ -37,6 +37,8 @@ This document defines the current cross-module conventions for the native C API.
 | `COMTRACE_PROCESS_LIFECYCLE_CATALOG` | Owns its lifetime array. Input process events are borrowed for the add call. |
 | `COMTRACE_COM_LIFETIME_ANALYSIS` | Owns its records and each record's interface, native-identity, and activity arrays. Getter pointers and nested arrays are borrowed until mutation or destruction. |
 | `COMTRACE_RELATIONSHIP_GRAPH` | Owns nodes, edges, and index arrays. Node/edge getter pointers are borrowed and may be invalidated by graph mutation or destruction. |
+| `COMTRACE_RPC_ENDPOINT_CATALOG` | Owns its endpoint record array. Input endpoint events and getter pointers are borrowed; getter pointers remain valid only until catalog mutation or destruction. |
+| `COMTRACE_ANALYSIS_DOCUMENT` | Owns all copied strings, properties, references, entities, evidence, and relationships. Destroy it with `comtrace_analysis_document_destroy`. JSON buffers returned by serialization are caller-owned and released with `comtrace_analysis_json_free`. |
 
 Unless a function explicitly documents otherwise, input pointers are borrowed and are not retained after the call.
 
@@ -49,6 +51,16 @@ Unless a function explicitly documents otherwise, input pointers are borrowed an
 - A failed operation must not publish a partially initialized output object. Output pointers and result structures should be initialized to an empty state before work where the API contract permits it.
 - Cleanup paths must be safe after partial initialization and must release each allocation/handle exactly once.
 
+## Analysis document JSON contract
+
+- Call `comtrace_analysis_document_init` on an empty destination before `comtrace_analysis_document_from_json`. The parser builds a temporary document and publishes it only after parsing and semantic validation succeed. On failure, the destination remains unchanged.
+- The input is UTF-8 JSON and the supplied length is measured in bytes. The parser does not require a trailing NUL byte. Inputs are limited to 64 MiB, nesting depth to 64, and parsed node count to 1,000,000.
+- Duplicate object keys, unknown properties outside the root `extensions` object, malformed escapes, unpaired UTF-16 surrogates, invalid UTF-8, trailing non-whitespace, invalid JSON number syntax, and integer overflow are rejected. Root extension data is preserved as JSON and must be an object.
+- Timestamp and other integer-valued model fields must be JSON integers representable by their destination C types. Floating-point values are not coerced to integers.
+- JSON strings containing U+0000 are rejected because the native analysis model represents strings as NUL-terminated C strings.
+- A successful parse owns all data copied into the destination. Release it with `comtrace_analysis_document_destroy`. The input buffer remains caller-owned.
+- The parser also runs model validation, including duplicate identifiers and source/entity/evidence reference resolution. A syntactically valid document with unresolved references is not accepted.
+
 ## Mutation and concurrency
 
 The current aggregate APIs are mutable, in-memory C structures. They do not promise internal synchronization. Callers must serialize mutation and destruction. A borrowed getter pointer must not be used concurrently with mutation or destruction.
@@ -58,3 +70,5 @@ RPC, DDE, and OLE timeline ingestion and cross-layer graph-link operations are t
 ## Compatibility policy
 
 These conventions are additive. Existing subsystem-specific enums, structures, and function signatures remain source-compatible. Any future common error object or allocator abstraction must be introduced through new APIs or a versioned public surface, not by silently changing existing layouts.
+
+The source-compatibility baseline currently covers the COM Lifetime and DDE public headers from release v0.4.0. CI compiles and runs a downstream consumer against those pinned headers and the current installed libraries. This is a source/link compatibility check, not a binary ABI guarantee. The analysis-document API was introduced after v0.4.0 and has no v0.4.0 header baseline. The pre-1.0 and target 1.0 binary compatibility rules are specified in [API_COMPATIBILITY.md](API_COMPATIBILITY.md); a frozen ABI is not claimed before the 1.0 manifest and verification gate exist.

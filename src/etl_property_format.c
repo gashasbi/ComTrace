@@ -227,6 +227,9 @@ int comtrace_etl_print_tdh_formatted_property(
             property_length = (USHORT)value_size;
         }
     }
+    if (property_length == 0U || (ULONG)property_length > value_size) {
+        return 0;
+    }
     user_data_length = (USHORT)value_size;
 
     status = TdhFormatProperty(
@@ -244,7 +247,8 @@ int comtrace_etl_print_tdh_formatted_property(
     );
     if (status != ERROR_INSUFFICIENT_BUFFER ||
         formatted_size < sizeof(wchar_t) ||
-        formatted_size > 65536U) {
+        formatted_size > 65536U ||
+        formatted_size % (ULONG)sizeof(wchar_t) != 0U) {
         return 0;
     }
 
@@ -267,7 +271,9 @@ int comtrace_etl_print_tdh_formatted_property(
         formatted,
         &consumed
     );
-    if (status != ERROR_SUCCESS || formatted_size > allocated_size) {
+    if (status != ERROR_SUCCESS ||
+        formatted_size > allocated_size ||
+        formatted_size % (ULONG)sizeof(wchar_t) != 0U) {
         free(formatted);
         return 0;
     }
@@ -392,10 +398,11 @@ static void print_escaped_map_string(
     }
 }
 
-static int get_map_numeric_value(
+int comtrace_etl_get_mapped_numeric_value(
     USHORT in_type,
     const BYTE *value,
     ULONG value_size,
+    ULONG pointer_size,
     ULONG *number
 )
 {
@@ -440,12 +447,24 @@ static int get_map_numeric_value(
         return 1;
     }
     case TDH_INTYPE_UINT32:
-    case TDH_INTYPE_HEXINT32:
-    case TDH_INTYPE_BOOLEAN: {
+    case TDH_INTYPE_HEXINT32: {
         ULONG number_value;
         if (value_size != sizeof(number_value)) return 0;
         CopyMemory(&number_value, value, sizeof(number_value));
         *number = number_value;
+        return 1;
+    }
+    case TDH_INTYPE_BOOLEAN: {
+        ULONGLONG number_value = 0ULL;
+        if (value_size != sizeof(BYTE) &&
+            value_size != sizeof(USHORT) &&
+            value_size != sizeof(ULONG) &&
+            value_size != sizeof(ULONGLONG)) {
+            return 0;
+        }
+        CopyMemory(&number_value, value, value_size);
+        if (number_value > (ULONGLONG)ULONG_MAX) return 0;
+        *number = (ULONG)number_value;
         return 1;
     }
     case TDH_INTYPE_INT64: {
@@ -471,8 +490,9 @@ static int get_map_numeric_value(
     case TDH_INTYPE_SIZET:
     case TDH_INTYPE_POINTER: {
         ULONGLONG number_value = 0ULL;
-        if (value_size != sizeof(ULONG) &&
-            value_size != sizeof(ULONGLONG)) {
+        if ((pointer_size != (ULONG)sizeof(ULONG) &&
+             pointer_size != (ULONG)sizeof(ULONGLONG)) ||
+            value_size != pointer_size) {
             return 0;
         }
         CopyMemory(&number_value, value, value_size);
@@ -607,8 +627,6 @@ int comtrace_etl_print_mapped_property_value(
     const wchar_t *map_string;
     EVENT_MAP_INFO *map_info;
     BYTE *map_buffer = NULL;
-
-    (void)pointer_size;
 
     if (event_record == NULL ||
         metadata_buffer == NULL ||
@@ -781,7 +799,8 @@ int comtrace_etl_print_mapped_property_value(
             matched = 1;
             break;
         }
-    } else if (get_map_numeric_value(in_type, value, value_size, &numeric_value)) {
+    } else if (comtrace_etl_get_mapped_numeric_value(
+            in_type, value, value_size, pointer_size, &numeric_value)) {
         if (is_value_map) {
             if ((flags & EVENTMAP_INFO_FLAG_WBEM_NO_MAP) != 0U) {
                 if (numeric_value < map_info->EntryCount) {

@@ -272,7 +272,7 @@ static int test_rpc_classification(void)
         const wchar_t *event_name;
         const wchar_t *phase;
     } cases[] = {
-        {1U, 2U, L"RpcClientCall", L"stop"},
+        {1U, 2U, L"RpcClientCallStopDiagnostic", L"diagnostic"},
         {2U, 0U, L"RpcServerCall", L"info"},
         {5U, 1U, L"RpcClientCall", L"start"},
         {6U, 1U, L"RpcServerCall", L"start"},

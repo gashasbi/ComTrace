@@ -2,7 +2,15 @@ cmake_minimum_required(VERSION 3.21)
 
 cmake_policy(SET CMP0091 NEW)
 
-project(ComTrace VERSION 0.4.0 LANGUAGES C RC)
+project(ComTrace VERSION 0.5.0 LANGUAGES C RC)
+
+set(COMTRACE_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${COMTRACE_GENERATED_INCLUDE_DIR}")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/comtrace_version.h.in"
+    "${COMTRACE_GENERATED_INCLUDE_DIR}/comtrace_version.h"
+    @ONLY
+)
 
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/schemas/comtrace.analysis.v1.schema.json" COMTRACE_ANALYSIS_SCHEMA_JSON)
 string(JSON COMTRACE_ANALYSIS_SCHEMA_ID ERROR_VARIABLE COMTRACE_ANALYSIS_SCHEMA_ERROR GET "${COMTRACE_ANALYSIS_SCHEMA_JSON}" properties schema_id const)
@@ -12,6 +20,16 @@ endif()
 string(JSON COMTRACE_ANALYSIS_SCHEMA_VERSION ERROR_VARIABLE COMTRACE_ANALYSIS_SCHEMA_VERSION_ERROR GET "${COMTRACE_ANALYSIS_SCHEMA_JSON}" properties schema_version const)
 if(COMTRACE_ANALYSIS_SCHEMA_VERSION_ERROR OR NOT COMTRACE_ANALYSIS_SCHEMA_VERSION STREQUAL "1")
     message(FATAL_ERROR "The ComTrace analysis model schema version is invalid.")
+endif()
+
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/schemas/comtrace.com_registry.v1.schema.json" COMTRACE_COM_REGISTRY_SCHEMA_JSON)
+string(JSON COMTRACE_COM_REGISTRY_SCHEMA_ID ERROR_VARIABLE COMTRACE_COM_REGISTRY_SCHEMA_ERROR GET "${COMTRACE_COM_REGISTRY_SCHEMA_JSON}" properties schema_id const)
+if(COMTRACE_COM_REGISTRY_SCHEMA_ERROR OR NOT COMTRACE_COM_REGISTRY_SCHEMA_ID STREQUAL "comtrace.com_registry")
+    message(FATAL_ERROR "The ComTrace COM registry schema is missing or invalid.")
+endif()
+string(JSON COMTRACE_COM_REGISTRY_SCHEMA_VERSION ERROR_VARIABLE COMTRACE_COM_REGISTRY_SCHEMA_VERSION_ERROR GET "${COMTRACE_COM_REGISTRY_SCHEMA_JSON}" properties schema_version const)
+if(COMTRACE_COM_REGISTRY_SCHEMA_VERSION_ERROR OR NOT COMTRACE_COM_REGISTRY_SCHEMA_VERSION STREQUAL "1")
+    message(FATAL_ERROR "The ComTrace COM registry schema version is invalid.")
 endif()
 
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -51,9 +69,20 @@ target_include_directories(ComTraceArchiveIO PUBLIC src)
 target_link_libraries(ComTraceArchiveIO PUBLIC Advapi32)
 comtrace_apply_warnings(ComTraceArchiveIO)
 
+add_library(ComTraceDataModel STATIC src/analysis_document.c src/analysis_json.c src/analysis_json_parse.c)
+target_include_directories(ComTraceDataModel PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>
+)
+set_target_properties(ComTraceDataModel PROPERTIES EXPORT_NAME DataModel)
+comtrace_apply_warnings(ComTraceDataModel)
+
 add_library(ComTraceAnalysis STATIC
     src/com_lifetime_analysis.c
+    src/analysis_adapters.c
+    src/analysis_pe_runtime_link.c
     src/process_lifecycle.c
+    src/image_lifecycle.c
     src/com_timeline.c
     src/relationship_graph.c
     src/protocol_graph.c
@@ -63,14 +92,25 @@ add_library(ComTraceAnalysis STATIC
     src/dde_timeline.c
     src/object_identity_compare.c
     src/trace_compare.c
+    src/pe_inspect.c
+    src/pe_metadata.c
 )
 target_include_directories(ComTraceAnalysis PUBLIC src)
-target_link_libraries(ComTraceAnalysis PUBLIC ComTraceEtw ComTraceArchiveIO)
+target_link_libraries(ComTraceAnalysis PUBLIC ComTraceEtw ComTraceArchiveIO ComTraceDataModel)
 comtrace_apply_warnings(ComTraceAnalysis)
 
 add_library(ComTraceInspection STATIC
     src/etl_inspect.c
+    src/etl_timeline.c
+    src/etl_lifecycle.c
+    src/etl_event_report.c
+    src/etl_lifetime.c
+    src/etl_analysis_export.c
+    src/etl_inspect_internal.h
+    src/etl_search_filter.c
     src/etl_property_print.c
+    src/etl_graph_report.c
+    src/etl_clock.c
 )
 target_include_directories(ComTraceInspection PUBLIC src)
 target_link_libraries(ComTraceInspection PUBLIC ComTraceAnalysis ComTraceEtw Ws2_32)
@@ -79,9 +119,14 @@ comtrace_apply_warnings(ComTraceInspection)
 add_library(ComTraceCapture STATIC
     src/etw_capture.c
 )
-target_include_directories(ComTraceCapture PUBLIC src)
+target_include_directories(ComTraceCapture PUBLIC src PRIVATE "${COMTRACE_GENERATED_INCLUDE_DIR}")
 target_link_libraries(ComTraceCapture PUBLIC Advapi32)
 comtrace_apply_warnings(ComTraceCapture)
+
+add_library(ComTraceComRegistry STATIC src/com_registry_catalog.c)
+target_include_directories(ComTraceComRegistry PUBLIC src)
+target_link_libraries(ComTraceComRegistry PUBLIC Advapi32 Ole32)
+comtrace_apply_warnings(ComTraceComRegistry)
 
 add_library(ComTraceLifetimeInstrumentation STATIC
     src/com_lifetime.c
@@ -91,6 +136,7 @@ target_include_directories(ComTraceLifetimeInstrumentation PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 target_link_libraries(ComTraceLifetimeInstrumentation PUBLIC Advapi32 Ole32)
+set_target_properties(ComTraceLifetimeInstrumentation PROPERTIES EXPORT_NAME LifetimeInstrumentation)
 comtrace_apply_warnings(ComTraceLifetimeInstrumentation)
 
 add_library(ComTraceDdeInstrumentation STATIC
@@ -101,6 +147,7 @@ target_include_directories(ComTraceDdeInstrumentation PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 target_link_libraries(ComTraceDdeInstrumentation PUBLIC Advapi32)
+set_target_properties(ComTraceDdeInstrumentation PROPERTIES EXPORT_NAME DdeInstrumentation)
 comtrace_apply_warnings(ComTraceDdeInstrumentation)
 
 add_executable(ComTraceComLifetimeFixture tests/com_lifetime_fixture.c)
@@ -121,17 +168,18 @@ target_link_libraries(ComTraceComServerClient PRIVATE Ole32 Advapi32)
 comtrace_apply_warnings(ComTraceComServerClient)
 
 add_executable(ComTrace src/main.c)
-target_include_directories(ComTrace PRIVATE src)
-target_link_libraries(ComTrace PRIVATE ComTraceInspection ComTraceCapture)
+target_include_directories(ComTrace PRIVATE src "${COMTRACE_GENERATED_INCLUDE_DIR}")
+target_link_libraries(ComTrace PRIVATE ComTraceInspection ComTraceCapture ComTraceComRegistry ComTraceAnalysis ComTraceDataModel)
 comtrace_apply_warnings(ComTrace)
 
 add_executable(ComTraceArchive
     src/archive_main.c
+    src/etl_clock.c
     src/etl_archive.c
     src/archive_writer.c
 )
-target_include_directories(ComTraceArchive PRIVATE src)
-target_link_libraries(ComTraceArchive PRIVATE ComTraceArchiveIO Advapi32)
+target_include_directories(ComTraceArchive PRIVATE src "${COMTRACE_GENERATED_INCLUDE_DIR}")
+target_link_libraries(ComTraceArchive PRIVATE ComTraceArchiveIO ComTraceAnalysis Advapi32)
 comtrace_apply_warnings(ComTraceArchive)
 
 if(MINGW)
@@ -195,6 +243,7 @@ if(BUILD_TESTING)
             "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
             "-DCLIENT_EXE=$<TARGET_FILE:ComTraceComServerClient>"
             "-DSERVER_DLL=$<TARGET_FILE:ComTraceComServerFixture>"
+            "-DCOMTRACE_ARCHIVE_EXE=$<TARGET_FILE:ComTraceArchive>"
             "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/com-server-activation-tests"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/com_server_activation_case.cmake"
     )
@@ -374,6 +423,68 @@ if(BUILD_TESTING)
     )
     set_tests_properties(comtrace_dde_instrumentation PROPERTIES RUN_SERIAL TRUE)
 
+    add_executable(ComTracePublicApiAbiProbe tests/public_api_abi_probe.c)
+    target_include_directories(ComTracePublicApiAbiProbe PRIVATE include)
+    target_link_libraries(ComTracePublicApiAbiProbe PRIVATE
+        ComTraceDataModel
+        ComTraceLifetimeInstrumentation
+        ComTraceDdeInstrumentation
+    )
+    comtrace_apply_warnings(ComTracePublicApiAbiProbe)
+    add_test(NAME comtrace_public_api_abi_probe COMMAND ComTracePublicApiAbiProbe)
+
+    find_program(COMTRACE_POWERSHELL_EXECUTABLE NAMES pwsh powershell)
+    if(COMTRACE_POWERSHELL_EXECUTABLE)
+        add_test(
+            NAME comtrace_public_api_abi_export
+            COMMAND "${COMTRACE_POWERSHELL_EXECUTABLE}"
+                -NoProfile
+                -ExecutionPolicy Bypass
+                -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/export-public-api-abi.ps1"
+                -AbiProbeExe "$<TARGET_FILE:ComTracePublicApiAbiProbe>"
+                -OutputPath "${CMAKE_CURRENT_BINARY_DIR}/public-api-abi-candidate-$<CONFIG>.json"
+        )
+        add_test(
+            NAME comtrace_public_api_abi_comparator
+            COMMAND "${COMTRACE_POWERSHELL_EXECUTABLE}"
+                -NoProfile
+                -ExecutionPolicy Bypass
+                -File "${CMAKE_CURRENT_SOURCE_DIR}/scripts/compare-public-api-abi.ps1"
+                -SelfTest
+        )
+    endif()
+
+    add_test(
+        NAME comtrace_etl_golden_manifest
+        COMMAND "${CMAKE_COMMAND}"
+            "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/etl_golden_manifest_case.cmake"
+    )
+
+    add_executable(ComTracePeTests tests/test_pe_inspect.c)
+    target_link_libraries(ComTracePeTests PRIVATE ComTraceAnalysis)
+    comtrace_apply_warnings(ComTracePeTests)
+    add_test(NAME comtrace_pe_inspect COMMAND ComTracePeTests)
+    add_test(
+        NAME comtrace_pe_file_cli
+        COMMAND "${CMAKE_COMMAND}"
+            "-DPE_TEST_EXE=$<TARGET_FILE:ComTracePeTests>"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/pe-file-cli-tests"
+            "-DPE_FIXTURE_MANIFEST=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/pe/v1/manifest.json"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/pe_file_cli_case.cmake"
+    )
+
+    add_executable(ComTraceAnalysisDocumentTests tests/test_analysis_document.c)
+    target_link_libraries(ComTraceAnalysisDocumentTests PRIVATE ComTraceDataModel)
+    comtrace_apply_warnings(ComTraceAnalysisDocumentTests)
+    add_test(NAME comtrace_analysis_document COMMAND ComTraceAnalysisDocumentTests)
+
+    add_executable(ComTraceAnalysisAdapterTests tests/test_analysis_adapters.c)
+    target_link_libraries(ComTraceAnalysisAdapterTests PRIVATE ComTraceAnalysis)
+    comtrace_apply_warnings(ComTraceAnalysisAdapterTests)
+    add_test(NAME comtrace_analysis_adapters COMMAND ComTraceAnalysisAdapterTests)
+
     add_executable(ComTraceProcessLifecycleTests
         tests/test_process_lifecycle.c
         src/process_lifecycle.c
@@ -393,6 +504,20 @@ if(BUILD_TESTING)
     endif()
 
     add_test(NAME comtrace_process_lifecycle COMMAND ComTraceProcessLifecycleTests)
+
+    add_executable(ComTraceImageLifecycleTests tests/test_image_lifecycle.c)
+    target_link_libraries(ComTraceImageLifecycleTests PRIVATE ComTraceAnalysis)
+    comtrace_apply_warnings(ComTraceImageLifecycleTests)
+    add_test(NAME comtrace_image_lifecycle COMMAND ComTraceImageLifecycleTests)
+
+    add_executable(ComTraceComRegistryCatalogTests
+        tests/test_com_registry_catalog.c
+        src/com_registry_catalog.c
+    )
+    target_include_directories(ComTraceComRegistryCatalogTests PRIVATE src)
+    target_link_libraries(ComTraceComRegistryCatalogTests PRIVATE Advapi32 Ole32)
+    comtrace_apply_warnings(ComTraceComRegistryCatalogTests)
+    add_test(NAME comtrace_com_registry_catalog COMMAND ComTraceComRegistryCatalogTests)
 
     add_executable(ComTraceComIdentityTests
         tests/test_com_identity.c
@@ -439,6 +564,14 @@ if(BUILD_TESTING)
     endif()
 
     add_test(NAME comtrace_etl_value COMMAND ComTraceEtlValueTests)
+
+    add_executable(ComTraceEtlClockTests
+        tests/test_etl_clock.c
+        src/etl_clock.c
+    )
+    target_include_directories(ComTraceEtlClockTests PRIVATE src)
+    comtrace_apply_warnings(ComTraceEtlClockTests)
+    add_test(NAME comtrace_etl_clock COMMAND ComTraceEtlClockTests)
 
     add_executable(ComTraceEtlPropertyFormatTests
         tests/test_etl_property_format.c
@@ -710,6 +843,13 @@ if(BUILD_TESTING)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/com_identity_case.cmake"
     )
     set_tests_properties(comtrace_com_identity PROPERTIES RUN_SERIAL TRUE)
+    add_test(
+        NAME comtrace_com_registry_cli
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/com_registry_catalog_case.cmake"
+    )
+
     add_executable(ComTraceDynamicFixture tests/dynamic_fixture.c)
     target_link_libraries(ComTraceDynamicFixture PRIVATE Advapi32)
     set(COMTRACE_DYNAMIC_FIXTURE_DIR "${CMAKE_CURRENT_BINARY_DIR}/dynamic-fixture/$<CONFIG>")
@@ -760,7 +900,52 @@ if(BUILD_TESTING)
         SKIP_REGULAR_EXPRESSION "SKIP: elevated privileges required"
     )
     add_test(NAME comtrace_smoke COMMAND ComTrace --self-test)
+    add_test(NAME comtrace_help COMMAND ComTrace --help)
+    set_tests_properties(
+        comtrace_help
+        PROPERTIES PASS_REGULAR_EXPRESSION "What would you like to do"
+    )
+    add_test(NAME comtrace_help_capture COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_capture PROPERTIES PASS_REGULAR_EXPRESSION "--capture 60 capture.etl")
+    add_test(NAME comtrace_help_inspect COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_inspect PROPERTIES PASS_REGULAR_EXPRESSION "--inspect capture.etl 200")
+    add_test(NAME comtrace_help_pe_runtime_link COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_pe_runtime_link PROPERTIES
+        PASS_REGULAR_EXPRESSION "--inspect capture.etl --analysis-json --pe-image application.exe --pid 1234 --generation 1"
+    )
+    add_test(
+        NAME comtrace_pe_runtime_cli_arguments
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMTRACE_EXE=$<TARGET_FILE:ComTrace>"
+            "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/pe-runtime-cli-tests"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/pe_runtime_cli_case.cmake"
+    )
+    set_tests_properties(comtrace_pe_runtime_cli_arguments PROPERTIES TIMEOUT 60)
+    add_test(NAME comtrace_help_search COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_search PROPERTIES PASS_REGULAR_EXPRESSION "--search capture.etl --com --pid 1234")
+    add_test(NAME comtrace_help_compare COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_compare PROPERTIES PASS_REGULAR_EXPRESSION "--compare before.ctra after.ctra --json")
+    add_test(NAME comtrace_help_registry COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_registry PROPERTIES PASS_REGULAR_EXPRESSION "--com-registry --view 64 --json")
+    add_test(NAME comtrace_help_archive COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_archive PROPERTIES PASS_REGULAR_EXPRESSION "ComTraceArchive.exe.*--recover damaged.ctra")
+    add_test(NAME comtrace_help_property_filters COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_property_filters PROPERTIES PASS_REGULAR_EXPRESSION "--greater-or-equal <number>")
+    add_test(NAME comtrace_help_diagnostics COMMAND ComTrace --help)
+    set_tests_properties(comtrace_help_diagnostics PROPERTIES PASS_REGULAR_EXPRESSION "--self-test")
+    add_test(NAME comtrace_no_arguments COMMAND ComTrace)
+    set_tests_properties(
+        comtrace_no_arguments
+        PROPERTIES PASS_REGULAR_EXPRESSION "What would you like to do"
+    )
     add_test(NAME comtrace_version COMMAND ComTrace --version)
+    set_tests_properties(comtrace_version PROPERTIES
+        PASS_REGULAR_EXPRESSION "ComTrace ${PROJECT_VERSION}"
+    )
+    add_test(NAME comtrace_archive_version COMMAND ComTraceArchive --version)
+    set_tests_properties(comtrace_archive_version PROPERTIES
+        PASS_REGULAR_EXPRESSION "ComTraceArchive ${PROJECT_VERSION}"
+    )
     add_test(NAME comtrace_provider_inventory COMMAND ComTrace --providers)
     add_test(NAME comtrace_invalid_argument COMMAND ComTrace --invalid)
     add_test(
@@ -803,6 +988,41 @@ if(BUILD_TESTING)
     )
     set_tests_properties(comtrace_search_cli_arguments PROPERTIES TIMEOUT 120)
 
+    add_test(
+        NAME comtrace_pe_cli_self_inspection_json
+        COMMAND $<TARGET_FILE:ComTrace> --inspect-pe $<TARGET_FILE:ComTrace> --json
+    )
+    set_tests_properties(comtrace_pe_cli_self_inspection_json PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"schema_id\":\"comtrace.analysis\""
+    )
+    add_test(
+        NAME comtrace_pe_cli_self_inspection_text
+        COMMAND $<TARGET_FILE:ComTrace> --inspect-pe $<TARGET_FILE:ComTrace>
+    )
+    set_tests_properties(comtrace_pe_cli_self_inspection_text PROPERTIES
+        PASS_REGULAR_EXPRESSION "PE image:"
+    )
+
+    if(CMAKE_CONFIGURATION_TYPES)
+        set(COMTRACE_MULTI_CONFIG TRUE)
+    else()
+        set(COMTRACE_MULTI_CONFIG FALSE)
+    endif()
+    add_test(
+        NAME comtrace_installed_public_api
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMTRACE_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}"
+            "-DCOMTRACE_CLIENT_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/tests/public_api_client"
+            "-DCOMTRACE_TEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/installed-public-api"
+            "-DCOMTRACE_CONFIGURATION=$<CONFIG>"
+            "-DCOMTRACE_GENERATOR=${CMAKE_GENERATOR}"
+            "-DCOMTRACE_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DCOMTRACE_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+            "-DCOMTRACE_MULTI_CONFIG=${COMTRACE_MULTI_CONFIG}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/public_api_install_case.cmake"
+    )
+    set_tests_properties(comtrace_installed_public_api PROPERTIES TIMEOUT 180)
+
     foreach(target
         ComTraceArchiveWriterTests
         ComTraceArchiveEtlTests
@@ -813,15 +1033,40 @@ if(BUILD_TESTING)
     endforeach()
 endif()
 
-install(TARGETS ComTrace ComTraceArchive
+include(CMakePackageConfigHelpers)
+
+configure_package_config_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ComTraceConfig.cmake.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/ComTraceConfig.cmake"
+    INSTALL_DESTINATION lib/cmake/ComTrace
+)
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/ComTraceConfigVersion.cmake"
+    VERSION "${PROJECT_VERSION}"
+    COMPATIBILITY SameMajorVersion
+)
+
+install(TARGETS ComTrace ComTraceArchive ComTraceComLifetimeFixture
     RUNTIME DESTINATION .
 )
-install(TARGETS ComTraceLifetimeInstrumentation ComTraceDdeInstrumentation
+install(TARGETS ComTraceLifetimeInstrumentation ComTraceDdeInstrumentation ComTraceDataModel
+    EXPORT ComTraceTargets
     ARCHIVE DESTINATION lib
+)
+install(EXPORT ComTraceTargets
+    FILE ComTraceTargets.cmake
+    NAMESPACE ComTrace::
+    DESTINATION lib/cmake/ComTrace
+)
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/ComTraceConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/ComTraceConfigVersion.cmake"
+    DESTINATION lib/cmake/ComTrace
 )
 install(FILES
     include/comtrace_lifetime.h
     include/comtrace_dde.h
+    include/comtrace_analysis.h
     DESTINATION include
 )
 install(FILES README.md LICENSE DESTINATION .)

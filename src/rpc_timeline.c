@@ -978,6 +978,512 @@ static size_t count_rpc_call_candidates(
     return candidate_count;
 }
 
+
+
+typedef struct {
+    size_t record_index;
+    ULONGLONG start_timestamp;
+    ULONGLONG stop_timestamp;
+    size_t stop_rank;
+    size_t candidate_record_index;
+    size_t candidate_count;
+} RPC_TIME_INTERVAL;
+
+typedef struct {
+    GUID interface_uuid;
+    ULONG procedure_number;
+    const wchar_t *endpoint;
+    const wchar_t *protocol;
+    COMTRACE_RPC_ROLE role;
+    ULONGLONG start_timestamp;
+    size_t record_index;
+} RPC_TIME_GROUP_KEY;
+
+static int compare_ulonglong_values(const void *left_value, const void *right_value)
+{
+    ULONGLONG left;
+    ULONGLONG right;
+    CopyMemory(&left, left_value, sizeof(left));
+    CopyMemory(&right, right_value, sizeof(right));
+    return left < right ? -1 : (left > right ? 1 : 0);
+}
+
+static int compare_rpc_time_interval_start_ascending(
+    const void *left_value,
+    const void *right_value
+)
+{
+    const RPC_TIME_INTERVAL *left = (const RPC_TIME_INTERVAL *)left_value;
+    const RPC_TIME_INTERVAL *right = (const RPC_TIME_INTERVAL *)right_value;
+    if (left->start_timestamp != right->start_timestamp) {
+        return left->start_timestamp < right->start_timestamp ? -1 : 1;
+    }
+    return left->record_index < right->record_index ? -1 :
+        (left->record_index > right->record_index ? 1 : 0);
+}
+
+static int compare_rpc_time_interval_start_descending(
+    const void *left_value,
+    const void *right_value
+)
+{
+    return -compare_rpc_time_interval_start_ascending(left_value, right_value);
+}
+
+static size_t lower_bound_ulonglong(
+    const ULONGLONG *values,
+    size_t count,
+    ULONGLONG value
+)
+{
+    size_t low = 0U;
+    size_t high = count;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2U;
+        if (values[middle] < value) {
+            low = middle + 1U;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+static size_t upper_bound_ulonglong(
+    const ULONGLONG *values,
+    size_t count,
+    ULONGLONG value
+)
+{
+    size_t low = 0U;
+    size_t high = count;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2U;
+        if (values[middle] <= value) {
+            low = middle + 1U;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+static void rpc_fenwick_add(size_t *tree, size_t count, size_t zero_based_index)
+{
+    size_t index = zero_based_index + 1U;
+    while (index <= count) {
+        ++tree[index];
+        index += index & (~index + 1U);
+    }
+}
+
+static size_t rpc_fenwick_prefix_sum(const size_t *tree, size_t count)
+{
+    size_t sum = 0U;
+    while (count != 0U) {
+        sum += tree[count];
+        count -= count & (~count + 1U);
+    }
+    return sum;
+}
+
+static size_t rpc_fenwick_find_by_order(
+    const size_t *tree,
+    size_t count,
+    size_t order
+)
+{
+    size_t index = 0U;
+    size_t bit = 1U;
+    size_t accumulated = 0U;
+    while (bit <= count / 2U) {
+        bit <<= 1U;
+    }
+    while (bit != 0U) {
+        size_t next = index + bit;
+        if (next <= count && accumulated + tree[next] < order) {
+            index = next;
+            accumulated += tree[next];
+        }
+        bit >>= 1U;
+    }
+    return index;
+}
+
+static COMTRACE_RPC_TIMELINE_STATUS find_unique_interval_candidates(
+    RPC_TIME_INTERVAL *containers,
+    size_t container_count,
+    RPC_TIME_INTERVAL *contained,
+    size_t contained_count,
+    BOOL container_contains_contained
+)
+{
+    ULONGLONG *stop_values = NULL;
+    size_t *tree = NULL;
+    size_t *point_counts = NULL;
+    size_t *point_records = NULL;
+    size_t unique_stop_count = 0U;
+    size_t index;
+    size_t position = 0U;
+
+    if (container_count == 0U || contained_count == 0U) {
+        return COMTRACE_RPC_TIMELINE_SUCCESS;
+    }
+    if (contained_count > (size_t)-1 / sizeof(*stop_values) ||
+        contained_count == (size_t)-1 ||
+        contained_count + 1U > (size_t)-1 / sizeof(*tree)) {
+        return COMTRACE_RPC_TIMELINE_ALLOCATION_FAILED;
+    }
+
+    stop_values = (ULONGLONG *)malloc(contained_count * sizeof(*stop_values));
+    tree = (size_t *)calloc(contained_count + 1U, sizeof(*tree));
+    point_counts = (size_t *)calloc(contained_count, sizeof(*point_counts));
+    point_records = (size_t *)malloc(contained_count * sizeof(*point_records));
+    if (stop_values == NULL || tree == NULL ||
+        point_counts == NULL || point_records == NULL) {
+        free(stop_values);
+        free(tree);
+        free(point_counts);
+        free(point_records);
+        return COMTRACE_RPC_TIMELINE_ALLOCATION_FAILED;
+    }
+
+    for (index = 0U; index < contained_count; ++index) {
+        stop_values[index] = contained[index].stop_timestamp;
+        point_records[index] = (size_t)-1;
+    }
+    for (index = 0U; index < container_count; ++index) {
+        containers[index].candidate_record_index = (size_t)-1;
+        containers[index].candidate_count = 0U;
+    }
+
+    qsort(stop_values, contained_count, sizeof(*stop_values), compare_ulonglong_values);
+    for (index = 0U; index < contained_count; ++index) {
+        if (unique_stop_count == 0U ||
+            stop_values[index] != stop_values[unique_stop_count - 1U]) {
+            stop_values[unique_stop_count++] = stop_values[index];
+        }
+    }
+    for (index = 0U; index < contained_count; ++index) {
+        contained[index].stop_rank = lower_bound_ulonglong(
+            stop_values, unique_stop_count, contained[index].stop_timestamp);
+    }
+
+    if (container_contains_contained) {
+        qsort(containers, container_count, sizeof(*containers),
+            compare_rpc_time_interval_start_descending);
+        qsort(contained, contained_count, sizeof(*contained),
+            compare_rpc_time_interval_start_descending);
+    } else {
+        qsort(containers, container_count, sizeof(*containers),
+            compare_rpc_time_interval_start_ascending);
+        qsort(contained, contained_count, sizeof(*contained),
+            compare_rpc_time_interval_start_ascending);
+    }
+
+    for (index = 0U; index < container_count; ++index) {
+        RPC_TIME_INTERVAL *container = &containers[index];
+        size_t matching_count;
+        size_t selected_rank;
+
+        if (container_contains_contained) {
+            while (position < contained_count &&
+                contained[position].start_timestamp >= container->start_timestamp) {
+                size_t rank = contained[position].stop_rank;
+                if (point_counts[rank] == 0U) {
+                    point_records[rank] = contained[position].record_index;
+                } else {
+                    point_records[rank] = (size_t)-1;
+                }
+                ++point_counts[rank];
+                rpc_fenwick_add(tree, unique_stop_count, rank);
+                ++position;
+            }
+            matching_count = rpc_fenwick_prefix_sum(
+                tree,
+                upper_bound_ulonglong(stop_values, unique_stop_count,
+                    container->stop_timestamp));
+            if (matching_count == 1U) {
+                selected_rank = rpc_fenwick_find_by_order(
+                    tree, unique_stop_count, 1U);
+                if (selected_rank < unique_stop_count) {
+                    container->candidate_record_index = point_records[selected_rank];
+                    container->candidate_count = 1U;
+                }
+            } else if (matching_count > 1U) {
+                container->candidate_count = 2U;
+            }
+        } else {
+            while (position < contained_count &&
+                contained[position].start_timestamp <= container->start_timestamp) {
+                size_t rank = contained[position].stop_rank;
+                if (point_counts[rank] == 0U) {
+                    point_records[rank] = contained[position].record_index;
+                } else {
+                    point_records[rank] = (size_t)-1;
+                }
+                ++point_counts[rank];
+                rpc_fenwick_add(tree, unique_stop_count, rank);
+                ++position;
+            }
+            {
+                size_t first_matching_rank = lower_bound_ulonglong(
+                    stop_values, unique_stop_count, container->stop_timestamp);
+                size_t total = rpc_fenwick_prefix_sum(tree, unique_stop_count);
+                size_t before = rpc_fenwick_prefix_sum(tree, first_matching_rank);
+                matching_count = total - before;
+                if (matching_count == 1U) {
+                    selected_rank = rpc_fenwick_find_by_order(
+                        tree, unique_stop_count, before + 1U);
+                    if (selected_rank < unique_stop_count) {
+                        container->candidate_record_index = point_records[selected_rank];
+                        container->candidate_count = 1U;
+                    }
+                } else if (matching_count > 1U) {
+                    container->candidate_count = 2U;
+                }
+            }
+        }
+    }
+
+    free(stop_values);
+    free(tree);
+    free(point_counts);
+    free(point_records);
+    return COMTRACE_RPC_TIMELINE_SUCCESS;
+}
+
+static int compare_rpc_time_group_signature(
+    const RPC_TIME_GROUP_KEY *left,
+    const RPC_TIME_GROUP_KEY *right
+)
+{
+    int result = memcmp(&left->interface_uuid, &right->interface_uuid, sizeof(GUID));
+    if (result != 0) {
+        return result;
+    }
+    if (left->procedure_number != right->procedure_number) {
+        return left->procedure_number < right->procedure_number ? -1 : 1;
+    }
+    result = _wcsicmp(left->endpoint, right->endpoint);
+    if (result != 0) {
+        return result;
+    }
+    return _wcsicmp(
+        left->protocol != NULL ? left->protocol : L"",
+        right->protocol != NULL ? right->protocol : L"");
+}
+
+static int compare_rpc_time_group_keys(const void *left_value, const void *right_value)
+{
+    const RPC_TIME_GROUP_KEY *left = (const RPC_TIME_GROUP_KEY *)left_value;
+    const RPC_TIME_GROUP_KEY *right = (const RPC_TIME_GROUP_KEY *)right_value;
+    int result = compare_rpc_time_group_signature(left, right);
+    if (result != 0) {
+        return result;
+    }
+    if (left->role != right->role) {
+        return left->role < right->role ? -1 : 1;
+    }
+    if (left->start_timestamp != right->start_timestamp) {
+        return left->start_timestamp < right->start_timestamp ? -1 : 1;
+    }
+    return left->record_index < right->record_index ? -1 :
+        (left->record_index > right->record_index ? 1 : 0);
+}
+
+static COMTRACE_RPC_TIMELINE_STATUS correlate_endpoint_time_calls(
+    COMTRACE_RPC_TIMELINE *timeline
+)
+{
+    RPC_TIME_GROUP_KEY *keys = NULL;
+    size_t *server_positions = NULL;
+    size_t key_count = 0U;
+    size_t index;
+    size_t group_start;
+
+    for (index = 0U; index < timeline->record_count; ++index) {
+        const COMTRACE_RPC_TIMELINE_RECORD *record = &timeline->records[index];
+        if (!record->has_correlated_record &&
+            record->has_start && record->has_stop &&
+            !record->invalid_duration_order &&
+            record->start_timestamp <= record->stop_timestamp &&
+            record->has_interface_uuid && record->has_procedure_number &&
+            record->endpoint[0] != L'\0' &&
+            (record->role == COMTRACE_RPC_ROLE_CLIENT ||
+             record->role == COMTRACE_RPC_ROLE_SERVER)) {
+            ++key_count;
+        }
+    }
+    if (key_count == 0U) {
+        return COMTRACE_RPC_TIMELINE_SUCCESS;
+    }
+    if (key_count > (size_t)-1 / sizeof(*keys) ||
+        timeline->record_count > (size_t)-1 / sizeof(*server_positions)) {
+        return COMTRACE_RPC_TIMELINE_ALLOCATION_FAILED;
+    }
+
+    keys = (RPC_TIME_GROUP_KEY *)malloc(key_count * sizeof(*keys));
+    server_positions = (size_t *)malloc(
+        timeline->record_count * sizeof(*server_positions));
+    if (keys == NULL || server_positions == NULL) {
+        free(keys);
+        free(server_positions);
+        return COMTRACE_RPC_TIMELINE_ALLOCATION_FAILED;
+    }
+    for (index = 0U; index < timeline->record_count; ++index) {
+        server_positions[index] = (size_t)-1;
+    }
+
+    key_count = 0U;
+    for (index = 0U; index < timeline->record_count; ++index) {
+        const COMTRACE_RPC_TIMELINE_RECORD *record = &timeline->records[index];
+        RPC_TIME_GROUP_KEY *key;
+        if (record->has_correlated_record ||
+            !record->has_start || !record->has_stop ||
+            record->invalid_duration_order ||
+            record->start_timestamp > record->stop_timestamp ||
+            !record->has_interface_uuid || !record->has_procedure_number ||
+            record->endpoint[0] == L'\0' ||
+            (record->role != COMTRACE_RPC_ROLE_CLIENT &&
+             record->role != COMTRACE_RPC_ROLE_SERVER)) {
+            continue;
+        }
+        key = &keys[key_count++];
+        key->interface_uuid = record->interface_uuid;
+        key->procedure_number = record->procedure_number;
+        key->endpoint = record->endpoint;
+        key->protocol = record->protocol;
+        key->role = record->role;
+        key->start_timestamp = record->start_timestamp;
+        key->record_index = index;
+    }
+
+    qsort(keys, key_count, sizeof(*keys), compare_rpc_time_group_keys);
+    group_start = 0U;
+    while (group_start < key_count) {
+        size_t group_end = group_start + 1U;
+        size_t client_count = 0U;
+        size_t server_count = 0U;
+        size_t client_position = 0U;
+        size_t server_position = 0U;
+        RPC_TIME_INTERVAL *clients;
+        RPC_TIME_INTERVAL *servers;
+        COMTRACE_RPC_TIMELINE_STATUS status;
+
+        while (group_end < key_count &&
+            compare_rpc_time_group_signature(&keys[group_start], &keys[group_end]) == 0) {
+            ++group_end;
+        }
+        for (index = group_start; index < group_end; ++index) {
+            if (keys[index].role == COMTRACE_RPC_ROLE_CLIENT) {
+                ++client_count;
+            } else if (keys[index].role == COMTRACE_RPC_ROLE_SERVER) {
+                ++server_count;
+            }
+        }
+        if (client_count == 0U || server_count == 0U) {
+            group_start = group_end;
+            continue;
+        }
+        if (client_count > (size_t)-1 / sizeof(*clients) ||
+            server_count > (size_t)-1 / sizeof(*servers)) {
+            free(keys);
+            free(server_positions);
+            return COMTRACE_RPC_TIMELINE_ALLOCATION_FAILED;
+        }
+
+        clients = (RPC_TIME_INTERVAL *)calloc(client_count, sizeof(*clients));
+        servers = (RPC_TIME_INTERVAL *)calloc(server_count, sizeof(*servers));
+        if (clients == NULL || servers == NULL) {
+            free(clients);
+            free(servers);
+            free(keys);
+            free(server_positions);
+            return COMTRACE_RPC_TIMELINE_ALLOCATION_FAILED;
+        }
+        for (index = group_start; index < group_end; ++index) {
+            const RPC_TIME_GROUP_KEY *key = &keys[index];
+            const COMTRACE_RPC_TIMELINE_RECORD *record =
+                &timeline->records[key->record_index];
+            RPC_TIME_INTERVAL *interval =
+                key->role == COMTRACE_RPC_ROLE_CLIENT
+                    ? &clients[client_position++]
+                    : &servers[server_position++];
+            interval->record_index = key->record_index;
+            interval->start_timestamp = record->start_timestamp;
+            interval->stop_timestamp = record->stop_timestamp;
+            interval->candidate_record_index = (size_t)-1;
+        }
+
+        status = find_unique_interval_candidates(
+            clients, client_count, servers, server_count, TRUE);
+        if (status == COMTRACE_RPC_TIMELINE_SUCCESS) {
+            status = find_unique_interval_candidates(
+                servers, server_count, clients, client_count, FALSE);
+        }
+        if (status != COMTRACE_RPC_TIMELINE_SUCCESS) {
+            free(clients);
+            free(servers);
+            free(keys);
+            free(server_positions);
+            return status;
+        }
+
+        for (index = 0U; index < server_count; ++index) {
+            server_positions[servers[index].record_index] = index;
+        }
+        for (index = 0U; index < client_count; ++index) {
+            RPC_TIME_INTERVAL *client_interval = &clients[index];
+            COMTRACE_RPC_TIMELINE_RECORD *client_record =
+                &timeline->records[client_interval->record_index];
+            size_t matched_server_position;
+
+            if (client_interval->candidate_count > 1U) {
+                increment_count(&timeline->ambiguous_client_server_calls);
+                continue;
+            }
+            if (client_interval->candidate_count != 1U ||
+                client_interval->candidate_record_index >= timeline->record_count) {
+                continue;
+            }
+            matched_server_position = server_positions[client_interval->candidate_record_index];
+            if (matched_server_position == (size_t)-1 || matched_server_position >= server_count) {
+                continue;
+            }
+            if (servers[matched_server_position].candidate_count > 1U) {
+                increment_count(&timeline->ambiguous_client_server_calls);
+                continue;
+            }
+            if (servers[matched_server_position].candidate_count != 1U ||
+                servers[matched_server_position].candidate_record_index !=
+                    client_interval->record_index) {
+                continue;
+            }
+
+            client_record->has_correlated_record = TRUE;
+            client_record->correlated_record_index =
+                client_interval->candidate_record_index;
+            client_record->correlation_type = COMTRACE_RPC_CORRELATION_ENDPOINT_TIME;
+            {
+                COMTRACE_RPC_TIMELINE_RECORD *server_record =
+                    &timeline->records[client_interval->candidate_record_index];
+                server_record->has_correlated_record = TRUE;
+                server_record->correlated_record_index = client_interval->record_index;
+                server_record->correlation_type = COMTRACE_RPC_CORRELATION_ENDPOINT_TIME;
+            }
+            increment_count(&timeline->correlated_client_server_calls);
+        }
+        free(clients);
+        free(servers);
+        group_start = group_end;
+    }
+
+    free(keys);
+    free(server_positions);
+    return COMTRACE_RPC_TIMELINE_SUCCESS;
+}
+
 COMTRACE_RPC_TIMELINE_STATUS comtrace_rpc_timeline_correlate_calls(COMTRACE_RPC_TIMELINE *timeline)
 {
     COMTRACE_RPC_CALL_LOOKUP_KEY *primary_keys = NULL;
@@ -1019,7 +1525,7 @@ COMTRACE_RPC_TIMELINE_STATUS comtrace_rpc_timeline_correlate_calls(COMTRACE_RPC_
     }
 
     if (primary_key_count == 0U) {
-        return COMTRACE_RPC_TIMELINE_SUCCESS;
+        return correlate_endpoint_time_calls(timeline);
     }
 
     if (primary_key_count > (size_t)-1 / sizeof(*primary_keys) ||
@@ -1165,6 +1671,17 @@ COMTRACE_RPC_TIMELINE_STATUS comtrace_rpc_timeline_correlate_calls(COMTRACE_RPC_
         server->correlated_record_index = client_index;
         server->correlation_type = client->correlation_type;
         increment_count(&timeline->correlated_client_server_calls);
+    }
+
+    {
+        COMTRACE_RPC_TIMELINE_STATUS temporal_status =
+            correlate_endpoint_time_calls(timeline);
+        if (temporal_status != COMTRACE_RPC_TIMELINE_SUCCESS) {
+            free(primary_keys);
+            free(related_keys);
+            free(candidate_marks);
+            return temporal_status;
+        }
     }
 
     free(primary_keys);

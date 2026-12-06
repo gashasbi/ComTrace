@@ -1,0 +1,31 @@
+{
+  "format_version": 1,
+  "generator": "ComTracePeTests",
+  "description": "Generated PE32 and PE32+ images inspected through the public CLI",
+  "cases": [
+    {
+      "name": "pe32",
+      "file": "fixture-pe32.exe",
+      "generator_option": "--write-pe32",
+      "expected_architecture": "x86",
+      "required_json_fragments": [
+        "x86",
+        "binary_module",
+        "CreateFileW",
+        "MessageBoxW",
+        "fixture.pdb",
+        "binary_tls_callback"
+      ]
+    },
+    {
+      "name": "pe32plus",
+      "file": "fixture-pe64.exe",
+      "generator_option": "--write-pe64",
+      "expected_architecture": "x64",
+      "required_json_fragments": [
+        "x64",
+        "binary_module"
+      ]
+    }
+  ]
+}

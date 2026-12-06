@@ -2,6 +2,7 @@
 
 #include <limits.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 #include <wchar.h>
 
@@ -153,9 +154,159 @@ static int test_payload_normalization(void)
         );
 }
 
+
+static int test_mapped_numeric_value(void)
+{
+    static const BYTE uint32_value[] = { 0x78U, 0x56U, 0x34U, 0x12U };
+    static const BYTE pointer64_value[] = {
+        0x78U, 0x56U, 0x34U, 0x12U, 0U, 0U, 0U, 0U
+    };
+    static const BYTE pointer64_out_of_map_range[] = {
+        0U, 0U, 0U, 0U, 1U, 0U, 0U, 0U
+    };
+    static const BYTE boolean8[] = { 1U };
+    static const BYTE boolean16[] = { 1U, 0U };
+    static const BYTE boolean32[] = { 1U, 0U, 0U, 0U };
+    static const BYTE boolean64[] = { 1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U };
+    static const BYTE boolean64_out_of_map_range[] = {
+        0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U
+    };
+    ULONG number = 0U;
+
+    if (!comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_UINT32, uint32_value,
+            (ULONG)sizeof(uint32_value), 8U, &number) ||
+        number != 0x12345678U) {
+        fwprintf(stderr, L"UINT32 value-map conversion failed.\n");
+        return 0;
+    }
+
+    if (!comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean8,
+            (ULONG)sizeof(boolean8), 8U, &number) ||
+        number != 1U ||
+        !comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean16,
+            (ULONG)sizeof(boolean16), 8U, &number) ||
+        number != 1U ||
+        !comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean32,
+            (ULONG)sizeof(boolean32), 8U, &number) ||
+        number != 1U ||
+        !comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean64,
+            (ULONG)sizeof(boolean64), 8U, &number) ||
+        number != 1U ||
+        !comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean8,
+            (ULONG)sizeof(boolean8), 4U, &number) ||
+        number != 1U) {
+        fwprintf(stderr, L"Boolean value-map conversion rejected a supported width.\n");
+        return 0;
+    }
+
+    if (comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean64_out_of_map_range,
+            (ULONG)sizeof(boolean64_out_of_map_range), 8U, &number) ||
+        comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_BOOLEAN, boolean32,
+            3U, 8U, &number)) {
+        fwprintf(stderr, L"Invalid Boolean value-map width or range was accepted.\n");
+        return 0;
+    }
+
+    if (!comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_POINTER, uint32_value,
+            (ULONG)sizeof(uint32_value), 4U, &number) ||
+        number != 0x12345678U) {
+        fwprintf(stderr, L"32-bit pointer value-map conversion failed.\n");
+        return 0;
+    }
+
+    if (!comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_POINTER, pointer64_value,
+            (ULONG)sizeof(pointer64_value), 8U, &number) ||
+        number != 0x12345678U) {
+        fwprintf(stderr, L"64-bit pointer value-map conversion failed.\n");
+        return 0;
+    }
+
+    if (comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_POINTER, pointer64_value,
+            (ULONG)sizeof(pointer64_value), 4U, &number) ||
+        comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_POINTER, uint32_value,
+            (ULONG)sizeof(uint32_value), 8U, &number) ||
+        comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_SIZET, pointer64_value,
+            (ULONG)sizeof(pointer64_value), 4U, &number) ||
+        comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_SIZET, uint32_value,
+            (ULONG)sizeof(uint32_value), 8U, &number) ||
+        comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_POINTER, uint32_value,
+            (ULONG)sizeof(uint32_value), 0U, &number)) {
+        fwprintf(stderr, L"Pointer-size mismatch was accepted by value-map conversion.\n");
+        return 0;
+    }
+
+    if (!comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_SIZET, uint32_value,
+            (ULONG)sizeof(uint32_value), 4U, &number) ||
+        number != 0x12345678U ||
+        !comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_SIZET, pointer64_value,
+            (ULONG)sizeof(pointer64_value), 8U, &number) ||
+        number != 0x12345678U) {
+        fwprintf(stderr, L"SIZET value-map conversion failed.\n");
+        return 0;
+    }
+
+    if (comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_POINTER, pointer64_out_of_map_range,
+            (ULONG)sizeof(pointer64_out_of_map_range), 8U, &number)) {
+        fwprintf(stderr, L"Out-of-range pointer value was accepted by value-map conversion.\n");
+        return 0;
+    }
+
+    if (comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_UINT32, NULL, 4U, 4U, &number) ||
+        comtrace_etl_get_mapped_numeric_value(
+            TDH_INTYPE_UINT32, uint32_value, 4U, 4U, NULL)) {
+        fwprintf(stderr, L"Null value-map conversion arguments were accepted.\n");
+        return 0;
+    }
+
+    return 1;
+}
+
+static int test_fixed_property_length_validation(void)
+{
+    BYTE metadata[offsetof(TRACE_EVENT_INFO, EventPropertyInfoArray)] = { 0U };
+    EVENT_PROPERTY_INFO property;
+    BYTE value[4] = { 1U, 2U, 3U, 4U };
+
+    memset(&property, 0, sizeof(property));
+    property.Flags = PropertyParamFixedLength;
+    property.length = (USHORT)sizeof(ULONGLONG);
+
+    return !comtrace_etl_print_tdh_formatted_property(
+        metadata,
+        (ULONG)sizeof(metadata),
+        &property,
+        TDH_INTYPE_UINT32,
+        TDH_OUTTYPE_NULL,
+        value,
+        (ULONG)sizeof(value),
+        4U
+    );
+}
+
 int main(void)
 {
-    if (!test_payload_normalization()) {
+    if (!test_payload_normalization() ||
+        !test_mapped_numeric_value() ||
+        !test_fixed_property_length_validation()) {
         return 1;
     }
 

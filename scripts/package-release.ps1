@@ -11,30 +11,25 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$repositoryRoot = Split-Path -Parent $PSScriptRoot
 $configurationDirectory = (Resolve-Path -LiteralPath $ConfigurationDirectory).Path
+$configurationName = Split-Path -Path $configurationDirectory -Leaf
+if ($configurationName -notin @("Debug", "Release", "RelWithDebInfo", "MinSizeRel")) {
+    $configurationName = "Release"
+}
+
+$buildCandidates = @(
+    $configurationDirectory,
+    (Split-Path -Path $configurationDirectory -Parent)
+)
+$buildDirectory = $buildCandidates | Where-Object {
+    Test-Path -LiteralPath (Join-Path $_ "CMakeCache.txt") -PathType Leaf
+} | Select-Object -First 1
+if (-not $buildDirectory) {
+    throw "Could not locate CMakeCache.txt for configuration directory: $configurationDirectory"
+}
 
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $OutputDirectory = (Resolve-Path -LiteralPath $OutputDirectory).Path
-
-$exe = Join-Path $configurationDirectory "ComTrace.exe"
-$archiveExe = Join-Path $configurationDirectory "ComTraceArchive.exe"
-$oleFixtureExe = Join-Path $configurationDirectory "ComTraceOleActivityFixture.exe"
-$lifetimeFixtureExe = Join-Path $configurationDirectory "ComTraceComLifetimeFixture.exe"
-$lifetimeLibrary = Join-Path $configurationDirectory "ComTraceLifetimeInstrumentation.lib"
-$lifetimeHeader = Join-Path $repositoryRoot "include/comtrace_lifetime.h"
-
-foreach ($file in @($exe, $archiveExe, $oleFixtureExe, $lifetimeFixtureExe, $lifetimeLibrary, $lifetimeHeader, (Join-Path $repositoryRoot "README.md"), (Join-Path $repositoryRoot "LICENSE"))) {
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-        throw "Required release file not found: $file"
-    }
-}
-
-foreach ($directory in @("docs", "scripts")) {
-    if (-not (Test-Path -LiteralPath (Join-Path $repositoryRoot $directory) -PathType Container)) {
-        throw "Required release directory not found: $directory"
-    }
-}
 
 $stage = Join-Path ([IO.Path]::GetTempPath()) ("ComTrace-release-" + [Guid]::NewGuid().ToString("N"))
 $zipName = "ComTrace-$ReleaseTag-win-x64.zip"
@@ -46,44 +41,60 @@ $checksumPath = Join-Path $OutputDirectory "SHA256SUMS.txt"
 
 try {
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
-    Copy-Item -Path @($exe, $archiveExe, $oleFixtureExe, $lifetimeFixtureExe, (Join-Path $repositoryRoot "README.md"), (Join-Path $repositoryRoot "LICENSE")) -Destination $stage
-    New-Item -ItemType Directory -Path (Join-Path $stage "include") -Force | Out-Null
-    New-Item -ItemType Directory -Path (Join-Path $stage "lib") -Force | Out-Null
-    Copy-Item -LiteralPath $lifetimeHeader -Destination (Join-Path $stage "include")
-    Copy-Item -LiteralPath $lifetimeLibrary -Destination (Join-Path $stage "lib")
-    Copy-Item -Path @((Join-Path $repositoryRoot "docs"), (Join-Path $repositoryRoot "schemas"), (Join-Path $repositoryRoot "scripts")) -Destination $stage -Recurse
+    & cmake --install $buildDirectory --config $configurationName --prefix $stage
+    if ($LASTEXITCODE -ne 0) {
+        throw "CMake install failed with exit code $LASTEXITCODE."
+    }
+
+    $requiredFiles = @(
+        "ComTrace.exe",
+        "ComTraceArchive.exe",
+        "ComTraceOleActivityFixture.exe",
+        "ComTraceComLifetimeFixture.exe",
+        "README.md",
+        "LICENSE",
+        "include/comtrace_analysis.h",
+        "include/comtrace_lifetime.h",
+        "include/comtrace_dde.h",
+        "lib/ComTraceDataModel.lib",
+        "lib/ComTraceLifetimeInstrumentation.lib",
+        "lib/ComTraceDdeInstrumentation.lib",
+        "lib/cmake/ComTrace/ComTraceConfig.cmake",
+        "lib/cmake/ComTrace/ComTraceConfigVersion.cmake",
+        "lib/cmake/ComTrace/ComTraceTargets.cmake",
+        "schemas/comtrace.analysis.v1.schema.json",
+        "schemas/comtrace.com_registry.v1.schema.json",
+        "docs/API_CONTRACTS.md",
+        "docs/API_COMPATIBILITY.md",
+        "docs/ARCHITECTURE.md",
+        "docs/PRE_GHIDRA_COMPLETION_PLAN.md",
+        "docs/DATA_MODEL.md",
+        "docs/PE_ANALYSIS.md",
+        "docs/USER_GUIDE.md",
+        "docs/REAL_TRACE_VALIDATION.md",
+        "scripts/validate-real-trace.ps1"
+    )
+    foreach ($relativePath in $requiredFiles) {
+        $path = Join-Path $stage ($relativePath -replace "/", [IO.Path]::DirectorySeparatorChar)
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Release package is missing $relativePath"
+        }
+    }
 
     if (Test-Path -LiteralPath $zipPath) {
         Remove-Item -LiteralPath $zipPath -Force
     }
-
     Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -CompressionLevel Optimal
 
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $package = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
-
-    try {
-        $entries = @($package.Entries | ForEach-Object { $_.FullName })
-        foreach ($requiredEntry in @("ComTraceOleActivityFixture.exe", "ComTraceComLifetimeFixture.exe", "include/comtrace_lifetime.h", "lib/ComTraceLifetimeInstrumentation.lib", "docs/COM_LIFETIME_INSTRUMENTATION.md", "docs/REAL_TRACE_VALIDATION.md", "docs/CTRA_FORMAT.md", "docs/COMPARISON_JSON.md", "docs/API_CONTRACTS.md", "docs/DATA_MODEL.md", "docs/TESTING.md", "schemas/comtrace.analysis.v1.schema.json", "scripts/validate-real-trace.ps1")) {
-            if ($entries -notcontains $requiredEntry) {
-                throw "Release package is missing $requiredEntry"
-            }
-        }
-    }
-    finally {
-        $package.Dispose()
-    }
-
-    Copy-Item -LiteralPath $exe -Destination $exeAsset -Force
-    Copy-Item -LiteralPath $archiveExe -Destination $archiveAsset -Force
-    Copy-Item -LiteralPath $oleFixtureExe -Destination $oleFixtureAsset -Force
+    Copy-Item -LiteralPath (Join-Path $stage "ComTrace.exe") -Destination $exeAsset -Force
+    Copy-Item -LiteralPath (Join-Path $stage "ComTraceArchive.exe") -Destination $archiveAsset -Force
+    Copy-Item -LiteralPath (Join-Path $stage "ComTraceOleActivityFixture.exe") -Destination $oleFixtureAsset -Force
 
     $checksumLines = @()
     foreach ($file in @($zipPath, $exeAsset, $archiveAsset, $oleFixtureAsset)) {
         $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
         $checksumLines += "$hash  $(Split-Path -Path $file -Leaf)"
     }
-
     $checksumLines | Set-Content -LiteralPath $checksumPath -Encoding ascii
 }
 finally {

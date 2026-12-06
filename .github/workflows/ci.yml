@@ -82,8 +82,18 @@ jobs:
           if (-not (Test-Path (Join-Path $outputDirectory 'ComTraceOleActivityFixture.exe'))) {
             throw "OLE validation fixture was not copied as a release asset."
           }
-          if (-not (Test-Path (Join-Path $configurationDir 'ComTraceLifetimeInstrumentation.lib'))) {
-            throw "COM lifetime instrumentation library was not built."
+          foreach ($library in @('ComTraceLifetimeInstrumentation.lib', 'ComTraceDdeInstrumentation.lib', 'ComTraceDataModel.lib')) {
+            if (-not (Test-Path (Join-Path $configurationDir $library))) {
+              throw "Public library was not built: $library"
+            }
+          }
+          foreach ($header in @('comtrace_lifetime.h', 'comtrace_dde.h', 'comtrace_analysis.h')) {
+            if (-not (Test-Path (Join-Path $env:GITHUB_WORKSPACE "include/$header"))) {
+              throw "Public API header is missing: $header"
+            }
+          }
+          if (-not (Test-Path (Join-Path $env:GITHUB_WORKSPACE 'cmake/ComTraceConfig.cmake.in'))) {
+            throw "CMake package configuration template is missing."
           }
           if (-not (Test-Path (Join-Path $configurationDir 'ComTraceComLifetimeFixture.exe'))) {
             throw "COM lifetime fixture was not built."
@@ -99,18 +109,67 @@ jobs:
             throw "OLE validation fixture checksum is missing."
           }
 
-      - name: Check real trace validation script syntax
+      - name: Check PowerShell script syntax
         shell: pwsh
         run: |
-          $tokens = $null
-          $parseErrors = $null
-          $scriptPath = Join-Path $env:GITHUB_WORKSPACE 'scripts/validate-real-trace.ps1'
-          [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$parseErrors) | Out-Null
-          if ($parseErrors.Count -ne 0) {
-            $parseErrors | ForEach-Object { Write-Error $_.Message }
-            throw "Real trace validation script contains syntax errors."
+          $scriptPaths = @(
+            (Join-Path $env:GITHUB_WORKSPACE 'scripts/validate-real-trace.ps1')
+            (Join-Path $env:GITHUB_WORKSPACE 'scripts/benchmark-analysis.ps1')
+            (Join-Path $env:GITHUB_WORKSPACE 'scripts/export-public-api-abi.ps1')
+            (Join-Path $env:GITHUB_WORKSPACE 'scripts/compare-public-api-abi.ps1')
+          )
+          foreach ($scriptPath in $scriptPaths) {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$parseErrors) | Out-Null
+            if ($parseErrors.Count -ne 0) {
+              $parseErrors | ForEach-Object { Write-Error $_.Message }
+              throw "PowerShell script contains syntax errors: $scriptPath"
+            }
           }
 
+      - name: Export and validate public API layout manifest
+        shell: pwsh
+        run: |
+          $configurationDirectory = Join-Path $env:GITHUB_WORKSPACE 'out/build/windows-vs2022-x64/Release'
+          $probe = Join-Path $configurationDirectory 'ComTracePublicApiAbiProbe.exe'
+          $exportScript = Join-Path $env:GITHUB_WORKSPACE 'scripts/export-public-api-abi.ps1'
+          $manifestPath = Join-Path $env:RUNNER_TEMP 'comtrace-public-api-abi.json'
+          & $exportScript -AbiProbeExe $probe -OutputPath $manifestPath
+          if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+            throw "Public API layout manifest was not created."
+          }
+          $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+          $layout = $manifest.layout
+          $typeCount = @($layout.types.PSObject.Properties).Count
+          $functionCount = @($layout.public_functions).Count
+          $headerCount = @($manifest.public_headers).Count
+          if ($manifest.manifest_format -ne 1 -or
+              $layout.manifest_format -ne 1 -or
+              $layout.target.architecture -ne 'x64' -or
+              $typeCount -lt 16 -or
+              $functionCount -lt 31 -or
+              $headerCount -lt 3 -or
+              $layout.analysis_status.size -lt 1 -or
+              $layout.analysis_status.alignment -lt 1 -or
+              $null -eq $manifest.public_function_declarations) {
+            throw "Public API layout manifest failed its structural validation."
+          }
+          Write-Host "Public API ABI inventory: types=$typeCount functions=$functionCount headers=$headerCount"
+          $abiCompareScript = Join-Path $env:GITHUB_WORKSPACE 'scripts/compare-public-api-abi.ps1'
+          & $abiCompareScript -SelfTest
+          if (-not $?) {
+            throw "Public API ABI comparator self-test failed."
+          }
+          $approvedBaseline = Join-Path $env:GITHUB_WORKSPACE 'abi/baselines/1.0/windows-x64.json'
+          if (Test-Path -LiteralPath $approvedBaseline -PathType Leaf) {
+            & $abiCompareScript -BaselinePath $approvedBaseline -CandidatePath $manifestPath
+            if (-not $?) {
+              throw "Public API ABI compatibility gate failed."
+            }
+          } else {
+            Write-Host "No approved 1.0 ABI baseline is present; this manifest is an inventory only."
+          }
       - name: Validate real COM and OLE ETL and CTRA round trip
         timeout-minutes: 15
         shell: pwsh

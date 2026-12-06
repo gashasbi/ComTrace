@@ -8,8 +8,12 @@
 #include "etw_capture.h"
 #include "etl_inspect.h"
 #include "trace_compare.h"
+#include "com_registry_catalog.h"
+#include "pe_inspect.h"
+#include "analysis_adapters.h"
+#include "comtrace_analysis.h"
+#include "comtrace_version.h"
 
-#define COMTRACE_VERSION "0.4.0"
 #define ARRAY_COUNT(values) (sizeof(values) / sizeof((values)[0]))
 
 typedef struct {
@@ -58,10 +62,84 @@ static const COMTRACE_PROVIDER known_providers[] = {
 
 static void print_usage(const wchar_t *program_name)
 {
-    wprintf(
-        L"Usage: %ls [--help | --version | --self-test | --providers | --capture <seconds> <output.etl> | --inspect <file.etl> [max-events] | --compare <left.etl|ctra> <right.etl|ctra> [--json] | --search <file.etl> [--provider <guid>] [--event-id <id>] [--pid <id>] [--tid <id>] [--clsid <guid>] [--iid <guid>] [--oid <value>] [--lifetime-id <value>] [--activity-id <guid>] [--property <name[index]> (--equals <value> | --contains <text> | --greater-than <number> | --greater-or-equal <number> | --less-than <number> | --less-or-equal <number>)] [--com | --ole] [--max-events <n>]]\n",
-        program_name
-    );
+    wprintf(L"ComTrace - investigate COM, OLE, and RPC activity on Windows\n\n");
+    wprintf(L"What would you like to do?\n\n");
+    wprintf(L"Examples below use PowerShell.\n\n");
+
+    wprintf(L"Capture activity\n");
+    wprintf(L"  Record COM/OLE activity to an ETL trace. Use an elevated PowerShell window.\n");
+    wprintf(L"  Duration: 1 to 3600 seconds.\n");
+    wprintf(L"  & \"%ls\" --capture 60 capture.etl\n\n", program_name);
+
+    wprintf(L"Understand a trace\n");
+    wprintf(L"  Summarize events, processes, calls, and activity timelines.\n");
+    wprintf(L"  & \"%ls\" --inspect capture.etl\n", program_name);
+    wprintf(L"  & \"%ls\" --inspect capture.etl 200  (show up to 200 events)\n", program_name);
+    wprintf(L"  & \"%ls\" --inspect capture.etl --analysis-json  (export the analysis document)\n", program_name);
+    wprintf(L"  & \"%ls\" --inspect capture.etl --analysis-json --pe-image application.exe --pid 1234 --generation 1\n", program_name);
+    wprintf(L"  Uses the selected PID/generation and emits candidates only when the executable path is observed.\n\n");
+
+    wprintf(L"Find something in a trace\n");
+    wprintf(L"  Search all events, or narrow results by type, process, provider, or identifier.\n");
+    wprintf(L"  & \"%ls\" --search capture.etl --com --pid 1234\n", program_name);
+    wprintf(L"  & \"%ls\" --search capture.etl --clsid GUID\n", program_name);
+    wprintf(L"  & \"%ls\" --search capture.etl --property Operation --contains Activate\n\n", program_name);
+
+    wprintf(L"Compare two traces\n");
+    wprintf(L"  Show changes between two ETL or CTRA traces. Add --json for structured output.\n");
+    wprintf(L"  & \"%ls\" --compare before.etl after.etl\n", program_name);
+    wprintf(L"  & \"%ls\" --compare before.ctra after.ctra --json\n", program_name);
+    wprintf(L"  & \"%ls\" --compare before.etl after.etl --analysis-json\n\n", program_name);
+
+    wprintf(L"Inspect a PE image\n");
+    wprintf(L"  Read headers, sections, imports/exports, resources, manifests, TLS, load configuration, and PDB metadata.\n");
+    wprintf(L"  Add --json for the central analysis document format.\n");
+    wprintf(L"  & \"%ls\" --inspect-pe application.dll\n", program_name);
+    wprintf(L"  & \"%ls\" --inspect-pe application.dll --json\n\n", program_name);
+
+    wprintf(L"Inspect COM registrations\n");
+    wprintf(L"  List registered COM classes and interfaces. The scan is read-only.\n");
+    wprintf(L"  The default scans both 32-bit and 64-bit registry views.\n");
+    wprintf(L"  & \"%ls\" --com-registry\n", program_name);
+    wprintf(L"  & \"%ls\" --com-registry --view 64 --json\n", program_name);
+    wprintf(L"  & \"%ls\" --com-registry --view both --analysis-json\n\n", program_name);
+
+    wprintf(L"Create or check an archive\n");
+    wprintf(L"  Convert an ETL trace to a portable CTRA archive, validate it, or recover readable records.\n");
+    wprintf(L"  Run these from the folder containing ComTraceArchive.exe:\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" capture.etl capture.ctra\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" --inspect capture.ctra\n");
+    wprintf(L"  & \".\\ComTraceArchive.exe\" --recover damaged.ctra\n\n");
+
+    wprintf(L"Search filters (combine as needed)\n");
+    wprintf(L"  --com | --ole                 Keep only COM or OLE events; do not combine them\n");
+    wprintf(L"  --pid <id>  --tid <id>        Filter by process or thread ID\n");
+    wprintf(L"  --provider <guid>             Filter by ETW provider GUID\n");
+    wprintf(L"  --event-id <id>               Filter by event ID\n");
+    wprintf(L"  --clsid <guid>  --iid <guid>  Filter by COM class or interface GUID\n");
+    wprintf(L"  --oid <value>                 Filter by object ID (decimal or 0x hexadecimal)\n");
+    wprintf(L"  --lifetime-id <value>         Filter by lifetime object ID\n");
+    wprintf(L"  --activity-id <guid>          Filter by activity GUID\n");
+    wprintf(L"  --max-events <n>              Limit matches (1 to 10000; default: 100)\n\n");
+
+    wprintf(L"Event property comparisons\n");
+    wprintf(L"  --property <name>             Select an event property; use Name[0] for array items\n");
+    wprintf(L"  Use exactly one comparison with --property:\n");
+    wprintf(L"  --equals <value>              Match an exact value\n");
+    wprintf(L"  --contains <text>             Match text or a byte sequence\n");
+    wprintf(L"  --greater-than <number>       Match a larger numeric value\n");
+    wprintf(L"  --greater-or-equal <number>   Match a numeric value or larger\n");
+    wprintf(L"  --less-than <number>          Match a smaller numeric value\n");
+    wprintf(L"  --less-or-equal <number>      Match a numeric value or smaller\n\n");
+
+    wprintf(L"Other options\n");
+    wprintf(L"  --help                        Show this guide\n");
+    wprintf(L"  --version                     Show program version information\n");
+    wprintf(L"  --providers                   Check registration of known COM/RPC ETW providers\n");
+    wprintf(L"  --self-test                   Run built-in diagnostic checks\n");
+    wprintf(L"\nCapture requires permission to start an ETW session. Existing trace files can be inspected without elevation.\n");
+    wprintf(L"Provider registration does not guarantee that events were emitted or captured.\n");
+    wprintf(L"For step-by-step examples, see docs/USER_GUIDE.md.\n");
 }
 
 static int run_self_test(void)
@@ -167,7 +245,7 @@ static int list_providers(void)
         return EXIT_FAILURE;
     }
 
-    wprintf(L"ComTrace %hs\n", COMTRACE_VERSION);
+    wprintf(L"ComTrace %hs\n", COMTRACE_VERSION_STRING);
     wprintf(L"COM/RPC ETW provider inventory\n");
     wprintf(L"Source: Windows Trace Data Helper\n\n");
 
@@ -306,6 +384,36 @@ static int parse_uint64_filter(const wchar_t *text, ULONGLONG *value)
     return 1;
 }
 
+
+static int parse_decimal_uint64(
+    const wchar_t *text,
+    ULONGLONG *value
+)
+{
+    const wchar_t *cursor;
+    wchar_t *end = NULL;
+    unsigned long long parsed;
+
+    if (text == NULL || text[0] == L'\0' || value == NULL) {
+        return 0;
+    }
+
+    for (cursor = text; *cursor != L'\0'; ++cursor) {
+        if (*cursor < L'0' || *cursor > L'9') {
+            return 0;
+        }
+    }
+
+    errno = 0;
+    parsed = wcstoull(text, &end, 10);
+    if (errno == ERANGE || end == text || end == NULL ||
+        *end != L'\0' || parsed == 0ULL) {
+        return 0;
+    }
+
+    *value = (ULONGLONG)parsed;
+    return 1;
+}
 static int parse_hex_digit(wchar_t character)
 {
     if (character >= L'0' && character <= L'9') {
@@ -676,10 +784,21 @@ static const wchar_t *trace_compare_status_name(
     }
 }
 
+static char *wide_to_utf8(const wchar_t *value);
+
+static const char *trace_source_kind(const wchar_t *path)
+{
+    const wchar_t *extension = wcsrchr(path, L'.');
+    if (extension != NULL && _wcsicmp(extension, L".etl") == 0) return "etl";
+    if (extension != NULL && _wcsicmp(extension, L".ctra") == 0) return "ctra";
+    return "other";
+}
+
 static int run_trace_comparison(
     const wchar_t *left_path,
     const wchar_t *right_path,
-    int json_output
+    int json_output,
+    int analysis_json
 )
 {
     COMTRACE_TRACE_COMPARISON comparison;
@@ -697,12 +816,70 @@ static int run_trace_comparison(
         return EXIT_FAILURE;
     }
 
+    if (analysis_json) {
+        COMTRACE_ANALYSIS_DOCUMENT document;
+        COMTRACE_ANALYSIS_SOURCE_INPUT left_source, right_source;
+        COMTRACE_ANALYSIS_STATUS analysis_status;
+        FILETIME file_time;
+        ULARGE_INTEGER timestamp;
+        char *left_utf8 = wide_to_utf8(left_path);
+        char *right_utf8 = wide_to_utf8(right_path);
+        char *json = NULL;
+        size_t json_length = 0U;
+
+        if (left_utf8 == NULL || right_utf8 == NULL) {
+            free(left_utf8);
+            free(right_utf8);
+            comtrace_trace_comparison_destroy(&comparison);
+            fwprintf(stderr, L"Could not convert trace paths to UTF-8.\n");
+            return EXIT_FAILURE;
+        }
+        comtrace_analysis_document_init(&document);
+        GetSystemTimeAsFileTime(&file_time);
+        timestamp.LowPart = file_time.dwLowDateTime;
+        timestamp.HighPart = file_time.dwHighDateTime;
+        analysis_status = comtrace_analysis_document_set_metadata(
+            &document, "trace-comparison", (long long)timestamp.QuadPart, "file_time");
+        left_source.source_id = "left-trace";
+        left_source.kind = trace_source_kind(left_path);
+        left_source.locator = left_utf8;
+        right_source.source_id = "right-trace";
+        right_source.kind = trace_source_kind(right_path);
+        right_source.locator = right_utf8;
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_add_source(&document, &left_source);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_add_source(&document, &right_source);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_add_trace_comparison(
+                &document, &comparison, left_source.source_id, right_source.source_id);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_to_json(
+                &document, &json, &json_length);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS) {
+            if (fwrite(json, 1U, json_length, stdout) == json_length &&
+                fputc('\n', stdout) != EOF) {
+                comtrace_analysis_json_free(json);
+                comtrace_analysis_document_destroy(&document);
+                free(left_utf8);
+                free(right_utf8);
+                comtrace_trace_comparison_destroy(&comparison);
+                return EXIT_SUCCESS;
+            }
+            fwprintf(stderr, L"Failed to write analysis JSON.\n");
+        } else {
+            fwprintf(stderr, L"Could not create analysis document (status=%u).\n",
+                (unsigned int)analysis_status);
+        }
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+        free(left_utf8);
+        free(right_utf8);
+        comtrace_trace_comparison_destroy(&comparison);
+        return EXIT_FAILURE;
+    }
     if (json_output) {
-        comtrace_trace_comparison_write_json(
-            &comparison,
-            left_path,
-            right_path
-        );
+        comtrace_trace_comparison_write_json(&comparison, left_path, right_path);
     } else {
         comtrace_trace_comparison_write_text(&comparison);
     }
@@ -711,14 +888,394 @@ static int run_trace_comparison(
     return EXIT_SUCCESS;
 }
 
+
+
+static const wchar_t *pe_status_name(COMTRACE_PE_STATUS status)
+{
+    switch (status) {
+    case COMTRACE_PE_SUCCESS: return L"success";
+    case COMTRACE_PE_INVALID_ARGUMENT: return L"invalid argument";
+    case COMTRACE_PE_INVALID_IMAGE: return L"invalid PE image";
+    case COMTRACE_PE_UNSUPPORTED_IMAGE: return L"unsupported PE image";
+    case COMTRACE_PE_ALLOCATION_FAILED: return L"memory allocation failed";
+    case COMTRACE_PE_IO_ERROR: return L"file I/O error";
+    default: return L"unknown PE inspection error";
+    }
+}
+
+static char *wide_to_utf8(const wchar_t *value)
+{
+    int required;
+    char *result;
+    if (value == NULL) return NULL;
+    required = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+        value, -1, NULL, 0, NULL, NULL);
+    if (required <= 0) return NULL;
+    result = (char *)malloc((size_t)required);
+    if (result == NULL) return NULL;
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+        value, -1, result, required, NULL, NULL) != required) {
+        free(result);
+        return NULL;
+    }
+    return result;
+}
+
+
+static wchar_t *utf8_to_wide(const char *value)
+{
+    int required;
+    wchar_t *result;
+    if (value == NULL) return NULL;
+    required = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        value, -1, NULL, 0);
+    if (required <= 0) return NULL;
+    result = (wchar_t *)malloc((size_t)required * sizeof(*result));
+    if (result == NULL) return NULL;
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        value, -1, result, required) != required) {
+        free(result);
+        return NULL;
+    }
+    return result;
+}
+
+static int run_pe_inspection(const wchar_t *path, int json_output)
+{
+    COMTRACE_PE_IMAGE image;
+    COMTRACE_PE_STATUS pe_status;
+    char *utf8_path = NULL;
+    size_t index;
+    int result = EXIT_FAILURE;
+
+    ZeroMemory(&image, sizeof(image));
+    pe_status = comtrace_pe_inspect_file(path, &image);
+    if (pe_status != COMTRACE_PE_SUCCESS) {
+        fwprintf(stderr, L"PE inspection failed: %ls.\n", pe_status_name(pe_status));
+        return EXIT_FAILURE;
+    }
+
+    utf8_path = wide_to_utf8(path);
+    if (utf8_path == NULL) {
+        fwprintf(stderr, L"Could not convert the input path to UTF-8.\n");
+        goto cleanup;
+    }
+
+    if (json_output) {
+        COMTRACE_ANALYSIS_DOCUMENT document;
+        COMTRACE_ANALYSIS_SOURCE_INPUT source;
+        COMTRACE_ANALYSIS_STATUS analysis_status;
+        FILETIME file_time;
+        ULARGE_INTEGER timestamp;
+        char *json = NULL;
+        size_t json_length = 0U;
+
+        comtrace_analysis_document_init(&document);
+        GetSystemTimeAsFileTime(&file_time);
+        timestamp.LowPart = file_time.dwLowDateTime;
+        timestamp.HighPart = file_time.dwHighDateTime;
+        analysis_status = comtrace_analysis_document_set_metadata(
+            &document, "pe-inspection", (long long)timestamp.QuadPart, "file_time");
+        source.source_id = "pe-source";
+        source.kind = "pe";
+        source.locator = utf8_path;
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_add_source(&document, &source);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_add_pe_image(
+                &document, &image, utf8_path, source.source_id);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+            analysis_status = comtrace_analysis_document_to_json(
+                &document, &json, &json_length);
+        if (analysis_status == COMTRACE_ANALYSIS_SUCCESS) {
+            if (fwrite(json, 1U, json_length, stdout) == json_length &&
+                fputc('\n', stdout) != EOF) result = EXIT_SUCCESS;
+            else fwprintf(stderr, L"Failed to write analysis JSON.\n");
+        } else {
+            fwprintf(stderr, L"Could not create analysis document (status=%u).\n",
+                (unsigned int)analysis_status);
+        }
+        comtrace_analysis_json_free(json);
+        comtrace_analysis_document_destroy(&document);
+    } else {
+        wprintf(L"PE image: %ls\n", path);
+        wprintf(L"  Architecture: %hs\n", image.architecture);
+        wprintf(L"  Machine: 0x%04X\n", (unsigned int)image.machine);
+        wprintf(L"  Image base: 0x%llX\n", (unsigned long long)image.image_base);
+        wprintf(L"  Entry point RVA: 0x%08X\n", image.entry_point_rva);
+        wprintf(L"  Image size: %u bytes\n", image.size_of_image);
+        wprintf(L"  Sections: %zu\n", image.section_count_owned);
+        for (index = 0U; index < image.section_count_owned; ++index) {
+            const COMTRACE_PE_SECTION *section = &image.sections[index];
+            wprintf(L"    %hs RVA=0x%08X virtual=%u raw=%u characteristics=0x%08X\n",
+                section->name, section->virtual_address, section->virtual_size,
+                section->raw_size, section->characteristics);
+        }
+
+        wprintf(L"  Resources: %zu\n", image.resource_count);
+        for (index = 0U; index < image.resource_count; ++index) {
+            const COMTRACE_PE_RESOURCE *item = &image.resources[index];
+            wchar_t *type_name = utf8_to_wide(item->type_name);
+            wchar_t *name = utf8_to_wide(item->name);
+            wchar_t *language = utf8_to_wide(item->language_name);
+            wprintf(L"    %ls / %ls / %ls RVA=0x%08X size=%u code_page=%u\n",
+                type_name != NULL ? type_name : L"(invalid type name)",
+                name != NULL ? name : L"(invalid resource name)",
+                language != NULL ? language : L"(invalid language name)",
+                item->data_rva, item->data_size, item->code_page);
+            if (item->is_manifest) {
+                size_t manifest_length = item->manifest_text != NULL ?
+                    strlen(item->manifest_text) : 0U;
+                wprintf(L"      Manifest: %ls (%zu UTF-8 bytes)\n",
+                    item->manifest_text != NULL ? L"decoded" : L"not decoded",
+                    manifest_length);
+            }
+            free(type_name);
+            free(name);
+            free(language);
+        }
+        if (image.has_tls_directory) {
+            wprintf(L"  TLS directory: start=0x%llX end=0x%llX index=0x%llX zero_fill=%u characteristics=0x%08X\n",
+                (unsigned long long)image.tls_start_raw_data_va,
+                (unsigned long long)image.tls_end_raw_data_va,
+                (unsigned long long)image.tls_index_va,
+                image.tls_zero_fill_size, image.tls_characteristics);
+            wprintf(L"  TLS callbacks: %zu\n", image.tls_callback_count);
+            for (index = 0U; index < image.tls_callback_count; ++index)
+                wprintf(L"    RVA=0x%08X\n", image.tls_callbacks[index].rva);
+        }
+        if (image.has_load_config) {
+            const COMTRACE_PE_LOAD_CONFIG *config = &image.load_config;
+            wprintf(L"  Load configuration: size=%u\n", config->declared_size);
+            if (config->declared_size >= 12U)
+                wprintf(L"    Version=%u.%u timestamp=%u\n",
+                    config->major_version, config->minor_version, config->timestamp);
+            if (config->declared_size >= (image.is_64_bit ? 96U : 64U))
+                wprintf(L"    Security cookie VA: 0x%llX\n",
+                    (unsigned long long)config->security_cookie_va);
+            if (config->declared_size >= (image.is_64_bit ? 148U : 92U))
+                wprintf(L"    Guard flags: 0x%08X\n", config->guard_flags);
+        }
+        wprintf(L"  Debug entries: %zu\n", image.debug_entry_count);
+        for (index = 0U; index < image.debug_entry_count; ++index) {
+            const COMTRACE_PE_DEBUG_ENTRY *item = &image.debug_entries[index];
+            wprintf(L"    Type=%u timestamp=%u data_size=%u\n",
+                item->type, item->timestamp, item->data_size);
+            if (item->has_pdb_info) {
+                wchar_t *pdb_path = utf8_to_wide(item->pdb_path);
+                wprintf(L"      PDB GUID=%hs age=%u path=%ls\n",
+                    item->pdb_guid, item->pdb_age,
+                    pdb_path != NULL ? pdb_path : L"(unavailable UTF-8 path)");
+                free(pdb_path);
+            }
+        }
+
+        wprintf(L"  Imports: %zu\n", image.import_count);
+        for (index = 0U; index < image.import_count; ++index) {
+            const COMTRACE_PE_IMPORT *item = &image.imports[index];
+            if (item->by_ordinal)
+                wprintf(L"    %hs!#%u%ls\n", item->module_name,
+                    (unsigned int)item->ordinal,
+                    item->is_delay_import ? L" (delay-load)" : L"");
+            else
+                wprintf(L"    %hs!%hs%ls\n", item->module_name,
+                    item->symbol_name != NULL ? item->symbol_name : "",
+                    item->is_delay_import ? L" (delay-load)" : L"");
+        }
+        wprintf(L"  Exports: %zu\n", image.export_count);
+        for (index = 0U; index < image.export_count; ++index) {
+            const COMTRACE_PE_EXPORT *item = &image.exports[index];
+            wprintf(L"    Ordinal %u RVA=0x%08X %hs%ls%hs\n",
+                item->ordinal, item->function_rva,
+                item->name != NULL ? item->name : "(ordinal only)",
+                item->forwarder != NULL ? L" -> " : L"",
+                item->forwarder != NULL ? item->forwarder : "");
+        }
+        result = EXIT_SUCCESS;
+    }
+
+cleanup:
+    free(utf8_path);
+    comtrace_pe_image_destroy(&image);
+    return result;
+}
+
+
+static int write_registry_analysis_json(
+    const COMTRACE_COM_REGISTRY_CATALOG *catalog,
+    ULONG views,
+    COMTRACE_COM_REGISTRY_STATUS scan_status
+)
+{
+    COMTRACE_ANALYSIS_DOCUMENT document;
+    COMTRACE_ANALYSIS_SOURCE_INPUT source;
+    COMTRACE_ANALYSIS_SOURCE_DETAILS source_details;
+    COMTRACE_ANALYSIS_PROPERTY_INPUT source_metadata[6];
+    COMTRACE_ANALYSIS_STATUS analysis_status;
+    char registry_view[8];
+    char registry_errors[32];
+    char truncated_values[32];
+    char roots_scanned[32];
+    char roots_missing[32];
+    const char *scan_status_text;
+    FILETIME file_time;
+    ULARGE_INTEGER timestamp;
+    char *json = NULL;
+    size_t json_length = 0U;
+    int result = EXIT_FAILURE;
+
+    comtrace_analysis_document_init(&document);
+    GetSystemTimeAsFileTime(&file_time);
+    timestamp.LowPart = file_time.dwLowDateTime;
+    timestamp.HighPart = file_time.dwHighDateTime;
+    analysis_status = comtrace_analysis_document_set_metadata(
+        &document, "com-registry-inspection", (long long)timestamp.QuadPart, "file_time");
+    source.source_id = "registry-source";
+    source.kind = "registry";
+    source.locator = "Windows COM registry";
+    if (views == COMTRACE_COM_REGISTRY_VIEW_32) strcpy_s(registry_view, sizeof(registry_view), "32");
+    else if (views == COMTRACE_COM_REGISTRY_VIEW_64) strcpy_s(registry_view, sizeof(registry_view), "64");
+    else strcpy_s(registry_view, sizeof(registry_view), "both");
+    if (snprintf(registry_errors, sizeof(registry_errors), "%lu", (unsigned long)catalog->registry_errors) < 0 ||
+        snprintf(truncated_values, sizeof(truncated_values), "%lu", (unsigned long)catalog->truncated_values) < 0 ||
+        snprintf(roots_scanned, sizeof(roots_scanned), "%lu", (unsigned long)catalog->roots_scanned) < 0 ||
+        snprintf(roots_missing, sizeof(roots_missing), "%lu", (unsigned long)catalog->roots_missing) < 0) {
+        comtrace_analysis_document_destroy(&document);
+        return EXIT_FAILURE;
+    }
+    scan_status_text = scan_status == COMTRACE_COM_REGISTRY_PARTIAL ? "partial" : "complete";
+    source_metadata[0].key = "registry_view";
+    source_metadata[0].value = registry_view;
+    source_metadata[1].key = "registry_errors";
+    source_metadata[1].value = registry_errors;
+    source_metadata[2].key = "truncated_values";
+    source_metadata[2].value = truncated_values;
+    source_metadata[3].key = "roots_scanned";
+    source_metadata[3].value = roots_scanned;
+    source_metadata[4].key = "roots_missing";
+    source_metadata[4].value = roots_missing;
+    source_metadata[5].key = "scan_status";
+    source_metadata[5].value = scan_status_text;
+    source_details.content_hash_algorithm = NULL;
+    source_details.content_hash_value = NULL;
+    source_details.architecture = NULL;
+    source_details.metadata = source_metadata;
+    source_details.metadata_count = ARRAY_COUNT(source_metadata);
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+        analysis_status = comtrace_analysis_document_add_source(&document, &source);
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+        analysis_status = comtrace_analysis_document_set_source_details(
+            &document, source.source_id, &source_details);
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+        analysis_status = comtrace_analysis_add_registry_catalog(
+            &document, catalog, source.source_id);
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+        analysis_status = comtrace_analysis_document_validate(&document);
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS)
+        analysis_status = comtrace_analysis_document_to_json(&document, &json, &json_length);
+
+    if (analysis_status == COMTRACE_ANALYSIS_SUCCESS) {
+        if (fwrite(json, 1U, json_length, stdout) == json_length &&
+            fputc('\n', stdout) != EOF) result = EXIT_SUCCESS;
+        else fwprintf(stderr, L"Failed to write COM registry analysis JSON.\n");
+    } else {
+        fwprintf(stderr, L"Could not create COM registry analysis document (status=%u).\n",
+            (unsigned int)analysis_status);
+    }
+
+    comtrace_analysis_json_free(json);
+    comtrace_analysis_document_destroy(&document);
+    return result;
+}
+
+static int run_com_registry(int argc, wchar_t **argv)
+{
+    COMTRACE_COM_REGISTRY_CATALOG catalog;
+    COMTRACE_COM_REGISTRY_STATUS status;
+    ULONG views = COMTRACE_COM_REGISTRY_VIEW_BOTH;
+    int json_output = 0;
+    int analysis_json_output = 0;
+    int index;
+
+    for (index = 2; index < argc; ++index) {
+        if (wcscmp(argv[index], L"--json") == 0) {
+            if (json_output || analysis_json_output) {
+                print_usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+            json_output = 1;
+        } else if (wcscmp(argv[index], L"--analysis-json") == 0) {
+            if (json_output || analysis_json_output) {
+                print_usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+            analysis_json_output = 1;
+        } else if (wcscmp(argv[index], L"--view") == 0 && index + 1 < argc) {
+            ++index;
+            if (wcscmp(argv[index], L"32") == 0) {
+                views = COMTRACE_COM_REGISTRY_VIEW_32;
+            } else if (wcscmp(argv[index], L"64") == 0) {
+                views = COMTRACE_COM_REGISTRY_VIEW_64;
+            } else if (wcscmp(argv[index], L"both") == 0) {
+                views = COMTRACE_COM_REGISTRY_VIEW_BOTH;
+            } else {
+                print_usage(argv[0]);
+                return EXIT_FAILURE;
+            }
+        } else {
+            print_usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+    }
+
+    comtrace_com_registry_catalog_init(&catalog);
+    status = comtrace_com_registry_catalog_scan(&catalog, views);
+    if (status == COMTRACE_COM_REGISTRY_ALLOCATION_FAILED ||
+        status == COMTRACE_COM_REGISTRY_INVALID_ARGUMENT) {
+        fwprintf(stderr, L"COM registry scan failed (status=%u).\n", (unsigned int)status);
+        comtrace_com_registry_catalog_destroy(&catalog);
+        return EXIT_FAILURE;
+    }
+
+    if (analysis_json_output) {
+        int export_result = write_registry_analysis_json(&catalog, views, status);
+        if (status == COMTRACE_COM_REGISTRY_PARTIAL) {
+            fwprintf(stderr, L"Warning: COM registry inventory is partial; inspect registry_errors and truncated_values.\n");
+        }
+        comtrace_com_registry_catalog_destroy(&catalog);
+        return export_result;
+    }
+    if (json_output) {
+        comtrace_com_registry_catalog_write_json(&catalog);
+    } else {
+        comtrace_com_registry_catalog_write_text(&catalog);
+    }
+
+    if (status == COMTRACE_COM_REGISTRY_PARTIAL) {
+        fwprintf(stderr, L"Warning: COM registry inventory is partial; inspect registry_errors and truncated_values.\n");
+    }
+    comtrace_com_registry_catalog_destroy(&catalog);
+    return EXIT_SUCCESS;
+}
+
 int wmain(int argc, wchar_t **argv)
 {
     if (argc == 1) {
-        wprintf(L"ComTrace %hs\n", COMTRACE_VERSION);
-        wprintf(L"Native Windows COM/OLE tracing toolkit\n");
-        wprintf(L"Use --providers to inspect known COM ETW provider registrations.\n");
-        wprintf(L"Use --capture <seconds> <output.etl> to record a trace.\n");
+        print_usage(argv[0]);
         return EXIT_SUCCESS;
+    }
+
+    if ((argc == 3 || argc == 4) && wcscmp(argv[1], L"--inspect-pe") == 0) {
+        int json_output = argc == 4 && wcscmp(argv[3], L"--json") == 0;
+        if (argc == 4 && !json_output) {
+            print_usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+        return run_pe_inspection(argv[2], json_output);
+    }
+
+    if (argc >= 2 && wcscmp(argv[1], L"--com-registry") == 0) {
+        return run_com_registry(argc, argv);
     }
 
     if (argc >= 3 && wcscmp(argv[1], L"--search") == 0) {
@@ -727,17 +1284,97 @@ int wmain(int argc, wchar_t **argv)
 
     if ((argc == 4 || argc == 5) && wcscmp(argv[1], L"--compare") == 0) {
         int json_output = argc == 5 && wcscmp(argv[4], L"--json") == 0;
+        int analysis_json = argc == 5 && wcscmp(argv[4], L"--analysis-json") == 0;
 
-        if (argc == 5 && !json_output) {
+        if (argc == 5 && !json_output && !analysis_json) {
             print_usage(argv[0]);
             return EXIT_FAILURE;
         }
 
-        return run_trace_comparison(argv[2], argv[3], json_output);
+        return run_trace_comparison(argv[2], argv[3], json_output, analysis_json);
     }
 
-    if ((argc == 3 || argc == 4) && wcscmp(argv[1], L"--inspect") == 0) {
-        return comtrace_inspect_etl(argv[2], argc == 4 ? argv[3] : L"100");
+    if (argc >= 3 && wcscmp(argv[1], L"--inspect") == 0) {
+        const wchar_t *pe_image_path = NULL;
+        BOOL analysis_json = FALSE;
+        BOOL pe_image_seen = FALSE;
+        BOOL process_id_seen = FALSE;
+        BOOL generation_seen = FALSE;
+        DWORD process_id = 0U;
+        ULONGLONG process_generation = 0ULL;
+        int option_index;
+
+        if (argc == 3)
+            return comtrace_inspect_etl(argv[2], L"100");
+
+        if (argc == 4 &&
+            wcscmp(argv[3], L"--analysis-json") != 0 &&
+            wcscmp(argv[3], L"--pe-image") != 0 &&
+            wcscmp(argv[3], L"--pid") != 0 &&
+            wcscmp(argv[3], L"--generation") != 0) {
+            return comtrace_inspect_etl(argv[2], argv[3]);
+        }
+
+        for (option_index = 3; option_index < argc; ++option_index) {
+            if (wcscmp(argv[option_index], L"--analysis-json") == 0) {
+                if (analysis_json) {
+                    fwprintf(stderr, L"Repeated --analysis-json option.\n");
+                    return EXIT_FAILURE;
+                }
+                analysis_json = TRUE;
+            } else if (wcscmp(argv[option_index], L"--pe-image") == 0) {
+                if (pe_image_seen || option_index + 1 >= argc ||
+                    argv[option_index + 1][0] == L'\0' ||
+                    wcsncmp(argv[option_index + 1], L"--", 2U) == 0) {
+                    fwprintf(stderr, L"--pe-image requires exactly one non-empty path.\n");
+                    return EXIT_FAILURE;
+                }
+                pe_image_seen = TRUE;
+                pe_image_path = argv[++option_index];
+            } else if (wcscmp(argv[option_index], L"--pid") == 0) {
+                ULONG parsed_process_id = 0U;
+                if (process_id_seen || option_index + 1 >= argc ||
+                    !parse_decimal_value(argv[option_index + 1], 0xFFFFFFFFUL, &parsed_process_id) ||
+                    parsed_process_id == 0U) {
+                    fwprintf(stderr, L"--pid requires one non-zero decimal process ID.\n");
+                    return EXIT_FAILURE;
+                }
+                process_id_seen = TRUE;
+                process_id = (DWORD)parsed_process_id;
+                ++option_index;
+            } else if (wcscmp(argv[option_index], L"--generation") == 0) {
+                if (generation_seen || option_index + 1 >= argc ||
+                    !parse_decimal_uint64(argv[option_index + 1], &process_generation)) {
+                    fwprintf(stderr, L"--generation requires one non-zero decimal process generation.\n");
+                    return EXIT_FAILURE;
+                }
+                generation_seen = TRUE;
+                ++option_index;
+            } else {
+                fwprintf(stderr, L"Unknown --inspect option: %ls\n", argv[option_index]);
+                return EXIT_FAILURE;
+            }
+        }
+
+        if (pe_image_seen) {
+            if (!analysis_json || !process_id_seen || !generation_seen) {
+                fwprintf(stderr, L"--pe-image requires --analysis-json, --pid, and --generation.\n");
+                return EXIT_FAILURE;
+            }
+            return comtrace_inspect_etl_analysis_json_with_pe(
+                argv[2], pe_image_path, process_id, process_generation);
+        }
+
+        if (process_id_seen || generation_seen) {
+            fwprintf(stderr, L"--pid and --generation can only be used with --pe-image.\n");
+            return EXIT_FAILURE;
+        }
+
+        if (analysis_json)
+            return comtrace_inspect_etl_analysis_json(argv[2]);
+
+        print_usage(argv[0]);
+        return EXIT_FAILURE;
     }
     if (argc == 4 && wcscmp(argv[1], L"--capture") == 0) {
         return comtrace_capture_com_perf(argv[2], argv[3]);
@@ -750,7 +1387,7 @@ int wmain(int argc, wchar_t **argv)
         }
 
         if (wcscmp(argv[1], L"--version") == 0) {
-            wprintf(L"ComTrace %hs\n", COMTRACE_VERSION);
+            wprintf(L"ComTrace %hs\n", COMTRACE_VERSION_STRING);
             return EXIT_SUCCESS;
         }
 

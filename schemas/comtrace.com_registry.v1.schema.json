@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:comtrace:com_registry:v1",
+  "title": "ComTrace COM Registry Inventory v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_id", "schema_version", "partial", "registry_errors", "truncated_values", "roots_scanned", "roots_missing", "entries"],
+  "properties": {
+    "schema_id": { "const": "comtrace.com_registry" },
+    "schema_version": { "const": 1 },
+    "partial": { "type": "boolean" },
+    "registry_errors": { "type": "integer", "minimum": 0 },
+    "truncated_values": { "type": "integer", "minimum": 0 },
+    "roots_scanned": { "type": "integer", "minimum": 0 },
+    "roots_missing": { "type": "integer", "minimum": 0 },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "hive", "view", "identifier", "fields", "present_fields", "expandable_fields", "truncated_fields"],
+        "properties": {
+          "kind": { "enum": ["clsid", "iid"] },
+          "hive": { "enum": ["HKCU", "HKLM"] },
+          "view": { "enum": [32, 64] },
+          "identifier": { "type": "string", "pattern": "^\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}$" },
+          "fields": { "type": "object", "additionalProperties": { "type": "string" } },
+          "present_fields": { "type": "integer", "minimum": 0, "maximum": 268435455 },
+          "expandable_fields": { "type": "integer", "minimum": 0, "maximum": 67108863 },
+          "truncated_fields": { "type": "integer", "minimum": 0, "maximum": 67108863 }
+        }
+      }
+    }
+  }
+}

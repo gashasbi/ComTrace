@@ -1,0 +1,11 @@
+# ETL semantic golden corpus v1
+
+This directory defines the versioned ETL semantic fixture corpus. Test cases generate ETL files on the Windows runner using ETW sessions and the checked-in provider manifests. The generated ETL files are deliberately not committed as golden binaries: their timestamps, process identifiers, clocks, buffer metadata, and machine-local context are expected to vary.
+
+The golden contract is semantic and stable. It records provider GUIDs, event IDs, TDH property paths and decoded values, positive and negative query expectations, COM lifetime and activation observations, DDE conversation/transaction expectations, and the correlation invariants that must remain true. Each generator-backed ETL case is executed by its existing CTest runner, which checks the generated trace. The manifest validator additionally prevents the versioned fixture catalogue from drifting away from those runnable assertions or from referencing unregistered tests and missing fixture sources.
+
+The corpus includes ETW-generated dynamic TDH values, fixed arrays, nested structures and custom schemas, COM identity metadata, COM lifetime instrumentation, native COM server activation/aggregation, and DDE instrumentation. The separate correlation contract set pins COM/OLE/RPC/RPCSS matching, endpoint lifecycle, ambiguity rejection, and cross-layer graph behavior.
+
+The fixture generation tests require elevated 64-bit Windows and some tests may report a privilege-based skip when run unelevated. A skip is not a pass. Real OS-provider OLE clipboard and drag/drop emission is validated separately by scripts/validate-real-trace.ps1 in interactive desktop mode; the fixture corpus does not pretend a generated IDataObject call proves that the Windows OLE Performance provider emitted an event.
+ 
+The v1 manifest also points to executable validation contracts for malformed TDH payloads and property metadata, deep-copy/invalid-source event-record handling, and strict CTRA validation/recovery for truncated and corrupted archives. These are native CTest cases rather than generated ETL files; they are part of the same versioned validation inventory so malformed-path coverage cannot silently disappear from the suite.

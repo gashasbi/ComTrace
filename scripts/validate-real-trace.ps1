@@ -29,6 +29,55 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function New-ProviderValidationStatus {
+    param(
+        [string]$ProviderGuid,
+        [UInt64]$EventsObserved,
+        [UInt64]$ClassifiedEventsInSample,
+        [bool]$RequiredForValidation,
+        [string]$Note,
+        [int]$SampleLimit = 10000,
+        [switch]$ClassificationNotMeasured
+    )
+
+    $sampleCapped = $EventsObserved -gt [UInt64]$SampleLimit
+    if ($EventsObserved -eq 0) {
+        $classificationStatus = "NOT_EMITTED"
+    }
+    elseif ($ClassificationNotMeasured) {
+        $classificationStatus = "PRESENT_NOT_MEASURED"
+    }
+    elseif ($sampleCapped -and $ClassifiedEventsInSample -eq 0) {
+        $classificationStatus = "PRESENT_UNCLASSIFIED_SAMPLE_CAPPED"
+    }
+    elseif ($sampleCapped -and $ClassifiedEventsInSample -lt [UInt64]$SampleLimit) {
+        $classificationStatus = "PARTIALLY_CLASSIFIED_SAMPLE_CAPPED"
+    }
+    elseif ($sampleCapped) {
+        $classificationStatus = "CLASSIFICATION_SAMPLE_CAPPED"
+    }
+    elseif ($ClassifiedEventsInSample -eq 0) {
+        $classificationStatus = "PRESENT_UNCLASSIFIED"
+    }
+    elseif ($ClassifiedEventsInSample -lt $EventsObserved) {
+        $classificationStatus = "PARTIALLY_CLASSIFIED"
+    }
+    else {
+        $classificationStatus = "CLASSIFIED"
+    }
+
+    return [ordered]@{
+        provider_guid = $ProviderGuid
+        required_for_validation = $RequiredForValidation
+        events_observed = $EventsObserved
+        classified_events_in_sample = $ClassifiedEventsInSample
+        search_sample_limit = $SampleLimit
+        search_sample_capped = $sampleCapped
+        classification_status = $classificationStatus
+        note = $Note
+    }
+}
+
 function ConvertTo-NativeArgument {
     param([string]$Argument)
 
@@ -205,6 +254,7 @@ $environmentInfo = [ordered]@{
 }
 $archivePath = Join-Path $OutputDirectory "comtrace-$runId.ctra"
 $inspectPath = Join-Path $OutputDirectory "comtrace-$runId-inspect.txt"
+$analysisJsonPath = Join-Path $OutputDirectory "comtrace-$runId-analysis.json"
 $searchPath = Join-Path $OutputDirectory "comtrace-$runId-com-search.txt"
 $oleSearchPath = Join-Path $OutputDirectory "comtrace-$runId-ole-search.txt"
 $rundownSearchPath = Join-Path $OutputDirectory "comtrace-$runId-com-rundown-search.txt"
@@ -413,9 +463,116 @@ else {
     }
 }
 
+Write-Host "Exporting ETL analysis JSON."
+$analysisJsonOutput = Invoke-NativeCommand -Executable $ComTraceExe -Arguments @("--inspect", $EtlPath, "--analysis-json") -Description "ETL analysis JSON export" -TimeoutSeconds $InspectionTimeoutSeconds
+Set-Content -LiteralPath $analysisJsonPath -Value $analysisJsonOutput -Encoding UTF8
+try {
+    $analysisDocument = $analysisJsonOutput | ConvertFrom-Json
+}
+catch {
+    throw "ETL analysis JSON could not be parsed: $($_.Exception.Message)"
+}
+if ($analysisDocument.schema_id -ne "comtrace.analysis" -or
+    $analysisDocument.schema_version -ne 1 -or
+    [string]::IsNullOrWhiteSpace([string]$analysisDocument.document_id) -or
+    $null -eq $analysisDocument.created_at -or
+    $analysisDocument.sources.Count -ne 1 -or
+    $analysisDocument.sources[0].kind -ne "etl" -or
+    $analysisDocument.evidence.Count -eq 0 -or
+    $analysisDocument.entities.Count -eq 0) {
+    throw "ETL analysis JSON omitted its schema, document metadata, ETL source, evidence, or derived entities. Review $analysisJsonPath"
+}
+
+$traceMetadata = $analysisDocument.sources[0].metadata
+$analysisTraceClockDomain = [string]$traceMetadata.trace_clock_domain
+$traceFrequencyText = [string]$traceMetadata.timestamp_frequency_hz
+$traceEventsLostText = [string]$traceMetadata.events_lost
+$traceBuffersLostText = [string]$traceMetadata.buffers_lost
+if ($analysisTraceClockDomain -ne "etw_qpc" -or
+    $traceFrequencyText -notmatch "^\d+$" -or [UInt64]$traceFrequencyText -eq 0 -or
+    $traceEventsLostText -notmatch "^\d+$" -or $traceBuffersLostText -notmatch "^\d+$") {
+    throw "ETL analysis JSON omitted valid QPC clock metadata or ETW loss counters. Review $analysisJsonPath"
+}
+$analysisTraceFrequencyHz = [UInt64]$traceFrequencyText
+$analysisEtlEventsLost = [UInt64]$traceEventsLostText
+$analysisEtlBuffersLost = [UInt64]$traceBuffersLostText
+
+$analysisSourceIds = @{}
+foreach ($source in $analysisDocument.sources) {
+    $sourceId = [string]$source.source_id
+    if ([string]::IsNullOrWhiteSpace($sourceId) -or $analysisSourceIds.ContainsKey($sourceId)) {
+        throw "ETL analysis JSON contains an empty or duplicate source ID: $sourceId"
+    }
+    $analysisSourceIds[$sourceId] = $true
+}
+
+$analysisEvidenceIds = @{}
+foreach ($evidence in $analysisDocument.evidence) {
+    $evidenceId = [string]$evidence.evidence_id
+    if ([string]::IsNullOrWhiteSpace($evidenceId) -or $analysisEvidenceIds.ContainsKey($evidenceId)) {
+        throw "ETL analysis JSON contains an empty or duplicate evidence ID: $evidenceId"
+    }
+    if ($null -eq $evidence.source_references -or $evidence.source_references.Count -eq 0) {
+        throw "ETL analysis evidence $evidenceId has no source references."
+    }
+    foreach ($reference in $evidence.source_references) {
+        $sourceId = [string]$reference.source_id
+        if (-not $analysisSourceIds.ContainsKey($sourceId)) {
+            throw "ETL analysis evidence $evidenceId refers to an unknown source: $sourceId"
+        }
+    }
+    $analysisEvidenceIds[$evidenceId] = $true
+}
+
+$analysisEntityIds = @{}
+foreach ($entity in $analysisDocument.entities) {
+    $entityId = [string]$entity.entity_id
+    if ([string]::IsNullOrWhiteSpace($entityId) -or $analysisEntityIds.ContainsKey($entityId)) {
+        throw "ETL analysis JSON contains an empty or duplicate entity ID: $entityId"
+    }
+    foreach ($evidenceId in @($entity.evidence_ids)) {
+        if (-not [string]::IsNullOrWhiteSpace([string]$evidenceId) -and
+            -not $analysisEvidenceIds.ContainsKey([string]$evidenceId)) {
+            throw "ETL analysis entity $entityId refers to unknown evidence: $evidenceId"
+        }
+    }
+    $analysisEntityIds[$entityId] = $true
+}
+
+$analysisRelationshipIds = @{}
+foreach ($relationship in $analysisDocument.relationships) {
+    $relationshipId = [string]$relationship.relationship_id
+    if ([string]::IsNullOrWhiteSpace($relationshipId) -or
+        $analysisRelationshipIds.ContainsKey($relationshipId)) {
+        throw "ETL analysis JSON contains an empty or duplicate relationship ID: $relationshipId"
+    }
+    if (-not $analysisEntityIds.ContainsKey([string]$relationship.source_entity_id) -or
+        -not $analysisEntityIds.ContainsKey([string]$relationship.target_entity_id)) {
+        throw "ETL analysis relationship $relationshipId has an unresolved entity endpoint."
+    }
+    if ($null -eq $relationship.evidence_ids -or $relationship.evidence_ids.Count -eq 0) {
+        throw "ETL analysis relationship $relationshipId has no evidence references."
+    }
+    foreach ($evidenceId in $relationship.evidence_ids) {
+        if (-not $analysisEvidenceIds.ContainsKey([string]$evidenceId)) {
+            throw "ETL analysis relationship $relationshipId refers to unknown evidence: $evidenceId"
+        }
+    }
+    $analysisRelationshipIds[$relationshipId] = $true
+}
+
+$analysisEntityCount = [UInt64]$analysisDocument.entities.Count
+$analysisEvidenceCount = [UInt64]$analysisDocument.evidence.Count
+$analysisRelationshipCount = [UInt64]$analysisDocument.relationships.Count
+$analysisRuntimeModuleCount = [UInt64]@($analysisDocument.entities | Where-Object { $_.type -eq "runtime_module_event" }).Count
+if ($captureNewTrace -and $analysisRuntimeModuleCount -eq 0) {
+    throw "The fresh ETL capture contained no kernel image load/unload observations. Review $analysisJsonPath and confirm the system logger enabled EVENT_TRACE_FLAG_IMAGE_LOAD."
+}
+Remove-Variable analysisJsonOutput, analysisDocument
+
 $rpcTimelineMatch = [regex]::Match(
     $inspectOutput,
-    "(?ms)RPC call timeline summary.*?RPC timeline records:\s*(\d+).*?Matched RPC calls:\s*(\d+).*?Matched by ActivityId:\s*(\d+).*?Matched by RelatedActivityId:\s*(\d+).*?Matched by process/thread/operation:\s*(\d+).*?Incomplete RPC starts:\s*(\d+).*?Unmatched RPC stops:\s*(\d+).*?RPC events without ActivityId:\s*(\d+).*?Correlated client/server calls:\s*(\d+).*?Ambiguous client/server candidates:\s*(\d+).*?Failed RPC calls:\s*(\d+).*?RPC calls without status:\s*(\d+).*?Invalid duration timestamp orders:\s*(\d+).*?Linked RPCSS endpoints:\s*(\d+).*?Ambiguous RPCSS endpoint links:\s*(\d+).*?Linked COM operations:\s*(\d+).*?Ambiguous COM operation links:\s*(\d+).*?Ambiguous RPC stop matches:\s*(\d+)"
+    "(?ms)RPC call timeline summary.*?RPC timeline records:\s*(\d+).*?Matched RPC calls:\s*(\d+).*?Matched by ActivityId:\s*(\d+).*?Matched by RelatedActivityId:\s*(\d+).*?Matched by process/thread/operation:\s*(\d+).*?Incomplete RPC starts:\s*(\d+).*?Unmatched RPC stops:\s*(\d+).*?RPC events without ActivityId:\s*(\d+).*?Correlated client/server calls:\s*(\d+).*?Correlated by endpoint/time:\s*(\d+).*?Ambiguous client/server candidates:\s*(\d+).*?Failed RPC calls:\s*(\d+).*?RPC calls without status:\s*(\d+).*?Invalid duration timestamp orders:\s*(\d+).*?Linked RPCSS endpoints:\s*(\d+).*?Ambiguous RPCSS endpoint links:\s*(\d+).*?Linked COM operations:\s*(\d+).*?Ambiguous COM operation links:\s*(\d+).*?Ambiguous RPC stop matches:\s*(\d+)"
 )
 if (-not $rpcTimelineMatch.Success) {
     throw "The RPC call timeline summary did not contain all correlation and outcome counters. Review $inspectPath"
@@ -430,15 +587,16 @@ $rpcTimelineIncompleteStarts = [UInt64]::Parse($rpcTimelineMatch.Groups[6].Value
 $rpcTimelineUnmatchedStops = [UInt64]::Parse($rpcTimelineMatch.Groups[7].Value)
 $rpcTimelineMissingActivity = [UInt64]::Parse($rpcTimelineMatch.Groups[8].Value)
 $rpcClientServerCorrelations = [UInt64]::Parse($rpcTimelineMatch.Groups[9].Value)
-$rpcClientServerAmbiguous = [UInt64]::Parse($rpcTimelineMatch.Groups[10].Value)
-$rpcFailedCalls = [UInt64]::Parse($rpcTimelineMatch.Groups[11].Value)
-$rpcCallsWithoutStatus = [UInt64]::Parse($rpcTimelineMatch.Groups[12].Value)
-$rpcInvalidDurations = [UInt64]::Parse($rpcTimelineMatch.Groups[13].Value)
-$rpcLinkedEndpoints = [UInt64]::Parse($rpcTimelineMatch.Groups[14].Value)
-$rpcAmbiguousEndpointLinks = [UInt64]::Parse($rpcTimelineMatch.Groups[15].Value)
-$rpcLinkedComOperations = [UInt64]::Parse($rpcTimelineMatch.Groups[16].Value)
-$rpcAmbiguousComLinks = [UInt64]::Parse($rpcTimelineMatch.Groups[17].Value)
-$rpcAmbiguousStops = [UInt64]::Parse($rpcTimelineMatch.Groups[18].Value)
+$rpcClientServerEndpointTimeCorrelations = [UInt64]::Parse($rpcTimelineMatch.Groups[10].Value)
+$rpcClientServerAmbiguous = [UInt64]::Parse($rpcTimelineMatch.Groups[11].Value)
+$rpcFailedCalls = [UInt64]::Parse($rpcTimelineMatch.Groups[12].Value)
+$rpcCallsWithoutStatus = [UInt64]::Parse($rpcTimelineMatch.Groups[13].Value)
+$rpcInvalidDurations = [UInt64]::Parse($rpcTimelineMatch.Groups[14].Value)
+$rpcLinkedEndpoints = [UInt64]::Parse($rpcTimelineMatch.Groups[15].Value)
+$rpcAmbiguousEndpointLinks = [UInt64]::Parse($rpcTimelineMatch.Groups[16].Value)
+$rpcLinkedComOperations = [UInt64]::Parse($rpcTimelineMatch.Groups[17].Value)
+$rpcAmbiguousComLinks = [UInt64]::Parse($rpcTimelineMatch.Groups[18].Value)
+$rpcAmbiguousStops = [UInt64]::Parse($rpcTimelineMatch.Groups[19].Value)
 
 $rpcTimelineMatchTotal = $rpcTimelineMatchedByActivity +
                          $rpcTimelineMatchedByRelatedActivity +
@@ -564,6 +722,10 @@ if (-not $match.Success) {
 }
 
 $comEventCount = [UInt64]::Parse($match.Groups[1].Value)
+$comClassifiedEventCount = [regex]::Matches($searchOutput, "(?im)^\s*com_event=").Count
+if ($comClassifiedEventCount -gt $comEventCount) {
+    throw "COM classified event count exceeds the provider event total."
+}
 if ($comEventCount -eq 0) {
     throw "No COM Performance events were found in the ETL. Review the capture conditions and $searchPath"
 }
@@ -617,6 +779,10 @@ if (-not $oleEventMatch.Success -or -not $oleSummaryMatch.Success) {
 }
 
 $oleEventCount = [UInt64]::Parse($oleEventMatch.Groups[1].Value)
+$oleClassifiedEventCount = [regex]::Matches($oleSearchOutput, "(?im)^\s*ole_event=").Count
+if ($oleClassifiedEventCount -gt $oleEventCount) {
+    throw "OLE classified event count exceeds the provider event total."
+}
 $oleValidationStatus = "PASS"
 $oleClipboardOperations = [UInt64]::Parse($oleSummaryMatch.Groups[1].Value)
 $oleDragDropOperations = [UInt64]::Parse($oleSummaryMatch.Groups[2].Value)
@@ -639,13 +805,15 @@ $oleDataObjectPropertyCount = [regex]::Matches(
     "(?im)^\s*property\[\d+\] name=[^\r\n]*DataObject"
 ).Count
 
-if (($oleEventCount -eq 0 -or
-     ($oleClipboardOperations -eq 0 -and $oleDragDropOperations -eq 0)) -and $AllowMissingOleEvents) {
+if ($oleEventCount -eq 0 -and $AllowMissingOleEvents) {
     $oleValidationStatus = "NOT_EMITTED"
-    Write-Warning "The OLE-Perf provider emitted no clipboard or drag-and-drop lifecycle events on this Windows environment. OLE unit tests remain enabled."
-} elseif ($oleEventCount -eq 0 -or
-          ($oleClipboardOperations -eq 0 -and $oleDragDropOperations -eq 0) -or
-          $oleTimelineMatched -eq 0) {
+    Write-Warning "The OLE-Perf provider emitted no events on this Windows environment. OLE unit tests remain enabled."
+} elseif ($oleEventCount -eq 0) {
+    throw "The OLE-Perf provider emitted no events. Review capture conditions and $oleSearchPath"
+} elseif ($oleClipboardOperations -eq 0 -and $oleDragDropOperations -eq 0 -and $AllowMissingOleEvents) {
+    $oleValidationStatus = "PRESENT_NO_SUPPORTED_LIFECYCLE_EVENTS"
+    Write-Warning "The OLE-Perf provider emitted events, but no supported clipboard or drag-and-drop lifecycle event was observed. This is not classified as NOT_EMITTED."
+} elseif ($oleClipboardOperations -eq 0 -and $oleDragDropOperations -eq 0 -or $oleTimelineMatched -eq 0) {
     throw "OLE validation requires at least one clipboard or drag-and-drop operation and a matched start/stop pair. Review $oleSearchPath"
 }
 
@@ -691,6 +859,10 @@ if (-not $comRuntimeEventMatch.Success) {
     throw "The COMRuntime search output did not contain an event count. Review $comRuntimeSearchPath"
 }
 $comRuntimeEventCount = [UInt64]::Parse($comRuntimeEventMatch.Groups[1].Value)
+$comRuntimeClassifiedEventCount = [regex]::Matches($comRuntimeSearchOutput, "(?im)^\s*com_runtime_event=").Count
+if ($comRuntimeClassifiedEventCount -gt $comRuntimeEventCount) {
+    throw "COMRuntime classified event count exceeds the provider event total."
+}
 $comRuntimeStubRundownCount = [regex]::Matches(
     $comRuntimeSearchOutput,
     "(?im)^\s*com_runtime_event=PrematureStubRundown"
@@ -715,6 +887,10 @@ $rpcClientCallStopCount = [regex]::Matches(
     $rpcSearchOutput,
     "(?im)^\s*rpc_event=RpcClientCall phase=stop"
 ).Count
+$rpcClientCallStopDiagnosticCount = [regex]::Matches(
+    $rpcSearchOutput,
+    "(?im)^\s*rpc_event=RpcClientCallStopDiagnostic phase=diagnostic"
+).Count
 $rpcServerCallStartCount = [regex]::Matches(
     $rpcSearchOutput,
     "(?im)^\s*rpc_event=RpcServerCall phase=start"
@@ -737,6 +913,7 @@ $rpcFunctionTraceEndpointCount = [regex]::Matches(
 ).Count
 $rpcBreakdownTotal = $rpcClientCallStartCount +
                      $rpcClientCallStopCount +
+                     $rpcClientCallStopDiagnosticCount +
                      $rpcServerCallStartCount +
                      $rpcServerCallStopCount +
                      $rpcFunctionTraceStartCount +
@@ -765,6 +942,9 @@ $rpcssClassifiedEventCount = [regex]::Matches(
     $rpcssSearchOutput,
     "(?im)^\s*rpcss_event="
 ).Count
+if ($rpcssClassifiedEventCount -gt $rpcssEventCount) {
+    throw "RPCSS classified event count exceeds the provider event total."
+}
 
 Write-Host "Converting ETL to CTRA."
 $archiveOutput = Invoke-NativeCommand -Executable $ComTraceArchiveExe -Arguments @($EtlPath, $archivePath) -Description "ETL to CTRA conversion"
@@ -836,11 +1016,32 @@ if ($captureNewTrace) {
     $oleFixtureReport = $oleFixturePath
 }
 
+$providerValidation = [ordered]@{
+    com_performance = New-ProviderValidationStatus -ProviderGuid "{B8D6861B-D20F-4EEC-BBAE-87E0DD80602B}" -EventsObserved $comEventCount -ClassifiedEventsInSample $comClassifiedEventCount -RequiredForValidation $true -Note "Required native COM Performance event stream; event classification counts are bounded by the search sample."
+    ole_performance = New-ProviderValidationStatus -ProviderGuid "{84958368-7DA7-49A0-B33D-07FABB879626}" -EventsObserved $oleEventCount -ClassifiedEventsInSample $oleClassifiedEventCount -RequiredForValidation (-not $AllowMissingOleEvents) -Note "Interactive validation requires supported clipboard or drag-and-drop lifecycle pairs. PRESENT_NO_SUPPORTED_LIFECYCLE_EVENTS is distinct from NOT_EMITTED."
+    com_rundown = New-ProviderValidationStatus -ProviderGuid $rundownProviderGuid -EventsObserved $rundownEventCount -ClassifiedEventsInSample 0 -RequiredForValidation $false -Note "Provider event count and extracted OID/IID/IPID observations are recorded; event classification coverage is not measured." -ClassificationNotMeasured
+    com_runtime = New-ProviderValidationStatus -ProviderGuid $comRuntimeProviderGuid -EventsObserved $comRuntimeEventCount -ClassifiedEventsInSample $comRuntimeClassifiedEventCount -RequiredForValidation $false -Note "Optional COMRuntime classification includes manifest-recognized events such as PrematureStubRundown."
+    rpc = New-ProviderValidationStatus -ProviderGuid $rpcProviderGuid -EventsObserved $rpcEventCount -ClassifiedEventsInSample $rpcClassifiedEventCount -RequiredForValidation $captureNewTrace -Note "FunctionTrace records are counted separately from RPC client/server call events."
+    rpcss = New-ProviderValidationStatus -ProviderGuid $rpcssProviderGuid -EventsObserved $rpcssEventCount -ClassifiedEventsInSample $rpcssClassifiedEventCount -RequiredForValidation $false -Note "Optional RPCSS interface-registration event classification."
+}
+
 $summary = [ordered]@{
+    schema_id = "comtrace.validation"
+    schema_version = 1
     result = "PASS"
+    provider_validation = $providerValidation
     environment = $environmentInfo
     etl_path = $EtlPath
     archive_path = $archivePath
+    analysis_json_path = $analysisJsonPath
+    analysis_entities = $analysisEntityCount
+    analysis_evidence = $analysisEvidenceCount
+    analysis_relationships = $analysisRelationshipCount
+    analysis_runtime_module_events = $analysisRuntimeModuleCount
+    analysis_trace_clock_domain = $analysisTraceClockDomain
+    analysis_trace_frequency_hz = $analysisTraceFrequencyHz
+    analysis_etl_events_lost = $analysisEtlEventsLost
+    analysis_etl_buffers_lost = $analysisEtlBuffersLost
     events = $report.left.events
     event_types = $report.left.event_types
     process_start_events = $processStartCount
@@ -849,6 +1050,7 @@ $summary = [ordered]@{
     process_graph_known_generations = $processGraphKnownGenerations
     process_graph_unknown_generations = $processGraphUnknownGenerations
     com_events = $comEventCount
+    com_classified_events = $comClassifiedEventCount
     com_rundown_validation_status = $rundownValidationStatus
     com_rundown_events = $rundownEventCount
     com_rundown_identity_values_reported = $rundownIdentityValueCount
@@ -858,6 +1060,7 @@ $summary = [ordered]@{
     rpc_classified_events = $rpcClassifiedEventCount
     rpc_client_call_start_events = $rpcClientCallStartCount
     rpc_client_call_stop_events = $rpcClientCallStopCount
+    rpc_client_call_stop_diagnostic_events = $rpcClientCallStopDiagnosticCount
     rpc_server_call_start_events = $rpcServerCallStartCount
     rpc_server_call_stop_events = $rpcServerCallStopCount
     rpc_function_trace_start_events = $rpcFunctionTraceStartCount
@@ -874,6 +1077,7 @@ $summary = [ordered]@{
     rpc_timeline_unmatched_stops = $rpcTimelineUnmatchedStops
     rpc_timeline_missing_activity_id = $rpcTimelineMissingActivity
     rpc_client_server_correlations = $rpcClientServerCorrelations
+    rpc_client_server_correlations_by_endpoint_time = $rpcClientServerEndpointTimeCorrelations
     rpc_client_server_ambiguous = $rpcClientServerAmbiguous
     rpc_failed_calls = $rpcFailedCalls
     rpc_calls_without_status = $rpcCallsWithoutStatus
@@ -903,6 +1107,7 @@ $summary = [ordered]@{
     rpcss_duplicate_registrations = $rpcssDuplicateRegistrations
     ole_validation_status = $oleValidationStatus
     ole_events = $oleEventCount
+    ole_classified_events = $oleClassifiedEventCount
     ole_clipboard_operations = $oleClipboardOperations
     ole_drag_drop_operations = $oleDragDropOperations
     ole_do_drag_drop_invocations = $oleDoDragDropInvocations
@@ -950,25 +1155,25 @@ Write-Host "Kernel Process Start events: $processStartCount"
 Write-Host "Kernel Process End events: $processEndCount"
 Write-Host "Kernel Process decode failures: $processDecodeFailures"
 Write-Host "Graph Process generations: known=$processGraphKnownGenerations unknown=$processGraphUnknownGenerations"
-Write-Host "COM Performance events: $comEventCount"
+Write-Host "COM Performance events: $comEventCount (classified=$comClassifiedEventCount)"
 Write-Host "COM rundown validation status: $rundownValidationStatus"
 Write-Host "COM rundown events: $rundownEventCount"
 Write-Host "COM rundown identity values reported: $rundownIdentityValueCount"
-Write-Host "COMRuntime events: $comRuntimeEventCount"
+Write-Host "COMRuntime events: $comRuntimeEventCount (classified=$comRuntimeClassifiedEventCount)"
 Write-Host "COM PrematureStubRundown events: $comRuntimeStubRundownCount"
 Write-Host "RPC events: $rpcEventCount (classified=$rpcClassifiedEventCount)"
-Write-Host "RPC client calls: start=$rpcClientCallStartCount stop=$rpcClientCallStopCount"
+Write-Host "RPC client calls: start=$rpcClientCallStartCount stop=$rpcClientCallStopCount stop_diagnostics=$rpcClientCallStopDiagnosticCount"
 Write-Host "RPC server calls: start=$rpcServerCallStartCount stop=$rpcServerCallStopCount"
 Write-Host "RPC FunctionTrace: start=$rpcFunctionTraceStartCount stop=$rpcFunctionTraceStopCount endpoint=$rpcFunctionTraceEndpointCount"
 Write-Host "RPCSS events: $rpcssEventCount (classified=$rpcssClassifiedEventCount)"
 Write-Host "RPC timeline: records=$rpcTimelineRecords matched=$rpcTimelineMatched incomplete=$rpcTimelineIncompleteStarts unmatched_stops=$rpcTimelineUnmatchedStops"
-Write-Host "RPC client/server correlations: $rpcClientServerCorrelations ambiguous=$rpcClientServerAmbiguous"
+Write-Host "RPC client/server correlations: $rpcClientServerCorrelations (endpoint/time=$rpcClientServerEndpointTimeCorrelations) ambiguous=$rpcClientServerAmbiguous"
 Write-Host "RPC evidence links: RPCSS endpoints=$rpcLinkedEndpoints COM operations=$rpcLinkedComOperations"
 Write-Host "RPC outcomes: failed=$rpcFailedCalls missing_status=$rpcCallsWithoutStatus invalid_duration=$rpcInvalidDurations ambiguous_stops=$rpcAmbiguousStops"
 Write-Host "RPCSS endpoint catalog: records=$rpcssEndpointRecords active=$rpcssActiveRegistrations unmatched_unregistrations=$rpcssUnmatchedUnregistrations"
 Write-Host "Protocol graph: rpc_calls=$rpcGraphCalls rpc_pairs=$rpcGraphPairs rpc_com_links=$rpcComGraphLinks dde_exchanges=$ddeGraphExchanges dde_callbacks=$ddeGraphCallbacks dde_callback_links=$ddeGraphCallbackLinks ole_data_objects=$oleDataObjectLinks"
 Write-Host "OLE validation status: $oleValidationStatus"
-Write-Host "OLE Performance events: $oleEventCount"
+Write-Host "OLE Performance events: $oleEventCount (classified=$oleClassifiedEventCount)"
 Write-Host "OLE clipboard operations: $oleClipboardOperations"
 Write-Host "OLE drag and drop operations: $oleDragDropOperations (DoDragDrop=$oleDoDragDropInvocations)"
 Write-Host "OLE start/stop pairs matched: $oleTimelineMatched"
