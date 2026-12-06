@@ -4,10 +4,22 @@ param(
     [string]$AbiProbeExe,
     [Parameter(Mandatory = $true)]
     [string]$OutputPath,
-    [string]$HeaderDirectory = (Join-Path (Split-Path $PSScriptRoot -Parent) "include")
+    [string]$HeaderDirectory
 )
 
 $ErrorActionPreference = "Stop"
+
+if ([string]::IsNullOrWhiteSpace($HeaderDirectory)) {
+    $scriptDirectory = $PSScriptRoot
+    if ([string]::IsNullOrWhiteSpace($scriptDirectory)) {
+        $scriptPath = $MyInvocation.MyCommand.Path
+        if ([string]::IsNullOrWhiteSpace($scriptPath)) {
+            throw "Unable to determine the ABI exporter script directory."
+        }
+        $scriptDirectory = Split-Path -Path $scriptPath -Parent
+    }
+    $HeaderDirectory = Join-Path (Split-Path -Path $scriptDirectory -Parent) "include"
+}
 
 $probe = (Resolve-Path -LiteralPath $AbiProbeExe -ErrorAction Stop).Path
 if (-not (Test-Path -LiteralPath $probe -PathType Leaf)) {
