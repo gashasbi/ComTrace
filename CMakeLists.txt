@@ -722,6 +722,7 @@ if(BUILD_TESTING)
                 "-DCOMTRACE_ARCHIVE_FIXTURE_EXE=$<TARGET_FILE:ComTraceArchiveTestFixture>"
                 "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/archive-cli-tests"
                 "-DCASE=${case_name}"
+                "-DEXPECTED_VERSION=${PROJECT_VERSION}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/archive_cli_case.cmake"
         )
     endforeach()
