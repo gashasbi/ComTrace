@@ -231,6 +231,44 @@ static ULONG STDMETHODCALLTYPE drop_target_release(IDropTarget *drop_target_ifac
     return (ULONG)references;
 }
 
+static void print_drag_data_formats(IDataObject *data_object)
+{
+    IEnumFORMATETC *enumerator = NULL;
+    HRESULT result;
+
+    result = data_object->lpVtbl->EnumFormatEtc(data_object, DATADIR_GET, &enumerator);
+    printf("OLE DragEnter: EnumFormatEtc=0x%08lx\\n", (unsigned long)result);
+    if (FAILED(result) || enumerator == NULL) {
+        fflush(stdout);
+        return;
+    }
+
+    for (;;) {
+        FORMATETC advertised_format;
+        ULONG fetched = 0U;
+
+        ZeroMemory(&advertised_format, sizeof(advertised_format));
+        result = enumerator->lpVtbl->Next(enumerator, 1U, &advertised_format, &fetched);
+        if (result != S_OK || fetched != 1U) {
+            break;
+        }
+
+        printf(
+            "OLE DragEnter: format=%u tymed=0x%08lx aspect=0x%08lx lindex=%ld\\n",
+            (unsigned int)advertised_format.cfFormat,
+            (unsigned long)advertised_format.tymed,
+            (unsigned long)advertised_format.dwAspect,
+            (long)advertised_format.lindex
+        );
+        if (advertised_format.ptd != NULL) {
+            CoTaskMemFree(advertised_format.ptd);
+        }
+    }
+
+    enumerator->lpVtbl->Release(enumerator);
+    fflush(stdout);
+}
+
 static HRESULT STDMETHODCALLTYPE drop_target_drag_enter(
     IDropTarget *drop_target_iface,
     IDataObject *data_object,
@@ -252,11 +290,24 @@ static HRESULT STDMETHODCALLTYPE drop_target_drag_enter(
     format.dwAspect = DVASPECT_CONTENT;
     format.lindex = -1;
     format.tymed = TYMED_HGLOBAL;
-    drag_drop_format_available =
-        SUCCEEDED(data_object->lpVtbl->QueryGetData(data_object, &format));
+    {
+        HRESULT query_result = data_object->lpVtbl->QueryGetData(data_object, &format);
+        drag_drop_format_available = SUCCEEDED(query_result);
+        printf(
+            "OLE DragEnter: CF_HDROP QueryGetData=0x%08lx accepted=%s\\n",
+            (unsigned long)query_result,
+            drag_drop_format_available ? "true" : "false"
+        );
+        if (!drag_drop_format_available) {
+            print_drag_data_formats(data_object);
+        }
+    }
     if (drag_drop_format_available) {
         *effect = DROPEFFECT_COPY;
+    } else {
+        *effect = DROPEFFECT_NONE;
     }
+    fflush(stdout);
     return S_OK;
 }
 
@@ -310,6 +361,8 @@ static HRESULT STDMETHODCALLTYPE drop_target_drop(
     format.tymed = TYMED_HGLOBAL;
     ZeroMemory(&medium, sizeof(medium));
     result = data_object->lpVtbl->GetData(data_object, &format, &medium);
+    printf("OLE Drop: CF_HDROP GetData=0x%08lx\\n", (unsigned long)result);
+    fflush(stdout);
     if (FAILED(result)) {
         drag_drop_format_available = FALSE;
         return result;
