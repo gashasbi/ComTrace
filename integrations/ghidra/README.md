@@ -1,7 +1,7 @@
 # ComTrace for Ghidra
 
 ## Install
-1. Download the ComTrace Ghidra extension ZIP.
+1. [Download ComTrace-Ghidra.zip](releases/ComTrace-Ghidra.zip).
 2. In Ghidra, open **File → Install Extensions**.
 3. Click **+**, select the ZIP, enable **ComTrace**, and click **Apply**.
 4. Restart Ghidra.
