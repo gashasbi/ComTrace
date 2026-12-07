@@ -2,8 +2,13 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
+    paths:
+      - "CMakeLists.txt"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
     inputs:
       tag:
@@ -23,33 +28,75 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
 
+      - name: Determine release tag
+        id: release
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $releaseTag = $env:INPUT_TAG
+          if ([string]::IsNullOrWhiteSpace($releaseTag)) {
+            if ($env:GITHUB_REF -eq "refs/heads/main") {
+              $cmakeLists = Get-Content -LiteralPath "CMakeLists.txt" -Raw
+              $match = [regex]::Match($cmakeLists, '(?m)^project\(ComTrace VERSION ([0-9]+\.[0-9]+\.[0-9]+)\s')
+              if (-not $match.Success) {
+                throw "Unable to determine the ComTrace project version from CMakeLists.txt."
+              }
+              $releaseTag = "v$($match.Groups[1].Value)"
+            } else {
+              $releaseTag = $env:GITHUB_REF_NAME
+            }
+          }
+          if ($releaseTag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "Invalid release tag: $releaseTag"
+          }
+          $publish = "true"
+          if ($env:GITHUB_REF -eq "refs/heads/main") {
+            $existingTag = git ls-remote --tags origin "refs/tags/$releaseTag"
+            if ($LASTEXITCODE -ne 0) {
+              throw "Unable to check whether release tag $releaseTag already exists."
+            }
+            if (-not [string]::IsNullOrWhiteSpace(($existingTag | Out-String).Trim())) {
+              Write-Host "Release $releaseTag already exists; no release will be overwritten."
+              $publish = "false"
+            }
+          }
+          "tag=$releaseTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "publish=$publish" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       - name: Configure
+        if: steps.release.outputs.publish == 'true'
         run: cmake --preset windows-vs2022-x64
 
       - name: Build Release
+        if: steps.release.outputs.publish == 'true'
         run: cmake --build --preset windows-vs2022-x64-release --parallel
 
       - name: Run Release tests
+        if: steps.release.outputs.publish == 'true'
         run: ctest --preset windows-vs2022-x64-release
 
       - name: Package executable and generate SHA-256 checksums
+        if: steps.release.outputs.publish == 'true'
         shell: pwsh
         env:
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
           $configurationDir = Join-Path $env:GITHUB_WORKSPACE 'out/build/windows-vs2022-x64/Release'
           $packageScript = Join-Path $env:GITHUB_WORKSPACE 'scripts/package-release.ps1'
           & $packageScript -ConfigurationDirectory $configurationDir -ReleaseTag $env:RELEASE_TAG -OutputDirectory $env:GITHUB_WORKSPACE
 
       - name: Publish GitHub Release
+        if: steps.release.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
-          generate_release_notes: false
-          body: ""
+          tag_name: ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ComTrace ${{ steps.release.outputs.tag }}
+          generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            ComTrace-${{ inputs.tag || github.ref_name }}-win-x64.zip
+            ComTrace-${{ steps.release.outputs.tag }}-win-x64.zip
             ComTrace.exe
             ComTraceArchive.exe
             ComTraceOleActivityFixture.exe

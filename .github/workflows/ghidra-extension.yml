@@ -1,0 +1,108 @@
+name: Ghidra Extension
+
+on:
+  push:
+    branches:
+      - dev
+    paths:
+      - "integrations/ghidra/**"
+      - ".github/workflows/ghidra-extension.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ghidra-dev-prerelease
+  cancel-in-progress: false
+
+jobs:
+  build-test-release:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Check out dev
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.9.3"
+
+      - name: Download and verify Ghidra
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "ghidra_12.2_PUBLIC_20261016.zip"
+          $url = "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip"
+          $expectedSha256 = "2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "Ghidra archive SHA-256 mismatch: $actualSha256"
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          $installDir = Join-Path $env:RUNNER_TEMP "ghidra_12.2_PUBLIC"
+          if (-not (Test-Path -LiteralPath (Join-Path $installDir "support/buildExtension.gradle") -PathType Leaf)) {
+            throw "Ghidra extension build support was not found after extraction."
+          }
+          "GHIDRA_INSTALL_DIR=$installDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Run extension tests
+        shell: pwsh
+        working-directory: integrations/ghidra/extension
+        run: |
+          gradle clean test
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Build extension package
+        shell: pwsh
+        run: |
+          & ./integrations/ghidra/build.ps1 -GhidraInstallDir $env:GHIDRA_INSTALL_DIR
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          $source = "./integrations/ghidra/extension/dist/ComTrace-Ghidra-0.1.0-Ghidra-12.2.zip"
+          if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw "The Ghidra extension package was not created."
+          }
+          $asset = Join-Path $env:RUNNER_TEMP "ComTrace-Ghidra.zip"
+          Copy-Item -LiteralPath $source -Destination $asset -Force
+          if ((Get-Item -LiteralPath $asset).Length -le 0) {
+            throw "The Ghidra extension package is empty."
+          }
+
+      - name: Point the dev installer tag at this tested commit
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag --force ghidra-dev "$env:GITHUB_SHA"
+          git push --force origin refs/tags/ghidra-dev
+
+      - name: Publish or update the dev pre-release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ghidra-dev
+          target_commitish: ${{ github.sha }}
+          name: ComTrace Ghidra (dev)
+          body: |
+            Automatically built and tested from the `dev` branch.
+
+            Commit: ${{ github.sha }}
+
+            Download `ComTrace-Ghidra.zip` and install it through Ghidra's **File → Install Extensions** menu.
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: ${{ runner.temp }}/ComTrace-Ghidra.zip
