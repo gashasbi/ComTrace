@@ -58,6 +58,7 @@ elseif(CASE STREQUAL "version")
 
     string(CONCAT combined "${output}" "${error}")
     string(REGEX REPLACE "[ \t\r\n]+" " " normalized "${combined}")
+    string(STRIP "${normalized}" normalized)
 
     if(NOT "${result}" STREQUAL "0")
         message(FATAL_ERROR "Version command failed: ${combined}")
