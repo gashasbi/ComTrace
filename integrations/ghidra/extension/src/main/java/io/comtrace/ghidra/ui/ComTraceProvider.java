@@ -40,6 +40,7 @@ import io.comtrace.ghidra.mapping.PeAddressMapper.Mapping;
 import io.comtrace.ghidra.mapping.PeAddressMapper.MappingResult;
 import io.comtrace.ghidra.model.AnalysisDocument;
 import io.comtrace.ghidra.process.ComTraceCommand;
+import io.comtrace.ghidra.process.ComTraceExecutableLocator;
 import io.comtrace.ghidra.process.ComTraceRunner;
 
 public final class ComTraceProvider extends ComponentProvider {
@@ -69,6 +70,7 @@ public final class ComTraceProvider extends ComponentProvider {
     private JButton peButton;
     private JButton annotateButton;
     private JButton navigateButton;
+    private Path comTraceExecutable;
     private AnalysisDocument document;
     private Program currentProgram;
     private boolean busy;
@@ -76,8 +78,9 @@ public final class ComTraceProvider extends ComponentProvider {
     public ComTraceProvider(Tool tool, ComTracePlugin plugin) {
         super(tool, "ComTrace Analysis", "ComTrace");
         this.plugin = plugin;
+        executableField.setEditable(false);
         buildUi();
-        executableField.setText(preferences.get(PREF_EXECUTABLE, ""));
+        discoverExecutable();
     }
 
     @Override
@@ -104,13 +107,13 @@ public final class ComTraceProvider extends ComponentProvider {
         c.gridx = 0;
         c.gridy = 0;
         c.weightx = 0;
-        top.add(new JLabel("ComTrace.exe:"), c);
+        top.add(new JLabel("Engine:"), c);
         c.gridx = 1;
         c.weightx = 1;
         top.add(executableField, c);
         c.gridx = 2;
         c.weightx = 0;
-        JButton browseExecutable = new JButton("Browse...");
+        JButton browseExecutable = new JButton("Locate...");
         browseExecutable.addActionListener(event -> chooseExecutable());
         top.add(browseExecutable, c);
 
@@ -130,13 +133,13 @@ public final class ComTraceProvider extends ComponentProvider {
         importButton = new JButton("Import JSON");
         etlButton = new JButton("Analyze ETL");
         ctraButton = new JButton("Analyze CTRA");
-        peButton = new JButton("Inspect PE");
+        peButton = new JButton("Inspect Active PE");
         annotateButton = new JButton("Apply PE labels");
         navigateButton = new JButton("Go to selected");
         importButton.addActionListener(event -> chooseAnalysisJson());
         etlButton.addActionListener(event -> chooseEtl());
         ctraButton.addActionListener(event -> chooseCtra());
-        peButton.addActionListener(event -> choosePe());
+        peButton.addActionListener(event -> inspectActiveProgram());
         annotateButton.addActionListener(event -> applyAnnotations());
         navigateButton.addActionListener(event -> navigateSelectedEntity());
         actions.add(importButton);
@@ -202,17 +205,37 @@ public final class ComTraceProvider extends ComponentProvider {
 
     private void chooseExecutable() {
         JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle("Select ComTrace.exe");
+        chooser.setDialogTitle("Locate ComTrace.exe");
         chooser.setFileFilter(new FileNameExtensionFilter("ComTrace executable", "exe"));
-        String current = executableField.getText().trim();
-        if (!current.isEmpty()) {
-            chooser.setSelectedFile(new File(current));
+        if (comTraceExecutable != null) {
+            chooser.setSelectedFile(comTraceExecutable.toFile());
         }
         if (chooser.showOpenDialog(root) == JFileChooser.APPROVE_OPTION) {
             Path selected = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
-            executableField.setText(selected.toString());
+            if (!selected.getFileName().toString().equalsIgnoreCase("ComTrace.exe") ||
+                    !selected.toFile().isFile()) {
+                showError("Select the ComTrace.exe engine executable.");
+                return;
+            }
+            comTraceExecutable = selected;
             preferences.put(PREF_EXECUTABLE, selected.toString());
+            executableField.setText(selected.toString());
+            statusLabel.setText("ComTrace engine configured.");
         }
+    }
+
+    private Path discoverExecutable() {
+        String preferred = preferences.get(PREF_EXECUTABLE, "");
+        comTraceExecutable = ComTraceExecutableLocator.locate(
+            preferred, System.getenv("COMTRACE_HOME"), System.getenv("PATH"));
+        if (comTraceExecutable == null) {
+            executableField.setText("Not detected — use Locate once");
+        }
+        else {
+            executableField.setText(comTraceExecutable.toString());
+            preferences.put(PREF_EXECUTABLE, comTraceExecutable.toString());
+        }
+        return comTraceExecutable;
     }
 
     private void chooseAnalysisJson() {
@@ -275,13 +298,32 @@ public final class ComTraceProvider extends ComponentProvider {
         });
     }
 
-    private void choosePe() {
-        Path path = chooseInput("Select a PE image", "Windows PE images", "exe", "dll", "sys", "ocx");
-        if (path == null) return;
+    private void inspectActiveProgram() {
+        if (currentProgram == null) {
+            showError("Open a PE program in Ghidra before inspecting it.");
+            return;
+        }
+        String executablePath = currentProgram.getExecutablePath();
+        if (executablePath == null || executablePath.isBlank()) {
+            showError("The active Ghidra program has no recorded executable path.");
+            return;
+        }
+        Path imagePath;
+        try {
+            imagePath = Path.of(executablePath).toAbsolutePath().normalize();
+        }
+        catch (RuntimeException exception) {
+            showError("The active Ghidra program has an invalid executable path: " + executablePath);
+            return;
+        }
+        if (!imagePath.toFile().isFile()) {
+            showError("The active Ghidra program file is not accessible: " + imagePath);
+            return;
+        }
         Path executable = requireExecutable(false);
         if (executable == null) return;
-        runDocumentTask("Inspect PE", () -> {
-            List<String> command = ComTraceCommand.inspectPe(executable, path);
+        runDocumentTask("Inspect active PE", () -> {
+            List<String> command = ComTraceCommand.inspectPe(executable, imagePath);
             return AnalysisDocument.parse(ComTraceRunner.run(command, executable.getParent()));
         });
     }
@@ -302,19 +344,20 @@ public final class ComTraceProvider extends ComponentProvider {
     }
 
     private Path requireExecutable(boolean archive) {
-        String configured = executableField.getText().trim();
-        if (configured.isEmpty()) {
-            showError("Select ComTrace.exe first.");
+        Path comTrace = discoverExecutable();
+        if (comTrace == null) {
+            showError("ComTrace was not found automatically. Set COMTRACE_HOME, add its folder to PATH, " +
+                "or use Locate once; the selected path will be remembered.");
             return null;
         }
-        Path comTrace = Path.of(configured).toAbsolutePath().normalize();
-        Path selected = archive ? comTrace.resolveSibling("ComTraceArchive.exe") : comTrace;
-        if (!selected.toFile().isFile()) {
-            showError((archive ? "ComTraceArchive.exe" : "ComTrace.exe") + " was not found: " + selected);
+        if (!archive) return comTrace;
+
+        Path archiveExecutable = ComTraceExecutableLocator.archiveFor(comTrace);
+        if (archiveExecutable == null) {
+            showError("ComTraceArchive.exe was not found beside ComTrace.exe: " + comTrace.getParent());
             return null;
         }
-        preferences.put(PREF_EXECUTABLE, comTrace.toString());
-        return selected;
+        return archiveExecutable;
     }
 
     private void runDocumentTask(String title, CheckedSupplier<AnalysisDocument> operation) {
@@ -463,7 +506,7 @@ public final class ComTraceProvider extends ComponentProvider {
         if (importButton != null) importButton.setEnabled(enabled);
         if (etlButton != null) etlButton.setEnabled(enabled);
         if (ctraButton != null) ctraButton.setEnabled(enabled);
-        if (peButton != null) peButton.setEnabled(enabled);
+        if (peButton != null) peButton.setEnabled(enabled && currentProgram != null);
         if (annotateButton != null) annotateButton.setEnabled(
             enabled && document != null && currentProgram != null);
         if (navigateButton != null) navigateButton.setEnabled(
