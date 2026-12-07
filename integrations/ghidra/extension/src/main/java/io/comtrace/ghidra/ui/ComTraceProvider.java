@@ -9,6 +9,8 @@ import java.awt.Insets;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.prefs.Preferences;
 
@@ -25,6 +27,7 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
@@ -73,6 +76,9 @@ public final class ComTraceProvider extends ComponentProvider {
     private Path comTraceExecutable;
     private AnalysisDocument document;
     private Program currentProgram;
+    private final Map<Program, Boolean> autoInspectedPrograms = new WeakHashMap<>();
+    private final Map<Program, AnalysisDocument> inspectedDocuments = new WeakHashMap<>();
+    private Program pendingAutoInspection;
     private boolean busy;
 
     public ComTraceProvider(Tool tool, ComTracePlugin plugin) {
@@ -93,8 +99,40 @@ public final class ComTraceProvider extends ComponentProvider {
     }
 
     public void setCurrentProgram(Program program) {
+        if (currentProgram == program) return;
         currentProgram = program;
+        if (program == null) {
+            clearDocument();
+            updateActions();
+            return;
+        }
+
+        AnalysisDocument cached = inspectedDocuments.get(program);
+        if (cached == null) {
+            clearDocument();
+        }
+        else {
+            setDocument(cached);
+        }
         updateActions();
+        if (cached == null) {
+            SwingUtilities.invokeLater(() -> {
+                if (currentProgram == program) inspectProgram(program, true);
+            });
+        }
+    }
+
+    private void clearDocument() {
+        document = null;
+        entityModel.setRows(List.of());
+        relationshipModel.setRows(List.of());
+        evidenceModel.setRows(List.of());
+        entityTable.clearSelection();
+        relationshipTable.clearSelection();
+        evidenceTable.clearSelection();
+        summaryArea.setText("Open a PE in CodeBrowser to start ComTrace inspection automatically.");
+        detailsArea.setText("");
+        statusLabel.setText("Waiting for an active Ghidra program.");
     }
 
     private void buildUi() {
@@ -133,7 +171,7 @@ public final class ComTraceProvider extends ComponentProvider {
         importButton = new JButton("Import JSON");
         etlButton = new JButton("Analyze ETL");
         ctraButton = new JButton("Analyze CTRA");
-        peButton = new JButton("Inspect Active PE");
+        peButton = new JButton("Reinspect Active PE");
         annotateButton = new JButton("Apply PE labels");
         navigateButton = new JButton("Go to selected");
         importButton.addActionListener(event -> chooseAnalysisJson());
@@ -221,6 +259,11 @@ public final class ComTraceProvider extends ComponentProvider {
             preferences.put(PREF_EXECUTABLE, selected.toString());
             executableField.setText(selected.toString());
             statusLabel.setText("ComTrace engine configured.");
+            if (currentProgram != null) {
+                Program activeProgram = currentProgram;
+                autoInspectedPrograms.remove(activeProgram);
+                SwingUtilities.invokeLater(() -> inspectProgram(activeProgram, true));
+            }
         }
     }
 
@@ -299,33 +342,105 @@ public final class ComTraceProvider extends ComponentProvider {
     }
 
     private void inspectActiveProgram() {
-        if (currentProgram == null) {
-            showError("Open a PE program in Ghidra before inspecting it.");
+        inspectProgram(currentProgram, false);
+    }
+
+    private void inspectProgram(Program target, boolean automatic) {
+        if (target == null || target != currentProgram) return;
+        if (automatic && autoInspectedPrograms.containsKey(target)) return;
+        if (busy) {
+            if (automatic) {
+                pendingAutoInspection = target;
+            }
+            else {
+                showError("ComTrace is already processing another analysis.");
+            }
             return;
         }
-        String executablePath = currentProgram.getExecutablePath();
+
+        String executablePath = target.getExecutablePath();
         if (executablePath == null || executablePath.isBlank()) {
-            showError("The active Ghidra program has no recorded executable path.");
+            reportInspectionFailure(target,
+                "The active Ghidra program has no recorded executable path.", automatic);
             return;
         }
+
         Path imagePath;
         try {
             imagePath = Path.of(executablePath).toAbsolutePath().normalize();
         }
         catch (RuntimeException exception) {
-            showError("The active Ghidra program has an invalid executable path: " + executablePath);
+            reportInspectionFailure(target,
+                "The active Ghidra program has an invalid executable path: " + executablePath, automatic);
             return;
         }
         if (!imagePath.toFile().isFile()) {
-            showError("The active Ghidra program file is not accessible: " + imagePath);
+            reportInspectionFailure(target,
+                "The active Ghidra program file is not accessible: " + imagePath, automatic);
             return;
         }
-        Path executable = requireExecutable(false);
-        if (executable == null) return;
-        runDocumentTask("Inspect active PE", () -> {
-            List<String> command = ComTraceCommand.inspectPe(executable, imagePath);
-            return AnalysisDocument.parse(ComTraceRunner.run(command, executable.getParent()));
-        });
+
+        Path executable = discoverExecutable();
+        if (executable == null) {
+            reportInspectionFailure(target,
+                "ComTrace.exe was not found. Use Locate once to select the ComTrace engine; " +
+                    "the active PE path is already supplied by Ghidra.", automatic);
+            return;
+        }
+
+        autoInspectedPrograms.put(target, Boolean.TRUE);
+        String title = automatic ? "Automatic PE inspection" : "Reinspect active PE";
+        statusLabel.setText(title + " is running for " + imagePath.getFileName() + "...");
+        setBusy(true);
+        new SwingWorker<AnalysisDocument, Void>() {
+            @Override
+            protected AnalysisDocument doInBackground() throws Exception {
+                List<String> command = ComTraceCommand.inspectPe(executable, imagePath);
+                return AnalysisDocument.parse(ComTraceRunner.run(command, executable.getParent()));
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    AnalysisDocument loaded = get();
+                    inspectedDocuments.put(target, loaded);
+                    if (currentProgram != target) return;
+                    setDocument(loaded);
+                    MappingResult mapping = PeAddressMapper.build(loaded, target);
+                    if (mapping.mappings().isEmpty()) {
+                        detailsArea.setText(mapping.message());
+                        detailsArea.setCaretPosition(0);
+                        statusLabel.setText(title +
+                            " completed, but no safe PE addresses were mapped. See details below.");
+                    }
+                    else {
+                        statusLabel.setText(title + " completed: " + loaded.entities().size() +
+                            " entities and " + mapping.mappings().size() +
+                            " supported PE addresses. Use Apply PE labels to add labels to the program.");
+                    }
+                }
+                catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    reportInspectionFailure(target, "PE inspection was interrupted.", automatic);
+                }
+                catch (ExecutionException exception) {
+                    Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+                    String message = cause.getMessage() == null ? cause.toString() : cause.getMessage();
+                    reportInspectionFailure(target, message, automatic);
+                }
+                finally {
+                    setBusy(false);
+                }
+            }
+        }.execute();
+    }
+
+    private void reportInspectionFailure(Program target, String message, boolean automatic) {
+        if (target != currentProgram) return;
+        detailsArea.setText(message);
+        detailsArea.setCaretPosition(0);
+        statusLabel.setText((automatic ? "Automatic PE inspection" : "PE inspection") + " failed: " + message);
+        if (!automatic) showError(message);
     }
 
     private Path chooseInput(String title, String description, String... extensions) {
@@ -499,6 +614,13 @@ public final class ComTraceProvider extends ComponentProvider {
     private void setBusy(boolean value) {
         busy = value;
         updateActions();
+        if (!value && pendingAutoInspection != null) {
+            Program pending = pendingAutoInspection;
+            pendingAutoInspection = null;
+            if (pending == currentProgram) {
+                SwingUtilities.invokeLater(() -> inspectProgram(pending, true));
+            }
+        }
     }
 
     private void updateActions() {
