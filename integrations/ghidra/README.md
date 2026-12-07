@@ -15,9 +15,8 @@ root CMake build.
 - Windows x64 for the ComTrace command-line tools.
 - Ghidra 12.2 and a 64-bit JDK 25.
 - Gradle 9.1 or later, as required by Ghidra 12.2.
-- The Gradle version supported by the selected Ghidra distribution.
-- A matching ComTrace release containing `ComTrace.exe` and
-  `ComTraceArchive.exe`.
+- A matching ComTrace distribution containing `ComTrace.exe` and
+  `ComTraceArchive.exe` in the same directory.
 
 Builds are tied to the Ghidra installation used at build time. Rebuild the
 extension against a new Ghidra installation when upgrading Ghidra.
@@ -27,43 +26,51 @@ extension against a new Ghidra installation when upgrading Ghidra.
 Open PowerShell in the repository root and run:
 
 ```powershell
-.integrationsghidrauild.ps1 -GhidraInstallDir "C:Toolsghidra_12.2_PUBLIC"
+./integrations/ghidra/build.ps1 -GhidraInstallDir "C:/Tools/ghidra_12.2_PUBLIC"
 ```
 
 The script uses a compatible Gradle executable on PATH and writes the generated
 extension archive under `integrations/ghidra/extension/dist`.
-
-The equivalent direct build command is:
-
-```powershell
-$env:GHIDRA_INSTALL_DIR = "C:Toolsghidra_12.2_PUBLIC"
-Set-Location .integrationsghidraextension
-gradle -PGHIDRA_INSTALL_DIR="$env:GHIDRA_INSTALL_DIR" buildExtension
-```
-
-The Gradle version must satisfy the version range declared by the selected
-Ghidra installation. Do not use an arbitrary system Gradle version.
 
 ## Install
 
 In Ghidra, open **File → Install Extensions**, use the add button to select the
 generated ZIP, enable the ComTrace extension, and restart Ghidra.
 
-After restart, open **Tools → ComTrace**.
+After restart, open **Tools → ComTrace** from a CodeBrowser window.
 
-## Configure and use
+## Low-friction configuration
 
-1. Select the location of `ComTrace.exe`. The extension expects
-   `ComTraceArchive.exe` beside it for CTRA analysis.
-2. Select **Analyze ETL**, **Analyze CTRA**, or **Inspect PE**, or import an
-   existing analysis JSON document.
-3. Review the Summary, Entities, Relationships, and Evidence tabs.
-4. To enrich an ETL analysis with the active Ghidra program's PE metadata,
-   enable **Enrich ETL with active program PE** and enter both the PID and the
-   trace-local process generation. PID alone is not treated as a stable
-   process identity.
-5. For a matching PE source, select an address-bearing entity and use
-   **Go to selected**, or select **Apply PE labels** to create analysis labels.
+The extension discovers `ComTrace.exe` in this order:
+
+1. The previously selected executable path saved in Ghidra preferences.
+2. The `COMTRACE_HOME` environment variable. It may point to the installation
+   directory, the repository root, or directly to `ComTrace.exe`. The locator
+   checks common release output locations, including `build/Release`.
+3. Directories listed in `PATH`.
+
+If discovery fails, use **Locate** once. The selected path is saved for future
+Ghidra sessions. `ComTraceArchive.exe` is discovered beside `ComTrace.exe`.
+
+To make a repository checkout discoverable without using Locate, set
+`COMTRACE_HOME` to the ComTrace repository root before starting Ghidra.
+
+## Use
+
+- **Inspect Active PE** analyzes the executable path already associated with
+  the active Ghidra program. It does not open a second file picker.
+- **Analyze ETL** asks only for the ETL trace. Optional PE enrichment still
+  requires a PID and the trace-local process generation to avoid guessing
+  process identity.
+- **Analyze CTRA** asks only for the CTRA archive.
+- **Import JSON** loads an existing `comtrace.analysis` document.
+- **Apply PE labels** creates supported analysis labels after verifying that
+  the document's PE source matches the active Ghidra program.
+- **Go to selected** navigates to an entity only when a verified PE address
+  mapping exists.
+
+Review the Summary, Entities, Relationships, and Evidence tabs after loading
+an analysis document.
 
 ## Supported inputs
 
@@ -102,7 +109,7 @@ correlations retain their original candidate or ambiguous state.
 From the extension directory, run:
 
 ```powershell
-gradle test
+gradle clean test
 ```
 
 The tests use deterministic JSON fixtures and do not require a live ETW session.
