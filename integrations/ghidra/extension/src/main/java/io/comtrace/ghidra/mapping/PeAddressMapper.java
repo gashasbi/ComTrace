@@ -48,11 +48,28 @@ public final class PeAddressMapper {
             }
         }
         if (matchingSources.size() != 1) {
-            return new MappingResult(
-                matchingSources.isEmpty()
-                    ? "The analysis document does not contain a PE source matching the active Ghidra program."
-                    : "More than one PE source matches the active Ghidra program; mapping was refused.",
-                List.of());
+            String message;
+            if (matchingSources.isEmpty()) {
+                List<String> peSourceDetails = new ArrayList<>();
+                for (JsonObject source : document.sources()) {
+                    if (!"pe".equals(AnalysisDocument.string(source, "kind"))) continue;
+                    String sourceId = AnalysisDocument.string(source, "source_id");
+                    String locator = AnalysisDocument.string(source, "locator");
+                    peSourceDetails.add("source_id=" + quoted(sourceId) +
+                        ", locator=" + quoted(locator) +
+                        ", normalized=" + quoted(normalizePath(locator)));
+                }
+                message = "No PE source matched the active Ghidra program. " +
+                    "Program.getExecutablePath()=" + quoted(executablePath) +
+                    " (normalized=" + quoted(normalizePath(executablePath)) +
+                    ", length=" + executablePath.length() + "). " +
+                    "PE sources in the loaded analysis: " +
+                    (peSourceDetails.isEmpty() ? "(none)" : String.join("; ", peSourceDetails));
+            }
+            else {
+                message = "More than one PE source matches the active Ghidra program; mapping was refused.";
+            }
+            return new MappingResult(message, List.of());
         }
 
         String sourceId = AnalysisDocument.string(matchingSources.get(0), "source_id");
@@ -126,6 +143,12 @@ public final class PeAddressMapper {
             "Matched PE source: " + executablePath + ". " + mappings.size() +
                 " supported static address(es) are inside the active program memory.",
             mappings);
+    }
+
+    private static String quoted(String value) {
+        if (value == null) return "<null>";
+        return "\"" + value.replace("\\", "\\\\")
+            .replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t") + "\"";
     }
 
     public static boolean sameFile(String left, String right) {
