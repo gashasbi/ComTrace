@@ -49,16 +49,23 @@ The extension discovers `ComTrace.exe` in this order:
    checks common release output locations, including `build/Release`.
 3. Directories listed in `PATH`.
 
-If discovery fails, use **Locate** once. The selected path is saved for future
-Ghidra sessions. `ComTraceArchive.exe` is discovered beside `ComTrace.exe`.
+If discovery fails, use **Locate** once to select the ComTrace engine. This is
+the engine executable, not the PE currently open in Ghidra. The selected engine
+path is saved for future Ghidra sessions. `ComTraceArchive.exe` is discovered
+beside `ComTrace.exe`.
 
 To make a repository checkout discoverable without using Locate, set
 `COMTRACE_HOME` to the ComTrace repository root before starting Ghidra.
 
 ## Use
 
-- **Inspect Active PE** analyzes the executable path already associated with
-  the active Ghidra program. It does not open a second file picker.
+- Opening a PE in CodeBrowser automatically starts a background ComTrace
+  inspection using the executable path already known to Ghidra. The user does
+  not need to browse for or enter the PE path.
+- **Reinspect Active PE** reruns that inspection manually when needed.
+- **Apply PE labels** remains an explicit operation because it changes the
+  active Ghidra program's symbols. It only adds ComTrace labels and leaves
+  existing labels unchanged.
 - **Analyze ETL** asks only for the ETL trace. Optional PE enrichment still
   requires a PID and the trace-local process generation to avoid guessing
   process identity.
@@ -69,8 +76,9 @@ To make a repository checkout discoverable without using Locate, set
 - **Go to selected** navigates to an entity only when a verified PE address
   mapping exists.
 
-Review the Summary, Entities, Relationships, and Evidence tabs after loading
-an analysis document.
+Open **Tools → ComTrace** to review the automatically loaded Summary, Entities,
+Relationships, and Evidence. PE inspection is performed when the program is
+activated, even if the provider panel is opened afterward.
 
 ## Supported inputs
 
