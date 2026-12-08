@@ -102,6 +102,7 @@ public final class ComTraceProvider extends ComponentProvider {
         if (currentProgram == program) return;
         currentProgram = program;
         if (program == null) {
+            pendingAutoInspection = null;
             clearDocument();
             updateActions();
             return;
@@ -119,6 +120,14 @@ public final class ComTraceProvider extends ComponentProvider {
             SwingUtilities.invokeLater(() -> {
                 if (currentProgram == program) inspectProgram(program, true);
             });
+        }
+    }
+
+    public void programClosed(Program program) {
+        inspectedDocuments.remove(program);
+        autoInspectedPrograms.remove(program);
+        if (currentProgram == program) {
+            setCurrentProgram(null);
         }
     }
 
@@ -436,6 +445,9 @@ public final class ComTraceProvider extends ComponentProvider {
     }
 
     private void reportInspectionFailure(Program target, String message, boolean automatic) {
+        if (automatic) {
+            autoInspectedPrograms.remove(target);
+        }
         if (target != currentProgram) return;
         detailsArea.setText(message);
         detailsArea.setCaretPosition(0);

@@ -20,14 +20,17 @@ import io.comtrace.ghidra.ui.ComTraceProvider;
     description = "Imports ComTrace ETL, CTRA, PE, and analysis JSON results; presents evidence and applies verified PE address labels."
 )
 public final class ComTracePlugin extends ProgramPlugin {
+    private final PluginTool pluginTool;
     private final ComTraceProvider provider;
+    private final DockingAction openAction;
 
     public ComTracePlugin(PluginTool tool) {
         super(tool);
+        pluginTool = tool;
         provider = new ComTraceProvider(tool, this);
         provider.addToTool();
 
-        DockingAction openAction = new DockingAction("ComTrace", getName()) {
+        openAction = new DockingAction("ComTrace", getName()) {
             @Override
             public void actionPerformed(ActionContext context) {
                 provider.setVisible(true);
@@ -35,7 +38,7 @@ public final class ComTracePlugin extends ProgramPlugin {
         };
         openAction.setMenuBarData(new MenuData(new String[] {"Tools", "ComTrace"}, "Analysis"));
         openAction.setDescription("Open the ComTrace analysis provider");
-        tool.addAction(openAction);
+        pluginTool.addAction(openAction);
     }
 
     @Override
@@ -45,14 +48,14 @@ public final class ComTracePlugin extends ProgramPlugin {
 
     @Override
     protected void programDeactivated(Program program) {
-        provider.setCurrentProgram(null);
+        if (provider.getCurrentProgram() == program) {
+            provider.setCurrentProgram(null);
+        }
     }
 
     @Override
     protected void programClosed(Program program) {
-        if (provider.getCurrentProgram() == program) {
-            provider.setCurrentProgram(null);
-        }
+        provider.programClosed(program);
     }
 
     public boolean navigateTo(Address address) {
@@ -61,6 +64,7 @@ public final class ComTracePlugin extends ProgramPlugin {
 
     @Override
     public void dispose() {
+        pluginTool.removeAction(openAction);
         provider.removeFromTool();
         super.dispose();
     }

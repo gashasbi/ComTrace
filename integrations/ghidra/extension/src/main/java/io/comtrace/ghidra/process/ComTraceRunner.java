@@ -17,6 +17,9 @@ public final class ComTraceRunner {
     private static final int MAX_STDOUT_BYTES = 64 * 1024 * 1024;
     private static final int MAX_STDERR_BYTES = 4 * 1024 * 1024;
 
+    record CapturedOutput(byte[] bytes, boolean truncated) {
+    }
+
     private ComTraceRunner() {
     }
 
@@ -32,8 +35,10 @@ public final class ComTraceRunner {
 
         Process process = builder.start();
         ExecutorService readers = Executors.newFixedThreadPool(2);
-        Future<byte[]> stdoutFuture = readers.submit(() -> readBounded(process.getInputStream(), MAX_STDOUT_BYTES));
-        Future<byte[]> stderrFuture = readers.submit(() -> readBounded(process.getErrorStream(), MAX_STDERR_BYTES));
+        Future<CapturedOutput> stdoutFuture =
+            readers.submit(() -> readBounded(process.getInputStream(), MAX_STDOUT_BYTES));
+        Future<CapturedOutput> stderrFuture =
+            readers.submit(() -> readBounded(process.getErrorStream(), MAX_STDERR_BYTES));
 
         try {
             if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
@@ -41,13 +46,21 @@ public final class ComTraceRunner {
                 throw new IOException("ComTrace did not finish within ten minutes.");
             }
 
-            byte[] stdout = get(stdoutFuture);
-            byte[] stderr = get(stderrFuture);
-            String output = new String(stdout, StandardCharsets.UTF_8);
+            CapturedOutput stdoutCapture = get(stdoutFuture);
+            CapturedOutput stderrCapture = get(stderrFuture);
+            String output = new String(stdoutCapture.bytes(), StandardCharsets.UTF_8);
             if (!output.isEmpty() && output.charAt(0) == '\uFEFF') {
                 output = output.substring(1);
             }
-            String diagnostics = new String(stderr, StandardCharsets.UTF_8).trim();
+            String diagnostics = new String(stderrCapture.bytes(), StandardCharsets.UTF_8).trim();
+            if (stderrCapture.truncated()) {
+                diagnostics += (diagnostics.isEmpty() ? "" : System.lineSeparator()) +
+                    "[stderr truncated after 4 MiB]";
+            }
+            if (stdoutCapture.truncated()) {
+                throw new IOException("ComTrace stdout exceeded the 64 MiB analysis limit." +
+                    (diagnostics.isEmpty() ? "" : System.lineSeparator() + diagnostics));
+            }
             if (process.exitValue() != 0) {
                 String message = diagnostics.isEmpty() ? output.trim() : diagnostics;
                 if (message.length() > 8000) {
@@ -74,7 +87,8 @@ public final class ComTraceRunner {
         }
     }
 
-    private static byte[] get(Future<byte[]> future) throws IOException, InterruptedException {
+    private static CapturedOutput get(Future<CapturedOutput> future)
+            throws IOException, InterruptedException {
         try {
             return future.get(30, TimeUnit.SECONDS);
         }
@@ -87,19 +101,24 @@ public final class ComTraceRunner {
         }
     }
 
-    private static byte[] readBounded(InputStream input, int limit) throws IOException {
+    static CapturedOutput readBounded(InputStream input, int limit) throws IOException {
         try (InputStream stream = input; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
-            int total = 0;
+            long total = 0;
+            boolean truncated = false;
             int count;
             while ((count = stream.read(buffer)) != -1) {
-                total += count;
-                if (total > limit) {
-                    throw new IOException("ComTrace process output exceeded the configured size limit.");
+                long remaining = (long) limit - total;
+                if (remaining > 0) {
+                    int retained = (int) Math.min(remaining, count);
+                    output.write(buffer, 0, retained);
                 }
-                output.write(buffer, 0, count);
+                if (count > remaining) {
+                    truncated = true;
+                }
+                total += count;
             }
-            return output.toByteArray();
+            return new CapturedOutput(output.toByteArray(), truncated);
         }
     }
 }
